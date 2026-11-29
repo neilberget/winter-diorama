@@ -1,0 +1,948 @@
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Winter Pixel Diorama</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;600&display=swap">
+<style>
+/* Layout: one full-bleed pixel canvas; the snowy slab floats in the middle and a time-of-day bar sits on the bottom edge. */
+:root {
+  --page: #8fb0dc;
+  --edge: #22305a;
+  --chip: #eef4fb;
+  --chip-ink: #22305a;
+  --chip-on: #22305a;
+  --chip-on-ink: #ffffff;
+  --track: #b9c9e2;
+  --focus: #ffffff;
+  --font-display: "Pixelify Sans", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+:root[data-scene="night"] {
+  --page: #121a3c;
+  --edge: #0a0f2c;
+  --chip: #222b5c;
+  --chip-ink: #c9d5ff;
+  --chip-on: #ffd98a;
+  --chip-on-ink: #2a2140;
+  --track: #3a4684;
+  --focus: #ffd98a;
+  color-scheme: dark;
+}
+html, body { height: 100%; }
+body {
+  background: var(--page);
+  color: var(--chip-ink);
+  font-family: var(--font-display);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+#scene {
+  position: absolute; left: 0; top: 0; display: block;
+  image-rendering: crisp-edges;
+  image-rendering: pixelated;
+}
+.hud {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  display: flex; justify-content: center;
+  padding-block: 12px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  pointer-events: none;
+}
+.panel {
+  pointer-events: auto;
+  display: flex; align-items: center; gap: 12px;
+  width: 100%; max-width: 440px; min-width: 0;
+  padding: 6px 12px 6px 6px;
+  background: var(--chip); color: var(--chip-ink);
+  border: 2px solid var(--edge);
+}
+.panel button {
+  font: 600 15px/1 var(--font-display);
+  letter-spacing: .04em;
+  min-width: 68px;
+  padding: 10px 12px 9px;
+  border: 0; border-radius: 0;
+  background: var(--chip-on); color: var(--chip-on-ink);
+  cursor: pointer;
+}
+.panel output {
+  font: 500 15px/1 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  min-width: 70px; text-align: right; white-space: nowrap;
+}
+.panel input[type="range"] {
+  -webkit-appearance: none; appearance: none;
+  flex: 1 1 auto; min-width: 0; height: 36px; margin: 0;
+  background: transparent; cursor: pointer;
+}
+.panel input[type="range"]::-webkit-slider-runnable-track { height: 6px; background: var(--track); }
+.panel input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 12px; height: 22px; margin-top: -8px;
+  background: var(--chip-on); border: 0; border-radius: 0;
+}
+.panel input[type="range"]::-moz-range-track { height: 6px; background: var(--track); }
+.panel input[type="range"]::-moz-range-thumb { width: 12px; height: 22px; background: var(--chip-on); border: 0; border-radius: 0; }
+.panel button:focus-visible, .panel input:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+</style>
+
+<div class="stage" id="stage">
+  <canvas id="scene" role="img" aria-label="Pixel art diorama of a snowy forest clearing seen from above: a log cabin with a smoking chimney, a frozen pond with a skater, a villager on the path, a fox and birds, with snow falling and light that changes through the day."></canvas>
+  <div class="hud">
+    <div class="panel">
+      <button type="button" id="btn-play" aria-pressed="true">Pause</button>
+      <input type="range" id="time" min="0" max="24" step="0.05" value="14.5" aria-label="Time of day">
+      <output id="clock" for="time">2:30 pm</output>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+'use strict';
+const root = document.documentElement;
+const stage = document.getElementById('stage');
+const cv = document.getElementById('scene');
+const ctx = cv.getContext('2d');
+const btnPlay = document.getElementById('btn-play');
+const slider = document.getElementById('time');
+const clockOut = document.getElementById('clock');
+
+/* ---------- scene box, in art pixels ---------- */
+const SW = 352, SH = 292;
+const GX = 16, GY = 48, GW = 320, GH = 208, EDGE = 22;
+const FB = GY + GH;
+const PCX = GX + 218, PCY = GY + 136, PRX = 54, PRY = 27;
+
+/* ---------- helpers ---------- */
+function rng(seed) {
+  return () => {
+    seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+    let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+const rand = rng(5);
+function mk(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+function R(g, x, y, w, h, c) { g.fillStyle = c; g.fillRect(x, y, w, h); }
+function disc(g, cx, cy, rx, ry, c) {
+  g.fillStyle = c;
+  ry = Math.round(ry);
+  for (let y = -ry; y <= ry; y++) {
+    const hw = Math.floor(rx * Math.sqrt(1 - (y * y) / ((ry + 0.5) * (ry + 0.5))));
+    g.fillRect(cx - hw, cy + y, hw * 2 + 1, 1);
+  }
+}
+function rrect(g, x, y, w, h, r, c) {
+  g.fillStyle = c;
+  for (let i = 0; i < h; i++) {
+    const d = i < r ? r - i : (i >= h - r ? i - (h - r) + 1 : 0);
+    const ins = d > 0 ? Math.round(r - Math.sqrt(r * r - (d - 0.5) * (d - 0.5))) : 0;
+    g.fillRect(x + ins, y + i, w - ins * 2, 1);
+  }
+}
+function sprite(rows, pal) {
+  const c = mk(rows[0].length, rows.length), g = c.getContext('2d');
+  rows.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      const col = pal[row[x]];
+      if (col) { g.fillStyle = col; g.fillRect(x, y, 1, 1); }
+    }
+  });
+  return c;
+}
+function flip(src) {
+  const o = mk(src.width, src.height), g = o.getContext('2d');
+  g.translate(src.width, 0); g.scale(-1, 1); g.drawImage(src, 0, 0);
+  return o;
+}
+function hash2(x, y) {
+  let n = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+function vnoise(x, y) {
+  const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi;
+  const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+  const a = hash2(xi, yi), b = hash2(xi + 1, yi), c = hash2(xi, yi + 1), d = hash2(xi + 1, yi + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+function fbm(x, y) { return vnoise(x, y) * 0.6 + vnoise(x * 2.1 + 7, y * 2.1 + 3) * 0.3 + vnoise(x * 4.3 + 1, y * 4.3 + 9) * 0.1; }
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+const bayer = (x, y) => (BAYER[(x & 3) + (y & 3) * 4] + 0.5) / 16;
+const css = c => 'rgb(' + Math.max(0, Math.min(255, Math.round(c[0]))) + ',' + Math.max(0, Math.min(255, Math.round(c[1]))) + ',' + Math.max(0, Math.min(255, Math.round(c[2]))) + ')';
+const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+function pondD(x, y) {
+  const dx = (x - PCX) / PRX, dy = (y - PCY) / PRY, th = Math.atan2(dy, dx);
+  const r = 1 + 0.11 * Math.sin(3 * th + 1) + 0.06 * Math.sin(5 * th + 2.3) + 0.04 * Math.sin(2 * th + 4);
+  return Math.hypot(dx, dy) / r;
+}
+
+/* ---------- sprites: natural colours, no outlines ---------- */
+function makeConifer(seed, H) {
+  const rnd = rng(seed), trunk = 3, crown = H - trunk;
+  const maxHW = Math.max(5, Math.round(H * 0.23));
+  const w = maxHW * 2 + 3, c = mk(w, H), g = c.getContext('2d'), cx = w >> 1;
+  R(g, cx - 1, H - trunk - 1, 2, trunk + 1, '#3f2f27'); R(g, cx, H - trunk - 1, 1, trunk + 1, '#2e221d');
+  R(g, cx, 0, 1, 2, '#f4f8fd');
+  let y = 2;
+  while (y < crown) {
+    const p = 4 + Math.floor(rnd() * 3) + (y > crown * 0.5 ? 1 : 0);
+    const y0 = y, y1 = Math.min(crown, y + p), n = y1 - y0;
+    const env = maxHW * Math.pow(y1 / crown, 0.85);
+    for (let yy = y0; yy < y1; yy++) {
+      const lp = (yy - y0 + 1) / n;
+      const hw = env * (0.45 + 0.55 * lp);
+      const l = Math.max(1, Math.round(hw + (rnd() - 0.5) * 1.4)), r = Math.max(1, Math.round(hw + (rnd() - 0.5) * 1.4));
+      for (let dx = -l; dx <= r; dx++) {
+        const side = dx / (hw + 0.5);
+        const pSnow = (lp < 0.34 ? 0.92 : lp < 0.6 ? 0.55 : 0.08) + (Math.abs(side) > 0.75 ? 0.15 : 0) - (side > 0.3 ? 0.12 : 0);
+        let col;
+        if (rnd() < pSnow) col = side > 0.25 ? '#b4c7e2' : (lp < 0.34 || rnd() < 0.6 ? '#f4f8fd' : '#dbe7f5');
+        else if (lp > 0.8) col = side > 0 ? '#12272a' : '#1a3632';
+        else if (side > 0.2) col = rnd() < 0.3 ? '#12272a' : '#1a3632';
+        else if (side < -0.5) col = rnd() < 0.5 ? '#3a6650' : '#2a4f42';
+        else col = rnd() < 0.25 ? '#1a3632' : '#2a4f42';
+        R(g, cx + dx, yy, 1, 1, col);
+      }
+    }
+    y += p;
+  }
+  return c;
+}
+
+function makeBare(seed) {
+  const rnd = rng(seed), w = 23, h = 30, c = mk(w, h), g = c.getContext('2d');
+  const seg = (x, y, a, len, d) => {
+    let px = x, py = y;
+    for (let i = 0; i < len; i++) {
+      px += Math.cos(a); py -= Math.sin(a);
+      const ix = Math.round(px), iy = Math.round(py);
+      R(g, ix, iy, d === 0 ? 2 : 1, 1, d === 0 ? '#4a3d38' : '#5a4b44');
+      if (d === 0) R(g, ix, iy, 1, 1, '#6b5a51');
+      if (d > 0 && rnd() < 0.45) R(g, ix, iy - 1, 1, 1, '#eef4fb');
+    }
+    if (d < 3) {
+      const kids = d === 0 ? 3 : 2;
+      for (let i = 0; i < kids; i++) seg(px, py, a + (rnd() - 0.5) * 1.5 + (i - (kids - 1) / 2) * 0.5, len * (0.55 + rnd() * 0.2), d + 1);
+    }
+  };
+  seg(11, h, Math.PI / 2 + (rnd() - 0.5) * 0.2, 10, 0);
+  return c;
+}
+
+function makeRock(seed) {
+  const rnd = rng(seed), rx = 3 + Math.floor(rnd() * 3), ry = 2 + Math.floor(rnd() * 2);
+  const w = rx * 2 + 1, h = ry * 2 + 2, c = mk(w, h), g = c.getContext('2d');
+  for (let y = -ry; y <= ry; y++) {
+    const hw = Math.floor(rx * Math.sqrt(1 - (y * y) / ((ry + 0.5) * (ry + 0.5))));
+    for (let x = -hw; x <= hw; x++) {
+      let col;
+      if (y < 0 || (y === 0 && rnd() < 0.5)) col = x > hw * 0.3 ? '#bccbe3' : '#f1f6fc';
+      else col = x > hw * 0.2 ? '#4f4f5b' : (rnd() < 0.3 ? '#7f7f8a' : '#696974');
+      R(g, rx + x, ry + 1 + y, 1, 1, col);
+    }
+  }
+  return c;
+}
+
+function panes(g, ox, oy, lit) {
+  for (const x of [9, 42]) {
+    R(g, ox + x, oy + 39, 9, 7, lit ? '#ffdf8e' : '#394861');
+    R(g, ox + x, oy + 43, 9, 3, lit ? '#f7b65c' : '#2e3b52');
+    if (!lit) { R(g, ox + x + 1, oy + 40, 2, 1, '#8ea3c4'); R(g, ox + x + 6, oy + 44, 2, 1, '#52648a'); }
+    else R(g, ox + x, oy + 39, 2, 1, '#fff4cf');
+    R(g, ox + x + 4, oy + 39, 1, 7, '#8f7a60');
+    R(g, ox + x, oy + 42, 9, 1, '#8f7a60');
+  }
+}
+
+function makeCabin() {
+  const c = mk(60, 54), g = c.getContext('2d'), rnd = rng(21);
+  const W1 = '#8a6a52', W2 = '#6f5340', W3 = '#553d2e', W4 = '#3a2a20', SN = '#eaf1f9', SS = '#c4d4ea';
+  R(g, 3, 32, 54, 20, W2);
+  R(g, 3, 34, 54, 2, W4);
+  for (let y = 36; y < 51; y += 4) { R(g, 3, y, 54, 1, W1); R(g, 3, y + 3, 54, 1, W3); }
+  R(g, 3, 51, 54, 1, W4);
+  for (let i = 0; i < 26; i++) {
+    const x = 7 + Math.floor(rnd() * 44), y = 37 + Math.floor(rnd() * 13);
+    R(g, x, y, 1 + Math.floor(rnd() * 3), 1, rnd() < 0.5 ? W3 : '#7b5d48');
+  }
+  for (const x of [3, 54]) {
+    R(g, x, 34, 3, 18, W3);
+    for (let y = 36; y < 51; y += 4) R(g, x + 1, y + 1, 1, 2, W1);
+  }
+  R(g, 45, 34, 12, 18, 'rgba(30,22,20,0.22)');          // far end of the wall falls away from the light
+  // plank door
+  R(g, 24, 36, 12, 16, W4);
+  R(g, 25, 37, 10, 15, '#5e4a3a');
+  R(g, 28, 37, 1, 15, '#4a392d'); R(g, 31, 37, 1, 15, '#4a392d'); R(g, 34, 37, 1, 15, '#4a392d');
+  R(g, 25, 37, 10, 1, '#74604c');
+  R(g, 33, 45, 1, 2, '#c9a86a');
+  R(g, 28, 39, 3, 1, '#3a6650'); R(g, 27, 40, 1, 2, '#3a6650'); R(g, 31, 40, 1, 2, '#2a4f42'); R(g, 28, 42, 3, 1, '#2a4f42');
+  R(g, 29, 42, 1, 1, '#a8443f');
+  // windows
+  for (const x of [8, 41]) {
+    R(g, x, 38, 11, 9, '#8f7a60');
+    R(g, x - 1, 47, 13, 1, SN); R(g, x - 1, 48, 13, 1, SS);
+  }
+  panes(g, 0, 0, false);
+  // drifted snow against the wall, stone step
+  for (let x = 5; x < 56; x++) {
+    if (x >= 23 && x <= 36) continue;
+    const n = Math.sin(x * 0.7) + Math.sin(x * 0.23 + 2);
+    if (n > 0.1) R(g, x, 51, 1, 1, SN);
+    if (n > 0.9) R(g, x, 50, 1, 1, SN);
+    if (n > 1.5) R(g, x, 49, 1, 1, '#f8fbff');
+  }
+  R(g, 24, 52, 12, 2, '#6f6f7a'); R(g, 24, 52, 12, 1, '#9a9aa6');
+  // roof under a thick load of snow
+  R(g, 2, 6, 56, 1, SS); R(g, 1, 7, 58, 1, SS); R(g, 0, 8, 60, 3, SS);
+  R(g, 0, 11, 60, 1, '#f8fbff');
+  R(g, 0, 12, 60, 18, SN);
+  for (let y = 12; y < 30; y++) for (let x = 0; x < 60; x++) {
+    const n = fbm(x / 13 + 3, y / 7 + 5) + (x / 60) * 0.22;
+    if (n > 0.5 + bayer(x, y) * 0.22) R(g, x, y, 1, 1, '#d7e3f2');
+    if (n > 0.72 + bayer(x, y) * 0.1) R(g, x, y, 1, 1, SS);
+  }
+  R(g, 0, 30, 60, 3, '#4e3a2e'); R(g, 0, 33, 60, 1, '#2f221b');
+  for (let x = 0; x < 60; x++) {
+    const d = Math.max(0, Math.min(2, Math.round(1.1 + Math.sin(x * 0.9) * 0.7 + Math.sin(x * 0.37 + 1) * 0.6)));
+    if (d > 1) R(g, x, 30, 1, d - 1, SN);
+    R(g, x, 29 + d, 1, 1, SS);
+  }
+  // stone chimney
+  R(g, 44, 17, 9, 1, SS); R(g, 45, 18, 7, 1, '#d7e3f2');
+  R(g, 43, 5, 7, 12, '#85858f'); R(g, 48, 5, 2, 12, '#63636e');
+  R(g, 43, 8, 5, 1, '#63636e'); R(g, 43, 12, 5, 1, '#63636e');
+  R(g, 45, 6, 1, 2, '#63636e'); R(g, 46, 9, 1, 3, '#63636e'); R(g, 44, 13, 1, 3, '#63636e');
+  R(g, 44, 1, 5, 1, '#f8fbff'); R(g, 42, 2, 9, 2, SN); R(g, 49, 2, 2, 2, SS); R(g, 42, 4, 9, 1, SS);
+  return c;
+}
+
+function makeWoodpile() {
+  const c = mk(11, 8), g = c.getContext('2d');
+  R(g, 0, 2, 11, 6, '#3a2a20');
+  for (let j = 0; j < 2; j++) for (let i = 0; i < 3; i++) {
+    R(g, i * 4, 2 + j * 3, 3, 3, '#6f5340'); R(g, i * 4 + 1, 3 + j * 3, 1, 1, '#a58a6c');
+  }
+  R(g, 1, 0, 9, 1, '#f8fbff'); R(g, 0, 1, 11, 1, '#eaf1f9'); R(g, 0, 2, 11, 1, '#c4d4ea');
+  return c;
+}
+function doorOpen() {
+  const c = mk(10, 15), g = c.getContext('2d');
+  R(g, 0, 0, 10, 15, '#9a6a3c'); R(g, 0, 0, 10, 5, '#5e3f28');
+  R(g, 0, 0, 3, 15, '#4a392d'); R(g, 2, 0, 1, 15, '#2f221b');
+  return c;
+}
+
+const SNOWMAN = sprite([
+  '..WWw..',
+  '..WWo..',
+  '.rrrrR.',
+  't.WWw.t',
+  '.tWWwt.',
+  '.WWWww.',
+  'WWWWwww',
+  'WWWWwwd',
+  '.WWwwd.'
+], { W: '#f8fbff', w: '#cbd9ec', d: '#a9bddb', o: '#d9823f', r: '#a8443f', R: '#86343a', t: '#4a3d38' });
+
+const LAMP = sprite([
+  '.W.',
+  'kkk',
+  'kgk',
+  'kgk',
+  'kkk',
+  '.k.', '.k.', '.k.', '.k.', '.k.', '.k.',
+  'kkk'
+], { W: '#f4f8fd', k: '#2b2f3f', g: '#aeb9cc' });
+
+const mkPerson = (pal, face, legs) => sprite([
+  '.HHH.',
+  face ? '.FFF.' : '.HHH.',
+  face ? '.FFf.' : '.hhh.',
+  '.SSS.',
+  'JJJJj',
+  'JJJJj',
+  '.JJj.',
+  '.N.N.',
+  legs
+], pal);
+const SKP = { H: '#a8443f', h: '#5a4033', F: '#e0b592', f: '#c79a78', S: '#3d7f86', J: '#c99a45', j: '#a47a33', N: '#2b3148' };
+const VLP = { H: '#3d6f78', h: '#5a4033', F: '#e0b592', f: '#c79a78', S: '#c9a86a', J: '#44629c', j: '#34497a', N: '#2b3148' };
+const SKATE = [mkPerson(SKP, true, '.N.N.'), mkPerson(SKP, true, 'N...N')];
+const WALK = {
+  front: [mkPerson(VLP, true, '.N...'), mkPerson(VLP, true, '...N.')],
+  back: [mkPerson(VLP, false, '.N...'), mkPerson(VLP, false, '...N.')],
+  stand: mkPerson(VLP, true, '.N.N.')
+};
+
+const FOX = sprite([
+  '.......o.o',
+  'wO.....ooo',
+  'oOoooooook',
+  '.OoooooW..',
+  '..k...k...'
+], { o: '#c8703a', O: '#9c5230', w: '#efe6da', W: '#efe6da', k: '#3a2a26' });
+
+const BP = { r: '#b8403c', o: '#d9823f' };
+const BIRD_SIT = sprite(['.r.', 'rro', 'rr.'], BP);
+const BIRD_UP = sprite(['r.r', '.r.'], BP);
+const BIRD_DOWN = sprite(['.r.', 'r.r'], BP);
+
+/* ---------- world layout ---------- */
+const ents = [];
+function add(img, x, y, o) {
+  const e = Object.assign({ img, imgF: null, x, y, ax: img.width >> 1, ay: img.height, z: 0, hide: false, small: false, sh: true, box: null }, o || {});
+  ents.push(e); return e;
+}
+
+const CAB = { x: GX + 104, y: GY + 92 };
+const CABX = CAB.x - 30, CABY = CAB.y - 52;
+const LAMP_AT = { x: GX + 131, y: GY + 114 };
+const SNOWMAN_AT = { x: GX + 160, y: GY + 103 };
+
+// forest: scattered by seed, leaving a yard, a meadow and the pond open
+const TREES = [];
+{
+  const rnd = rng(11);
+  const conifers = [], bares = [];
+  for (let i = 0; i < 10; i++) { const img = makeConifer(100 + i, 26 + Math.round(i * 2.1)); conifers.push([img, flip(img)]); }
+  for (let i = 0; i < 3; i++) { const img = makeBare(40 + i); bares.push([img, flip(img)]); }
+  const open = (x, y) => {
+    const e = (cx, cy, rx, ry) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 < 1;
+    return e(GX + 112, GY + 98, 62, 44) || e(GX + 172, GY + 128, 82, 44) || e(PCX, PCY, PRX + 13, PRY + 10);
+  };
+  let tries = 0;
+  while (TREES.length < 92 && tries++ < 9000) {
+    const x = GX + 9 + Math.floor(rnd() * (GW - 18)), y = GY + 5 + Math.floor(rnd() * (GH - 8));
+    if ((x < GX + 13 || x > GX + GW - 13) && (y < GY + 11 || y > FB - 9)) continue;
+    if (open(x, y)) continue;
+    if (TREES.some(t => (t.x - x) ** 2 + ((t.y - y) * 1.7) ** 2 < 150)) continue;
+    const bare = rnd() < 0.09;
+    const pair = bare ? bares[Math.floor(rnd() * bares.length)] : conifers[Math.floor(rnd() * rnd() * conifers.length + rnd() * 4) % conifers.length];
+    TREES.push({ x, y, h: pair[0].height, hw: bare ? 4 : (pair[0].width >> 1) - 1, bare });
+    add(pair[0], x, y, { imgF: pair[1] });
+  }
+}
+
+add(makeCabin(), CAB.x, CAB.y, { ax: 30, ay: 52, box: { x: CABX + 3, y: CAB.y - 18, w: 54, d: 18, h: 16 } });
+const door = add(doorOpen(), CABX + 25, CAB.y + 0.01, { ax: 0, ay: 15, hide: true, sh: false });
+add(makeWoodpile(), GX + 142, GY + 92, { small: true });
+add(SNOWMAN, SNOWMAN_AT.x, SNOWMAN_AT.y, { small: true });
+add(LAMP, LAMP_AT.x, LAMP_AT.y, { small: true });
+const ROCKS = [[GX + 190, GY + 100, 1], [GX + 280, GY + 150, 2], [GX + 150, GY + 170, 3], [GX + 60, GY + 132, 4], [GX + 236, GY + 172, 5]];
+for (const [x, y, s] of ROCKS) add(makeRock(s), x, y, { small: true });
+const STATIC_COUNT = ents.length;
+
+const PATH = [];
+{
+  const P0 = [GX + 104, GY + 95], P1 = [GX + 104, GY + 130], P2 = [GX + 160, GY + 139];
+  for (let i = 0; i <= 60; i++) {
+    const t = i / 60, u = 1 - t;
+    PATH.push([Math.round(u * u * P0[0] + 2 * u * t * P1[0] + t * t * P2[0]),
+               Math.round(u * u * P0[1] + 2 * u * t * P1[1] + t * t * P2[1])]);
+  }
+}
+
+/* ---------- static ground ---------- */
+const topMask = mk(SW, SH);
+rrect(topMask.getContext('2d'), GX, GY, GW, GH, 8, '#fff');
+const topData = topMask.getContext('2d').getImageData(0, 0, SW, SH).data;
+
+function buildGround() {
+  const c = mk(SW, SH), g = c.getContext('2d'), rnd = rng(7);
+  // frozen earth on the cut face
+  rrect(g, GX, GY, GW, GH + EDGE, 8, '#3d332e');
+  g.globalCompositeOperation = 'source-atop';
+  R(g, GX, GY, GW, GH + EDGE - 6, '#514540');
+  R(g, GX, GY, GW, GH + EDGE - 13, '#665851');
+  for (let x = GX; x < GX + GW; x++) {
+    if (rnd() < 0.4) R(g, x, FB + 9, 1, 1 + Math.floor(rnd() * 2), '#665851');
+    if (rnd() < 0.4) R(g, x, FB + 16, 1, 1, '#514540');
+  }
+  for (let i = 0; i < 34; i++) {
+    const x = GX + 4 + Math.floor(rnd() * (GW - 12)), y = FB + 6 + Math.floor(rnd() * (EDGE - 10)), w = 1 + Math.floor(rnd() * 3);
+    R(g, x, y, w, 1, '#8a8690'); R(g, x, y + 1, w, 1, '#5b5860');
+  }
+  g.globalCompositeOperation = 'source-over';
+  rrect(g, GX, GY + 4, GW, GH, 8, '#a9bddb');
+  rrect(g, GX, GY + 3, GW, GH, 8, '#c4d4ea');
+  for (let x = GX + 8; x < GX + GW - 8; x++) if (rnd() < 0.45) R(g, x, FB + 4, 1, 1, '#a9bddb');
+  for (let i = 0; i < 34; i++) {
+    const x = GX + 10 + Math.floor(rnd() * (GW - 20)), len = 1 + Math.floor(rnd() * 4);
+    R(g, x, FB + 4, 1, len, '#c3d8e8'); R(g, x, FB + 4, 1, 1, '#f4f8fd');
+  }
+  // snow surface: soft rolling shade, and the pond cut into it
+  for (let y = GY; y < FB; y++) for (let x = GX; x < GX + GW; x++) {
+    if (!topData[(y * SW + x) * 4 + 3]) continue;
+    const d = pondD(x, y);
+    let col;
+    if (d < 1) {
+      const n = fbm(x / 15 + 20, y / 9 + 4), dust = fbm(x / 9 + 50, y / 6 + 31);
+      if (d > 0.9 && y < PCY - 3) col = '#7895b8';
+      else if (d > 0.93) col = '#c3d8e8';
+      else if (dust > 0.63 + bayer(x, y) * 0.1) col = '#d5e3f0';
+      else if (d < 0.55 && n > 0.42 + bayer(x, y) * 0.2) col = '#7d9dc0';
+      else col = n > 0.4 + bayer(x, y) * 0.25 ? '#89a9c9' : '#9fbcd6';
+    } else if (d < 1.07) {
+      col = y < PCY ? '#cddbee' : '#f8fbff';
+    } else {
+      const n = fbm(x / 46, y / 26);
+      col = '#eaf1f9';
+      if ((n - 0.42) * 3.2 > bayer(x, y)) col = '#dbe6f3';
+      if ((n - 0.62) * 4 > bayer(x, y)) col = '#ccdaec';
+      if (n < 0.3 && hash2(x, y) < 0.05) col = '#f8fbff';
+    }
+    R(g, x, y, 1, 1, col);
+  }
+  R(g, GX + 6, GY, GW - 12, 1, '#f8fbff');
+  // hairline cracks in the ice
+  for (let i = 0; i < 4; i++) {
+    let x = PCX + (rnd() - 0.5) * 60, y = PCY + (rnd() - 0.5) * 24, a = rnd() * 6.28;
+    for (let s = 0; s < 16 + rnd() * 10; s++) {
+      a += (rnd() - 0.5) * 0.7; x += Math.cos(a); y += Math.sin(a) * 0.6;
+      if (pondD(Math.round(x), Math.round(y)) < 0.86) R(g, Math.round(x), Math.round(y), 1, 1, '#cfe2f0');
+    }
+  }
+  // trodden path
+  for (const [x, y] of PATH) disc(g, x, y, 2, 1, '#d5e1f0');
+  for (let i = 2; i < PATH.length - 1; i += 3) {
+    const [x, y] = PATH[i];
+    R(g, x + (((i / 3) | 0) % 2 ? 1 : -1), y, 1, 1, '#b3c5e0');
+  }
+  // contact shade where things meet the snow
+  for (const t of TREES) disc(g, t.x, t.y - 1, t.bare ? 2 : 4, 1, '#bfcfe6');
+  R(g, CABX + 3, CAB.y, 55, 1, '#bfcfe6');
+  disc(g, SNOWMAN_AT.x, SNOWMAN_AT.y - 1, 4, 1, '#bfcfe6');
+  for (const [x, y] of ROCKS) disc(g, x, y - 1, 4, 1, '#bfcfe6');
+  return c;
+}
+const ground = buildGround();
+
+const sparkles = [];
+{
+  const occ = mk(SW, SH), og = occ.getContext('2d');
+  for (let i = 0; i < STATIC_COUNT; i++) { const e = ents[i]; og.drawImage(e.img, e.x - e.ax, Math.round(e.y) - e.ay); }
+  const data = og.getImageData(0, 0, SW, SH).data, rnd = rng(31);
+  let guard = 0;
+  while (sparkles.length < 70 && guard++ < 5000) {
+    const x = GX + 9 + Math.floor(rnd() * (GW - 18)), y = GY + 9 + Math.floor(rnd() * (GH - 18));
+    if (pondD(x, y) < 1.1 || data[(y * SW + x) * 4 + 3] > 0) continue;
+    sparkles.push({ x, y, sp: 0.9 + rnd() * 1.6, ph: rnd() * 6.283 });
+  }
+}
+
+/* ---------- things that move ---------- */
+const skater = add(SKATE[0], PCX, PCY, { small: true });
+const trail = [];
+const villager = add(WALK.stand, PATH[0][0], PATH[0][1], { small: true, hide: true });
+const vil = { state: 'inside', timer: 1, idx: 0 };
+const FOXI = [FOX, flip(FOX)];
+const WAY = [[GX + 72, GY + 166], [GX + 136, GY + 180], [GX + 100, GY + 156], [GX + 176, GY + 176]];
+const fox = add(FOX, WAY[0][0], WAY[0][1], { small: true });
+const fx = { fx: 0, fy: 0, tx: 0, ty: 0, p: 1, pause: 1, way: 1, gx: WAY[0][0], gy: WAY[0][1] };
+
+const BIRDS_IMG = { sit: [BIRD_SIT, flip(BIRD_SIT)], up: [BIRD_UP, BIRD_UP], down: [BIRD_DOWN, BIRD_DOWN] };
+const PERCH = TREES.filter(t => !t.bare && t.h >= 34).slice(0, 14).map(t => [t.x, t.y - t.h + 1]);
+PERCH.push([CABX + 46, CABY + 2], [CABX + 12, CABY + 8]);
+const birds = [0, 1, 2].map(i => {
+  const at = (i * 5 + 1) % PERCH.length;
+  return { at, to: at, x: PERCH[at][0], y: PERCH[at][1], fx: 0, fy: 0, p: 1, dur: 1, pause: 1.5 + i * 2.7, dir: 1, img: BIRD_SIT };
+});
+
+let puffs = [], smokeT = 0;
+const SMX = CABX + 46, SMY = CABY + 1;
+let plops = [], plopT = 3;
+let flakes = [];
+let clock = 0;
+
+function update(dt) {
+  clock += dt;
+  const t = clock;
+
+  const a = t * 0.5;
+  skater.x = PCX + Math.sin(a) * 30;
+  skater.y = PCY + 1 + Math.sin(2 * a) * 9;
+  skater.img = SKATE[Math.floor(t * 2.2) % 2];
+  const lx = Math.round(skater.x), ly = Math.round(skater.y), last = trail[trail.length - 1];
+  if (!last || last.x !== lx || last.y !== ly) trail.push({ x: lx, y: ly, age: 0 });
+  for (const p of trail) p.age += dt;
+  while (trail.length && trail[0].age > 9) trail.shift();
+
+  vil.timer -= dt;
+  const frame = Math.floor(t * 5) % 2;
+  if (vil.state === 'inside') {
+    if (vil.timer <= 0) { vil.state = 'out'; vil.idx = 0; villager.hide = false; door.hide = false; vil.timer = 0.9; }
+  } else if (vil.state === 'out') {
+    vil.idx = Math.min(PATH.length - 1, vil.idx + 7 * dt);
+    villager.img = WALK.front[frame];
+    if (vil.timer <= 0) door.hide = true;
+    if (vil.idx >= PATH.length - 1) { vil.state = 'watch'; vil.timer = 6 + rand() * 4; villager.img = WALK.stand; }
+  } else if (vil.state === 'watch') {
+    if (vil.timer <= 0) vil.state = 'home';
+  } else {
+    vil.idx = Math.max(0, vil.idx - 7 * dt);
+    villager.img = WALK.back[frame];
+    if (vil.idx < 6) door.hide = false;
+    if (vil.idx <= 0) { vil.state = 'inside'; vil.timer = 7 + rand() * 6; villager.hide = true; door.hide = true; }
+  }
+  const pp = PATH[Math.round(vil.idx)];
+  villager.x = pp[0]; villager.y = pp[1];
+
+  // fox: trots along the treeline, stops to listen
+  if (fx.p < 1) {
+    fx.p = Math.min(1, fx.p + dt / 0.26);
+    fx.gx = fx.fx + (fx.tx - fx.fx) * fx.p;
+    fx.gy = fx.fy + (fx.ty - fx.fy) * fx.p;
+    fox.z = Math.sin(Math.PI * fx.p) * 1.2;
+    if (fx.p >= 1) { fox.z = 0; fx.pause = 0.06; }
+  } else {
+    fx.pause -= dt;
+    if (fx.pause <= 0) {
+      const w = WAY[fx.way], dx = w[0] - fx.gx, dy = w[1] - fx.gy, d = Math.hypot(dx, dy);
+      if (d < 1.5) { fx.way = (fx.way + 1) % WAY.length; fx.pause = 2 + rand() * 4; }
+      else {
+        const hop = Math.min(5, d);
+        fx.fx = fx.gx; fx.fy = fx.gy; fx.tx = fx.gx + dx / d * hop; fx.ty = fx.gy + dy / d * hop; fx.p = 0;
+        fox.img = FOXI[dx >= 0 ? 0 : 1];
+      }
+    }
+  }
+  fox.x = fx.gx; fox.y = fx.gy;
+
+  for (const b of birds) {
+    if (b.p < 1) {
+      b.p = Math.min(1, b.p + dt / b.dur);
+      const e = b.p * b.p * (3 - 2 * b.p), to = PERCH[b.to];
+      b.x = b.fx + (to[0] - b.fx) * e;
+      b.y = b.fy + (to[1] - b.fy) * e - Math.sin(Math.PI * b.p) * 10;
+      b.img = BIRDS_IMG[Math.floor(t * 9) % 2 ? 'up' : 'down'][0];
+      if (b.p >= 1) { b.at = b.to; b.pause = 3 + rand() * 6; b.img = BIRDS_IMG.sit[b.dir > 0 ? 0 : 1]; }
+    } else {
+      b.pause -= dt;
+      if (b.pause <= 0) {
+        let n = b.at, guard = 0;
+        while ((n === b.at || birds.some(o => o !== b && (o.at === n || o.to === n))) && guard++ < 50) n = Math.floor(rand() * PERCH.length);
+        b.to = n; b.fx = b.x; b.fy = b.y; b.p = 0;
+        b.dur = Math.max(0.8, Math.hypot(PERCH[n][0] - b.x, PERCH[n][1] - b.y) / 46);
+        b.dir = PERCH[n][0] >= b.x ? 1 : -1;
+      }
+    }
+  }
+
+  smokeT -= dt;
+  if (smokeT <= 0) { smokeT = 0.5; puffs.push({ x: SMX, y: SMY, age: 0, vx: 2 + rand() * 3, ph: rand() * 6 }); }
+  for (const p of puffs) { p.age += dt; p.y -= 6 * dt; p.x += (p.vx + Math.sin(p.age * 2 + p.ph) * 2) * dt; }
+  puffs = puffs.filter(p => p.age < 4.4);
+
+  plopT -= dt;
+  if (plopT <= 0) {
+    plopT = 2 + rand() * 3.5;
+    const tr = TREES[Math.floor(rand() * TREES.length)];
+    if (!tr.bare) for (let i = 0; i < 8; i++) {
+      plops.push({ x: tr.x + Math.round((rand() - 0.5) * tr.hw * 1.4), y: tr.y - tr.h * (0.35 + rand() * 0.4), vy: rand() * 6, end: tr.y - 1 + rand() * 2 });
+    }
+  }
+  for (const p of plops) { p.vy += 70 * dt; p.y += p.vy * dt; }
+  plops = plops.filter(p => p.y < p.end);
+
+  for (const f of flakes) {
+    f.y += f.v * dt;
+    f.x += (1.5 + Math.sin(t * 0.9 + f.ph) * f.amp) * dt;
+    if (f.y > LH + 2) { f.y = -2; f.x = rand() * LW; }
+    if (f.x > LW + 2) f.x = -2; else if (f.x < -2) f.x = LW + 2;
+  }
+}
+
+/* ---------- light ---------- */
+// amb = what the open sky gives everything (and all that shade gets); sun = what direct light adds on top.
+const KEYS = [
+  { h: 0,    amb: [58, 72, 132],   sun: [0, 0, 0],     sky: [[10, 14, 38], [22, 30, 68]],       L: 1 },
+  { h: 6.4,  amb: [58, 72, 132],   sun: [0, 0, 0],     sky: [[12, 17, 44], [30, 36, 78]],       L: 1 },
+  { h: 7.2,  amb: [96, 100, 160],  sun: [0, 0, 0],     sky: [[44, 52, 104], [150, 110, 130]],   L: 1 },
+  { h: 7.7,  amb: [112, 112, 170], sun: [118, 70, 34], sky: [[92, 112, 172], [240, 180, 160]],  L: 0.4 },
+  { h: 9,    amb: [148, 168, 220], sun: [107, 82, 30], sky: [[118, 160, 216], [196, 218, 240]], L: 0 },
+  { h: 12,   amb: [158, 180, 228], sun: [97, 75, 27],  sky: [[112, 158, 220], [176, 206, 238]], L: 0 },
+  { h: 15,   amb: [146, 162, 216], sun: [109, 84, 26], sky: [[112, 150, 212], [208, 212, 226]], L: 0 },
+  { h: 16.2, amb: [126, 136, 196], sun: [129, 86, 4],  sky: [[104, 124, 190], [244, 196, 150]], L: 0 },
+  { h: 16.8, amb: [108, 110, 174], sun: [120, 56, 8],  sky: [[76, 84, 150], [232, 150, 128]],   L: 0.3 },
+  { h: 17.5, amb: [90, 98, 164],   sun: [0, 0, 0],     sky: [[32, 40, 92], [110, 90, 138]],     L: 1 },
+  { h: 18.4, amb: [58, 72, 132],   sun: [0, 0, 0],     sky: [[10, 14, 38], [22, 30, 68]],       L: 1 },
+  { h: 24,   amb: [58, 72, 132],   sun: [0, 0, 0],     sky: [[10, 14, 38], [22, 30, 68]],       L: 1 }
+];
+const SUNRISE = 7.4, SUNSET = 17.1, MOON = [16, 20, 30];
+function lighting(h) {
+  let i = 0;
+  while (i < KEYS.length - 2 && KEYS[i + 1].h <= h) i++;
+  const A = KEYS[i], B = KEYS[i + 1], t = Math.max(0, Math.min(1, (h - A.h) / (B.h - A.h)));
+  const night = h < 6.4 || h > 18.4 ? 1 : h < 7.2 ? 1 - (h - 6.4) / 0.8 : h > 17.5 ? (h - 17.5) / 0.9 : 0;
+  return { amb: mix(A.amb, B.amb, t), sun: mix(A.sun, B.sun, t), sky0: mix(A.sky[0], B.sky[0], t), sky1: mix(A.sky[1], B.sky[1], t), L: A.L + (B.L - A.L) * t, night };
+}
+const LIGHTS = [
+  { x: LAMP_AT.x, y: LAMP_AT.y + 1, rx: 36, ry: 18, c: [230, 160, 70] },
+  { x: CABX + 13, y: CAB.y + 7, rx: 18, ry: 9, c: [170, 115, 50] },
+  { x: CABX + 46, y: CAB.y + 7, rx: 18, ry: 9, c: [170, 115, 50] }
+];
+const RINGS = 6;
+function poolAt(x, y, k) {
+  const out = [0, 0, 0];
+  for (const l of LIGHTS) for (let i = 0; i < RINGS; i++) {
+    const s = 1 - i / RINGS, dx = (x - l.x) / (l.rx * s), dy = (y - l.y) / (l.ry * s);
+    if (dx * dx + dy * dy <= 1) { out[0] += l.c[0] * k / RINGS; out[1] += l.c[1] * k / RINGS; out[2] += l.c[2] * k / RINGS; }
+  }
+  return out;
+}
+
+/* ---------- drawing ---------- */
+const buf = mk(SW, SH), b = buf.getContext('2d');
+const lmC = mk(SW, SH), lm = lmC.getContext('2d', { willReadFrequently: true });
+const shC = mk(SW, SH), sh = shC.getContext('2d');
+const tmp = mk(64, 64), tc = tmp.getContext('2d');
+sh.imageSmoothingEnabled = false;
+let LW = SW, LH = SH, ox = 0, oy = 0, starsC = null;
+let time = 14.5, playing = true;
+
+const cur = (e, fromRight) => (fromRight && e.imgF) ? e.imgF : e.img;
+
+function castShadows(small, sx, sy, fromRight, ambCss) {
+  sh.setTransform(1, 0, 0, 1, 0, 0);
+  sh.globalCompositeOperation = 'source-over';
+  sh.clearRect(0, 0, SW, SH);
+  sh.fillStyle = '#000';
+  for (const e of ents) {
+    if (e.hide || !e.sh || e.small !== small) continue;
+    if (e.box) {
+      sh.setTransform(1, 0, 0, 1, 0, 0);
+      for (let i = 0; i <= e.box.h; i++) sh.fillRect(Math.round(e.box.x + i * sx), Math.round(e.box.y + i * sy), e.box.w, e.box.d);
+    } else {
+      const img = cur(e, fromRight);
+      sh.setTransform(1, 0, -sx, -sy, Math.round(e.x), Math.round(e.y));
+      sh.drawImage(img, -e.ax, -e.ay);
+      sh.setTransform(1, 0, -sx, -sy, Math.round(e.x), Math.round(e.y) - 1);   // second pass closes gaps in very flat shadows
+      sh.drawImage(img, -e.ax, -e.ay);
+    }
+  }
+  sh.setTransform(1, 0, 0, 1, 0, 0);
+  sh.globalCompositeOperation = 'source-in';
+  sh.fillStyle = ambCss; sh.fillRect(0, 0, SW, SH);
+  sh.globalCompositeOperation = 'destination-in';
+  sh.drawImage(topMask, 0, 0);
+  sh.globalCompositeOperation = 'source-over';
+  lm.drawImage(shC, 0, 0);
+}
+
+function drawTinted(g, img, x, y, rgb) {
+  const w = img.width, h = img.height;
+  tc.globalCompositeOperation = 'source-over';
+  tc.clearRect(0, 0, 64, 64);
+  tc.drawImage(img, 0, 0);
+  tc.globalCompositeOperation = 'multiply';
+  tc.fillStyle = css(rgb); tc.fillRect(0, 0, w, h);
+  tc.globalCompositeOperation = 'destination-in';
+  tc.drawImage(img, 0, 0);
+  g.drawImage(tmp, 0, 0, w, h, x, y, w, h);
+}
+
+function render() {
+  const t = clock, li = lighting(time);
+  const d = (time - SUNRISE) / (SUNSET - SUNRISE);
+  let sx = 1.5, sy = -0.6, fromRight = false;
+  if (d > 0 && d < 1) {
+    const el = 30 * Math.sin(Math.PI * d) * Math.PI / 180;
+    const len = Math.min(2.6, 1 / Math.tan(Math.max(el, 0.02)));
+    const az = (-65 + 130 * d) * Math.PI / 180;
+    sx = len * Math.sin(az); sy = -len * Math.cos(az) * 0.5; fromRight = az < 0;
+  }
+  const lit = [li.amb[0] + li.sun[0] + MOON[0] * li.night, li.amb[1] + li.sun[1] + MOON[1] * li.night, li.amb[2] + li.sun[2] + MOON[2] * li.night];
+  const direct = (lit[0] - li.amb[0]) + (lit[1] - li.amb[1]) + (lit[2] - li.amb[2]) > 6;
+  const ambCss = css(li.amb);
+  const Lk = li.L * (0.95 + 0.05 * Math.sin(t * 7) * Math.sin(t * 2.3));
+
+  // light map: lit colour everywhere, sky-only colour inside cast shadows, lamp and window light added on top
+  lm.globalCompositeOperation = 'source-over';
+  lm.fillStyle = css(lit); lm.fillRect(0, 0, SW, SH);
+  if (direct) castShadows(false, sx, sy, fromRight, ambCss);
+  const L = lm.getImageData(0, 0, SW, SH).data;
+  if (direct) castShadows(true, sx, sy, fromRight, ambCss);
+  if (Lk > 0.01) {
+    lm.globalCompositeOperation = 'lighter';
+    for (const l of LIGHTS) {
+      const col = css([l.c[0] * Lk / RINGS, l.c[1] * Lk / RINGS, l.c[2] * Lk / RINGS]);
+      for (let i = 0; i < RINGS; i++) { const s = 1 - i / RINGS; disc(lm, l.x, l.y, l.rx * s, l.ry * s, col); }
+    }
+    lm.globalCompositeOperation = 'source-over';
+  }
+
+  // ground, lit
+  b.globalCompositeOperation = 'source-over';
+  b.clearRect(0, 0, SW, SH);
+  b.drawImage(ground, 0, 0);
+  for (const p of trail) {
+    b.fillStyle = 'rgba(226,240,250,' + (p.age < 3 ? 0.85 : p.age < 6 ? 0.5 : 0.22) + ')';
+    b.fillRect(p.x, p.y, 1, 1);
+  }
+  disc(b, Math.round(skater.x), Math.round(skater.y) - 1, 2, 1, '#7895b8');
+  disc(b, Math.round(fox.x), Math.round(fox.y) - 1, 3, 1, '#bfcfe6');
+  if (!villager.hide) disc(b, villager.x, villager.y - 1, 2, 1, '#bfcfe6');
+  b.globalCompositeOperation = 'multiply';
+  b.drawImage(lmC, 0, 0);
+  b.globalCompositeOperation = 'destination-in';
+  b.drawImage(ground, 0, 0);
+  b.globalCompositeOperation = 'source-over';
+
+  // everything standing on it
+  ents.sort((p, q) => p.y - q.y);
+  for (const e of ents) {
+    if (e.hide) continue;
+    let col = lit;
+    if (e.small) {
+      const px = Math.max(0, Math.min(SW - 1, Math.round(e.x))), py = Math.max(0, Math.min(SH - 1, Math.round(e.y) - 1));
+      const i = (py * SW + px) * 4, pl = Lk > 0.01 ? poolAt(px, py, Lk) : [0, 0, 0];
+      col = [L[i] + pl[0], L[i + 1] + pl[1], L[i + 2] + pl[2]];
+    }
+    const img = cur(e, fromRight);
+    drawTinted(b, img, Math.round(e.x) - e.ax, Math.round(e.y - e.z) - e.ay, col);
+  }
+  b.fillStyle = css(lit);
+  for (const p of plops) b.fillRect(Math.round(p.x), Math.round(p.y), 1, 1);
+  for (const bd of birds) drawTinted(b, bd.img, Math.round(bd.x) - 1, Math.round(bd.y) - bd.img.height + 1, lit);
+  const smoke = [lit[0] * 0.9 + 12, lit[1] * 0.9 + 12, lit[2] * 0.9 + 12];
+  for (const p of puffs) {
+    const r = p.age < 0.5 ? 1 : p.age < 1.4 ? 2 : p.age < 3.2 ? 3 : 2;
+    const al = p.age < 1 ? 0.8 : p.age < 2 ? 0.6 : p.age < 3.2 ? 0.4 : 0.2;
+    b.globalAlpha = al;
+    disc(b, Math.round(p.x), Math.round(p.y), r, r, css(smoke));
+  }
+  b.globalAlpha = 1;
+
+  // lit windows and lantern, and their spill up the wall
+  if (li.L > 0.01) {
+    b.globalCompositeOperation = 'source-atop';
+    const warm = v => 'rgba(255,196,110,' + (v * Lk).toFixed(3) + ')';
+    for (const wx of [CABX + 13, CABX + 46]) { disc(b, wx, CABY + 43, 9, 7, warm(0.16)); disc(b, wx, CABY + 43, 6, 5, warm(0.16)); }
+    disc(b, LAMP_AT.x, LAMP_AT.y - 9, 6, 6, warm(0.14)); disc(b, LAMP_AT.x, LAMP_AT.y - 9, 3, 3, warm(0.2));
+    b.globalCompositeOperation = 'source-over';
+    b.globalAlpha = Math.min(1, li.L * 1.4);
+    panes(b, CABX, CABY, true);
+    R(b, LAMP_AT.x, LAMP_AT.y - 10, 1, 2, '#ffe9a8');
+    b.globalAlpha = 1;
+  }
+
+  // glints, only where direct light reaches the snow
+  if (direct) {
+    b.fillStyle = css([lit[0] + 40, lit[1] + 40, lit[2] + 40]);
+    const thresh = lit[0] + lit[1] + lit[2] - 12;
+    for (const s of sparkles) {
+      const v = Math.sin(t * s.sp + s.ph);
+      if (v < 0.8) continue;
+      const i = (s.y * SW + s.x) * 4;
+      if (L[i] + L[i + 1] + L[i + 2] < thresh) continue;
+      b.fillRect(s.x, s.y, 1, 1);
+    }
+  }
+
+  // sky, slab, snowfall
+  ctx.globalAlpha = 1;
+  const bands = 12, bh = LH / bands;
+  for (let i = 0; i < bands; i++) R(ctx, 0, Math.round(i * bh), LW, Math.ceil(bh) + 1, css(mix(li.sky0, li.sky1, i / (bands - 1))));
+  if (li.night > 0.01 && starsC) { ctx.globalAlpha = li.night; ctx.drawImage(starsC, 0, 0); ctx.globalAlpha = 1; }
+  const cx = ox + (SW >> 1), cy = oy + FB + EDGE + 9;
+  disc(ctx, cx, cy, 150, 6, 'rgba(12,18,52,0.14)');
+  disc(ctx, cx, cy, 132, 4, 'rgba(12,18,52,0.2)');
+  ctx.drawImage(buf, ox, oy);
+  ctx.fillStyle = css([lit[0] * 0.45 + 140, lit[1] * 0.45 + 140, lit[2] * 0.45 + 140]);
+  for (const f of flakes) {
+    ctx.globalAlpha = f.a;
+    const s = f.big ? 2 : 1;
+    ctx.fillRect(f.x | 0, f.y | 0, s, s);
+  }
+  ctx.globalAlpha = 1;
+
+  const scene = li.L > 0.5 ? 'night' : 'day';
+  if (root.getAttribute('data-scene') !== scene) root.setAttribute('data-scene', scene);
+}
+
+function layout() {
+  const r = stage.getBoundingClientRect();
+  const vw = r.width > 10 ? r.width : 800, vh = r.height > 10 ? r.height : 600;
+  const dpr = window.devicePixelRatio || 1;
+  const hud = 68, availH = Math.max(120, vh - hud);
+  const s = Math.max(1, Math.floor(Math.min(vw * dpr / SW, availH * dpr / SH) * 0.98));
+  const px = s / dpr;                            // CSS px per art pixel, a whole number of device pixels
+  LW = Math.ceil(vw / px); LH = Math.ceil(vh / px);
+  cv.width = LW; cv.height = LH;
+  cv.style.width = (LW * px) + 'px'; cv.style.height = (LH * px) + 'px';
+  ox = Math.floor((LW - SW) / 2);
+  oy = Math.max(0, Math.floor((availH / px - SH) / 2));
+  starsC = mk(LW, LH);
+  const sg = starsC.getContext('2d'), rnd = rng(77), count = Math.round(LW * LH / 520);
+  for (let i = 0; i < count; i++) {
+    const x = Math.floor(rnd() * LW), y = Math.floor(rnd() * LH), v = rnd();
+    R(sg, x, y, 1, 1, v < 0.2 ? '#ffffff' : v < 0.55 ? '#aab8ee' : '#6474b4');
+  }
+  const fr = rng(99), n = Math.min(520, Math.round(LW * LH / 380));
+  flakes = [];
+  for (let i = 0; i < n; i++) {
+    flakes.push({ x: fr() * LW, y: fr() * LH, v: 6 + fr() * 13, ph: fr() * 6.283, amp: 2 + fr() * 5, big: fr() < 0.1, a: fr() < 0.45 ? 0.55 : 0.95 });
+  }
+  render();
+}
+
+/* ---------- time of day ---------- */
+const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+function fmt(h) {
+  const m = Math.round(h * 60) % 1440, hh = Math.floor(m / 60), mm = m % 60;
+  return ((hh + 11) % 12 + 1) + ':' + String(mm).padStart(2, '0') + (hh < 12 ? ' am' : ' pm');
+}
+let shownMin = -1;
+function showTime() {
+  const m = Math.floor(time * 12);                // refresh the readout every five minutes of scene time
+  if (m === shownMin) return;
+  shownMin = m;
+  const label = fmt(Math.floor(time * 12) / 12);
+  clockOut.textContent = label;
+  slider.setAttribute('aria-valuetext', label);
+  if (document.activeElement !== slider) slider.value = String(time);
+}
+function setPlaying(p) {
+  playing = p;
+  btnPlay.textContent = p ? 'Pause' : 'Play';
+  btnPlay.setAttribute('aria-pressed', String(p));
+}
+btnPlay.addEventListener('click', () => setPlaying(!playing));
+slider.addEventListener('input', () => { time = Math.min(23.99, parseFloat(slider.value)); shownMin = -1; showTime(); if (still) render(); });
+const PRESET = { dawn: 7.8, day: 12, dusk: 16.45, night: 21 };
+function fromHash() {
+  const h = location.hash.replace('#', '');
+  if (h in PRESET) { time = PRESET[h]; setPlaying(false); slider.value = String(time); shownMin = -1; showTime(); if (still) render(); }
+}
+window.addEventListener('hashchange', fromHash);
+
+/* ---------- go ---------- */
+for (let i = 0; i < 70; i++) update(0.1);        // warm up so the first frame is already busy
+if (still) setPlaying(false);
+fromHash();
+showTime();
+layout();
+if ('ResizeObserver' in window) new ResizeObserver(layout).observe(stage);
+else window.addEventListener('resize', layout);
+
+if (!still) {
+  let last = performance.now();
+  const loop = now => {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (playing) {
+      const dark = time < 6.6 || time > 18.2;
+      time = (time + dt * (dark ? 0.4 : 0.07)) % 24;
+      showTime();
+    }
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+}
+})();
+</script>

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Winter Pixel Diorama</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;600&display=swap">
+  <link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+  <div class="stage" id="stage">
+    <canvas id="scene" tabindex="0" role="application"
+      aria-label="A snowy field seen from above. Choose something from the toolbar, then click the snow to place it. With the keyboard, arrow keys move the cursor and Enter places."></canvas>
+
+    <div class="bar top">
+      <div class="panel">
+        <button type="button" class="btn" id="btn-music" aria-pressed="true">Music</button>
+        <button type="button" class="btn" id="btn-sfx" aria-pressed="true">Sound</button>
+      </div>
+      <div class="panel time">
+        <button type="button" class="btn" id="btn-play">Pause</button>
+        <input type="range" id="time" min="0" max="24" step="0.05" value="9.5" aria-label="Time of day">
+        <output id="clock" for="time">9:30 am</output>
+      </div>
+    </div>
+
+    <div class="bar bottom">
+      <p class="status" id="status" role="status"></p>
+      <div class="panel tray" role="toolbar" aria-label="Things to place">
+        <button type="button" class="tool" data-tool="pine" aria-pressed="true"><canvas width="16" height="16"></canvas><span>Pine</span></button>
+        <button type="button" class="tool" data-tool="oak" aria-pressed="false"><canvas width="16" height="16"></canvas><span>Oak</span></button>
+        <button type="button" class="tool" data-tool="rock" aria-pressed="false"><canvas width="16" height="16"></canvas><span>Rock</span></button>
+        <button type="button" class="tool" data-tool="cabin" aria-pressed="false"><canvas width="16" height="16"></canvas><span>Cabin</span></button>
+        <button type="button" class="tool" data-tool="lantern" aria-pressed="false"><canvas width="16" height="16"></canvas><span>Lantern</span></button>
+        <button type="button" class="tool" data-tool="snowman" aria-pressed="false"><canvas width="16" height="16"></canvas><span>Snowman</span></button>
+        <button type="button" class="tool" data-tool="pond" aria-pressed="false"><canvas width="16" height="16"></canvas><span>Pond</span></button>
+        <span class="sep" aria-hidden="true"></span>
+        <button type="button" class="tool" data-tool="shovel" aria-pressed="false"><canvas width="16" height="16"></canvas><span>Shovel</span></button>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

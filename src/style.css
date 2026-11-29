@@ -1,0 +1,118 @@
+/* Layout: the pixel canvas fills the window; controls float over it as two dark slate bars (sound and time on top, the item tray on the bottom). */
+:root {
+  --page: #dfe8f4;
+  --hud: #1b2444;
+  --hud-line: #55649c;
+  --tile: #2b3762;
+  --tile-on: #3d4c80;
+  --ink: #eef3ff;
+  --ink-dim: #aab6d8;
+  --accent: #ffd98a;
+  --accent-ink: #2a2140;
+  --track: #46548a;
+  --focus: #ffffff;
+  --font-display: "Pixelify Sans", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--page);
+  color: var(--ink);
+  font-family: var(--font-display);
+  overflow: hidden;
+  -webkit-user-select: none; user-select: none;
+}
+
+.stage { position: relative; height: 100%; overflow: hidden; }
+#scene {
+  position: absolute; left: 0; top: 0; display: block;
+  image-rendering: crisp-edges;
+  image-rendering: pixelated;
+  touch-action: none;
+  cursor: crosshair;
+  outline: none;
+}
+#scene:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; }
+
+.bar {
+  position: absolute; left: 0; right: 0;
+  display: flex; gap: 8px;
+  padding-left: max(12px, env(safe-area-inset-left, 0px));
+  padding-right: max(12px, env(safe-area-inset-right, 0px));
+  pointer-events: none;
+}
+.bar.top { top: 0; padding-top: max(10px, env(safe-area-inset-top, 0px)); justify-content: space-between; align-items: flex-start; }
+.bar.bottom { bottom: 0; padding-bottom: max(10px, env(safe-area-inset-bottom, 0px)); flex-direction: column; align-items: center; }
+
+.panel {
+  pointer-events: auto;
+  display: flex; align-items: center; gap: 5px;
+  min-width: 0; padding: 5px;
+  background: var(--hud);
+  border: 2px solid var(--hud-line);
+}
+.bar.top > .panel { flex: none; }
+.bar.top > .panel.time { flex: 1 1 0; max-width: 330px; gap: 10px; padding-right: 10px; }
+
+.btn {
+  font: 600 14px/1 var(--font-display);
+  letter-spacing: .04em;
+  min-width: 58px; padding: 10px 9px 9px;
+  border: 0; border-radius: 0;
+  background: var(--tile); color: var(--ink-dim);
+  cursor: pointer;
+}
+.btn[aria-pressed="true"], #btn-play { background: var(--accent); color: var(--accent-ink); }
+
+.panel output {
+  font: 500 15px/1 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  min-width: 66px; text-align: right; white-space: nowrap;
+}
+.panel input[type="range"] {
+  -webkit-appearance: none; appearance: none;
+  flex: 1 1 auto; min-width: 0; width: 60px; height: 34px; margin: 0;
+  background: transparent; cursor: pointer;
+}
+.panel input[type="range"]::-webkit-slider-runnable-track { height: 6px; background: var(--track); }
+.panel input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 12px; height: 22px; margin-top: -8px;
+  background: var(--accent); border: 0; border-radius: 0;
+}
+.panel input[type="range"]::-moz-range-track { height: 6px; background: var(--track); }
+.panel input[type="range"]::-moz-range-thumb { width: 12px; height: 22px; background: var(--accent); border: 0; border-radius: 0; }
+
+.status {
+  margin: 0; padding: 6px 10px 5px;
+  max-width: 100%;
+  background: var(--hud); color: var(--ink);
+  border: 2px solid var(--hud-line);
+  font: 500 14px/1.25 var(--font-display);
+  text-align: center;
+}
+.status:empty { display: none; }
+
+.tray { flex-wrap: wrap; justify-content: center; gap: 4px; max-width: 100%; }
+.tool {
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px;
+  width: 62px; padding: 5px 2px;
+  border: 0; border-radius: 0;
+  background: var(--tile); color: var(--ink-dim);
+  font: 500 12px/1 var(--font-display);
+  letter-spacing: .02em;
+  cursor: pointer;
+}
+.tool canvas { width: 32px; height: 32px; image-rendering: crisp-edges; image-rendering: pixelated; }
+.tool[aria-pressed="true"] { background: var(--tile-on); color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.sep { width: 2px; align-self: stretch; margin: 0 2px; background: var(--track); }
+
+.btn:focus-visible, .tool:focus-visible, .panel input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+@media (max-width: 600px) {
+  .sep { display: none; }
+  .tray { max-width: 278px; }
+  .btn { min-width: 0; padding-inline: 7px; }
+  .bar.top > .panel.time { gap: 6px; padding-right: 6px; }
+  .panel output { min-width: 58px; font-size: 14px; }
+}
