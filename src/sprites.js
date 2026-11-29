@@ -266,6 +266,9 @@ export function makePond(seed) {
   return { img: c, ph };
 }
 
+// The snowflake that stands for the game's currency, as a data URL for the page's own controls.
+export const FLAKE_URL = sprite(['..#..', '#.#.#', '.###.', '#.#.#', '..#..'], { '#': '#eef3ff' }).toDataURL();
+
 /* ---------- toolbar icons, each drawn to fit a 16 x 16 tile ---------- */
 export const ICONS = {
   pine: makeConifer(104, 15),
@@ -316,6 +319,21 @@ export const ICONS = {
     '..iiiiiiiiiii...',
     '.....iiiiii.....'
   ], { i: '#9fbcd6', I: '#e3eef8' }),
+  move: sprite([
+    '......#......',
+    '.....###.....',
+    '....#.#.#....',
+    '......#......',
+    '..#...#...#..',
+    '.#....#....#.',
+    '#############',
+    '.#....#....#.',
+    '..#...#...#..',
+    '......#......',
+    '....#.#.#....',
+    '.....###.....',
+    '......#......'
+  ], { '#': '#b6c0d4' }),
   shovel: sprite([
     '......hh.',
     '.....h..h',

@@ -13,13 +13,15 @@ Then open the address Vite prints (http://localhost:5173 by default). `npm run b
 
 ## How it plays
 
-- Pick an item in the bottom tray (or press 1 to 8), then click the snow. Drag to plant trees and rocks in a row.
-- The Shovel removes whatever you click.
-- Three pines bring a cardinal (one more for every three pines, up to four).
-- A cabin brings a villager, who walks to a pond to skate, visits the snowman or a lantern, or strolls.
-- Six trees bring a fox.
+- You start with a small staked-out patch of snow and one thing to plant: the pine.
+- Pick an item in the bottom tray (or press its number), then click the snow inside the stakes. Drag to plant trees and rocks in a row. The Shovel removes whatever you click.
+- Life earns snowflakes: a bird landing, the fox reaching a tree, a villager coming back from an outing (skating pays best), and each new thing that takes the clearing past its fullest so far.
+- Snowflakes unlock the other items (the price is on each tray button) and buy more land: click a signpost on a plot next to yours.
+- Three pines bring a cardinal (one more for every three pines, up to six). A cabin brings a villager. Six trees bring a fox.
+- The world is bigger than the screen. Scroll with the trackpad or mouse wheel, hold W A S D, drag with the right or middle button, drag with the Move tool, or use two fingers on a touch screen.
 - Lanterns and cabin windows light up at dusk. The slider sets the time of day; Pause holds it.
 - Keyboard: focus the field, move the cursor with the arrow keys (Shift for bigger steps), Enter to place.
+- The game saves itself in the browser. New (top left) starts over.
 - Adding `#dawn`, `#day`, `#dusk` or `#night` to the address jumps to that light and holds it.
 
 ## Sound

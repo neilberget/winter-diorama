@@ -4,7 +4,7 @@
 const AC = window.AudioContext || window.webkitAudioContext;
 let ac = null, master, musicG, musicWet, sfxG, sfxWet, noiseBuf, windG, windF;
 let musicOn = true, sfxOn = true, night = false;
-let barN = 0, nextT = 0, windT = 0, lastChirp = -1;
+let barN = 0, nextT = 0, windT = 0, lastChirp = -1, lastCoin = -1;
 
 const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
 
@@ -223,6 +223,11 @@ export const Snd = {
     lastChirp = ac.currentTime;
     const t = ac.currentTime + 0.01, pan = pos(x), f = 3000 + Math.random() * 700;
     for (let i = 0; i < 3; i++) tone('sine', f * (1 + i * 0.06), t + i * 0.085, 0.006, 0.045, 0.05, sfxG, sfxWet, pan, f * 1.32);
+  },
+  coin(x) {                                               // a snowflake earned: barely there, since it happens a lot
+    if (!live() || ac.currentTime - lastCoin < 0.35) return;
+    lastCoin = ac.currentTime;
+    tone('sine', 1760, ac.currentTime + 0.01, 0.003, 0.03, 0.12, sfxG, sfxWet, pos(x), 2093);
   },
   arrive() {
     if (!live()) return;

@@ -65,6 +65,42 @@ export function fbm(x, y) {
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 export const bayer = (x, y) => (BAYER[(x & 3) + (y & 3) * 4] + 0.5) / 16;
 
+/* ---------- a tiny pixel font: digits, '+', and '*' for the snowflake ---------- */
+const GLYPH = {
+  0: ['###', '#.#', '#.#', '#.#', '###'],
+  1: ['.#.', '##.', '.#.', '.#.', '###'],
+  2: ['###', '..#', '###', '#..', '###'],
+  3: ['###', '..#', '.##', '..#', '###'],
+  4: ['#.#', '#.#', '###', '..#', '..#'],
+  5: ['###', '#..', '###', '..#', '###'],
+  6: ['###', '#..', '###', '#.#', '###'],
+  7: ['###', '..#', '..#', '.#.', '.#.'],
+  8: ['###', '#.#', '###', '#.#', '###'],
+  9: ['###', '#.#', '###', '..#', '###'],
+  '+': ['...', '.#.', '###', '.#.', '...'],
+  '*': ['..#..', '#.#.#', '.###.', '#.#.#', '..#..']
+};
+export function textW(s) {
+  let w = 0;
+  for (const c of s) w += GLYPH[c][0].length + 1;
+  return w - 1;
+}
+export function text(g, s, x, y, col) {
+  g.fillStyle = col;
+  for (const c of s) {
+    const rows = GLYPH[c];
+    for (let j = 0; j < 5; j++) for (let i = 0; i < rows[j].length; i++) if (rows[j][i] === '#') g.fillRect(x + i, y + j, 1, 1);
+    x += rows[0].length + 1;
+  }
+}
+// Text on a dark plate, centred on cx, so it reads on snow by day and by night. Returns the plate width.
+export function tag(g, s, cx, y, fg, bg) {
+  const w = textW(s) + 4, x = cx - (w >> 1);
+  R(g, x, y, w, 9, bg);
+  text(g, s, x + 2, y + 2, fg);
+  return w;
+}
+
 const ch = v => Math.max(0, Math.min(255, Math.round(v)));
 export const css = c => 'rgb(' + ch(c[0]) + ',' + ch(c[1]) + ',' + ch(c[2]) + ')';
 export const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];

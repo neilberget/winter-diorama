@@ -18,6 +18,7 @@
       <div class="panel">
         <button type="button" class="btn" id="btn-music" aria-pressed="true">Music</button>
         <button type="button" class="btn" id="btn-sfx" aria-pressed="true">Sound</button>
+        <button type="button" class="btn" id="btn-new">New</button>
       </div>
       <div class="panel time">
         <button type="button" class="btn" id="btn-play">Pause</button>
@@ -27,16 +28,20 @@
     </div>
 
     <div class="bar bottom">
-      <p class="status" id="status" role="status"></p>
+      <div class="info">
+        <div class="purse" title="Snowflakes"><i class="fl" aria-hidden="true"></i><output id="flakes" aria-label="Snowflakes">0</output></div>
+        <p class="status" id="status" role="status"></p>
+      </div>
       <div class="panel tray" role="toolbar" aria-label="Things to place">
         <button type="button" class="tool" data-tool="pine" aria-pressed="true"><canvas width="16" height="16"></canvas><span>Pine</span></button>
         <button type="button" class="tool" data-tool="oak" aria-pressed="false"><canvas width="16" height="16"></canvas><span>Oak</span></button>
         <button type="button" class="tool" data-tool="rock" aria-pressed="false"><canvas width="16" height="16"></canvas><span>Rock</span></button>
+        <button type="button" class="tool" data-tool="snowman" aria-pressed="false"><canvas width="16" height="16"></canvas><span>Snowman</span></button>
         <button type="button" class="tool" data-tool="cabin" aria-pressed="false"><canvas width="16" height="16"></canvas><span>Cabin</span></button>
         <button type="button" class="tool" data-tool="lantern" aria-pressed="false"><canvas width="16" height="16"></canvas><span>Lantern</span></button>
-        <button type="button" class="tool" data-tool="snowman" aria-pressed="false"><canvas width="16" height="16"></canvas><span>Snowman</span></button>
         <button type="button" class="tool" data-tool="pond" aria-pressed="false"><canvas width="16" height="16"></canvas><span>Pond</span></button>
         <span class="sep" aria-hidden="true"></span>
+        <button type="button" class="tool" data-tool="move" aria-pressed="false"><canvas width="16" height="16"></canvas><span>Move</span></button>
         <button type="button" class="tool" data-tool="shovel" aria-pressed="false"><canvas width="16" height="16"></canvas><span>Shovel</span></button>
       </div>
     </div>
