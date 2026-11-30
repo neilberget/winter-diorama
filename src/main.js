@@ -1,8 +1,8 @@
 // The game: a staked-out patch of snow you fill in and slowly grow.
 // Things you place bring the scene to life (a cabin brings a villager, pines bring birds, enough trees bring a fox),
 // that life earns snowflakes, and snowflakes buy new kinds of things and more land.
-import { mk, R, disc, hash2, fbm, bayer, css, mix, clamp, tag } from './util.js';
-import { CONIFERS, BARES, makeRock, CABIN, DOOR, panes, SNOWMAN, LAMP, PEOPLE, FOXI, BIRD, makePond, pondD, pondR, PRX, PRY, PW, PH, ICONS, FLAKE_URL } from './sprites.js';
+import { mk, R, disc, hash2, fbm, bayer, css, mix, clamp, tag, text, textW } from './util.js';
+import { CONIFERS, BARES, makeRock, CABIN, DOOR, panes, SNOWMAN, LAMP, PEOPLE, FOXI, BIRD, makePond, pondD, pondR, PRX, PRY, PW, PH, ICONS, FLAKE_URL, SIGN, SIGN_ON } from './sprites.js';
 import { Snd } from './audio.js';
 
 const $ = id => document.getElementById(id);
@@ -37,7 +37,7 @@ const SPEC = {
 const COST = { pine: 0, oak: 8, rock: 12, snowman: 20, cabin: 30, lantern: 40, pond: 60 };
 const NAME = { pine: 'Pine', oak: 'Oak', rock: 'Rock', snowman: 'Snowman', cabin: 'Cabin', lantern: 'Lantern', pond: 'Pond', move: 'Move', shovel: 'Shovel' };
 const landCost = () => 15 + 5 * (nClaimed - START.length);
-const SHADE = '#bfcfe6', PLATE = '#1b2444', GOLD = '#ffd98a';
+const SHADE = '#bfcfe6', GOLD = '#ffd98a';
 
 function proto(type, seed) {
   switch (type) {
@@ -93,7 +93,7 @@ function hint() {
   if (unlocked.has('pond') && !ponds.length) return 'Add a pond. People here like to skate.';
   if (trees.length < 6) return 'Six trees is enough cover for a fox.';
   if (locked.length) return 'Birds, foxes and villagers earn snowflakes. The ' + NAME[locked[0]].toLowerCase() + ' costs ' + COST[locked[0]] + '.';
-  if (signs.length && flakes >= landCost()) return 'You can afford more land. Tap a signpost past the stakes.';
+  if (signs.length && flakes >= landCost()) return 'You can afford more land. Tap a gold signpost past the stakes.';
   if (signs.length) return 'More land costs ' + landCost() + ' snowflakes.';
   return '';
 }
@@ -143,12 +143,11 @@ function buildSnow() {
     R(g, x, y - 2, 1, 3, '#8f8463'); R(g, x + 1, y - 1, 1, 2, '#a89a72'); R(g, x - 1, y, 1, 1, '#756b52');
   }
 }
-// Land you have not claimed sits under a cool haze.
+// Land you have not claimed sits under a faint cool haze: enough to tell it apart, not enough to shout.
 const hazeTile = mk(CW, CH);
 {
   const g = hazeTile.getContext('2d');
-  R(g, 0, 0, CW, CH, 'rgba(104,124,172,0.30)');
-  for (let y = 0; y < CH; y++) for (let x = 0; x < CW; x++) if (bayer(x, y) < 0.19) R(g, x, y, 1, 1, 'rgba(70,92,146,0.28)');
+  R(g, 0, 0, CW, CH, 'rgba(118,138,184,0.13)');
 }
 function post(g, x, y) { R(g, x, y - 3, 1, 4, '#6f5340'); R(g, x, y - 3, 1, 1, '#a58a6c'); R(g, x + 1, y, 1, 1, SHADE); }
 function composeGround() {
@@ -167,14 +166,14 @@ function composeGround() {
     const x = c * CW, y = r * CH;
     for (const [open, ey] of [[!own(c, r - 1), y], [!own(c, r + 1), y + CH - 1]]) {
       if (!open) continue;
-      for (let i = 1; i < CW; i += 2) R(g, x + i, ey - 2, 1, 1, '#b79d7c');
-      for (let i = 0; i < CW; i += 8) post(g, x + i, ey);
-      post(g, x + CW - 1, ey);
+      for (let i = 2; i < CW; i += 3) R(g, x + i, ey - 2, 1, 1, 'rgba(150,126,98,0.4)');
+      for (let i = 0; i < CW; i += 28) post(g, x + i, ey);
+      if (!own(c + 1, r)) post(g, x + CW - 1, ey);          // a corner post only where the run really ends
     }
     for (const [open, ex] of [[!own(c - 1, r), x], [!own(c + 1, r), x + CW - 1]]) {
       if (!open) continue;
-      for (let j = 0; j < CH; j += 8) post(g, ex, y + j);
-      post(g, ex, y + CH - 1);
+      for (let j = 0; j < CH; j += 20) post(g, ex, y + j);
+      if (!own(c, r + 1)) post(g, ex, y + CH - 1);
     }
   }
 }
@@ -189,13 +188,13 @@ function changed() {
   for (const l of lanterns) LIGHTS.push({ x: l.x, y: l.y + 1, rx: 36, ry: 18, c: [230, 160, 70] });
   for (const c of cabins) for (const dx of [-17, 16]) LIGHTS.push({ x: c.x + dx, y: c.y + 7, rx: 18, ry: 9, c: [170, 115, 50] });
   // your land's bounding box, and a signpost in every unclaimed plot that touches it
-  signs = []; nClaimed = 0;
+  signs = []; nClaimed = 0; armed = null;
   bb = { x0: WW, y0: WH, x1: 0, y1: 0 };
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
     if (own(c, r)) {
       nClaimed++;
       bb.x0 = Math.min(bb.x0, c * CW); bb.y0 = Math.min(bb.y0, r * CH); bb.x1 = Math.max(bb.x1, (c + 1) * CW); bb.y1 = Math.max(bb.y1, (r + 1) * CH);
-    } else if (own(c - 1, r) || own(c + 1, r) || own(c, r - 1) || own(c, r + 1)) signs.push({ c, r, x: c * CW + (CW >> 1), y: r * CH + (CH >> 1) + 6 });
+    } else if (own(c - 1, r) || own(c + 1, r) || own(c, r - 1) || own(c, r + 1)) signs.push({ c, r, x: c * CW + (CW >> 1), y: r * CH + (CH >> 1) + 6, img: SIGN, imgF: null, ax: 4, ay: 12, z: 0, small: true, sh: true, box: null, born: -9 });
   }
   composeGround();
   dirty = true;
@@ -270,7 +269,8 @@ function removeItem(it) {
   Snd.remove(pan(it.x));
   changed();
 }
-const signAt = (x, y) => signs.find(s => Math.abs(x - s.x) <= 13 && y >= s.y - 16 && y <= s.y + 3) || null;
+const signAt = (x, y) => signs.find(s => Math.abs(x - s.x) <= 10 && y >= s.y - 16 && y <= s.y + 5) || null;
+let armed = null, armedUntil = 0;                       // a signpost tapped once on a touch screen, waiting for the confirming tap
 function claim(s) {
   const cost = landCost();
   if (flakes < cost) { Snd.nope(); say('This plot costs ' + cost + ' snowflakes. You have ' + flakes + '.'); return; }
@@ -722,6 +722,8 @@ function render() {
   for (const it of items) if (!it.flat && vis(it)) list.push(it);
   for (const c of cabins) if (!c.vil.hide && vis(c.vil)) list.push(c.vil);
   if (fox && vis(fox)) list.push(fox);
+  const cost = landCost(), afford = flakes >= cost;
+  for (const s of signs) if (vis(s)) { s.img = afford ? SIGN_ON : SIGN; list.push(s); }
   list.sort((p, q) => p.y - q.y);
 
   // light map: lit colour everywhere, sky-only colour inside cast shadows, lamp and window light added on top
@@ -745,7 +747,7 @@ function render() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalCompositeOperation = 'source-over';
   ctx.globalAlpha = 1;
-  R(ctx, 0, 0, LW, LH, '#8fa1c6');                       // past the edge of the world
+  R(ctx, 0, 0, LW, LH, '#cbd6ea');                       // past the edge of the world
   ctx.setTransform(1, 0, 0, 1, -camX, -camY);            // from here on, draw in world coordinates
   ctx.drawImage(gndC, 0, 0);
   for (const p of prints) {
@@ -822,28 +824,22 @@ function render() {
     }
   }
 
-  // signposts on the plots you could claim next, each with its price
-  const cost = landCost(), afford = flakes >= cost, over = cur.on ? signAt(wx(), wy()) : null;
-  for (const s of signs) {
-    if (s.x < camX - 20 || s.x > camX + LW + 20 || s.y < camY - 10 || s.y > camY + LH + 20) continue;
-    const bob = afford && !still ? Math.round(Math.sin(t * 3 + s.c) * 0.8) : 0;
-    R(ctx, s.x + 1, s.y, 2, 1, 'rgba(60,80,130,0.35)');
-    R(ctx, s.x, s.y - 5, 1, 6, '#6f5340');
-    ctx.globalAlpha = afford || s === over ? 1 : 0.8;
-    tag(ctx, '*' + cost, s.x, s.y - 14 + bob, afford ? GOLD : '#aab6d8', PLATE);
-    ctx.globalAlpha = 1;
-  }
-  if (over) {                                            // dashed outline of the plot the pointer's signpost would buy
-    ctx.fillStyle = afford ? GOLD : '#dfe8f4';
+  // the signpost under the pointer (or the one just tapped): outline its plot and show the price
+  const over = cur.on ? signAt(wx(), wy()) : (armed && performance.now() < armedUntil ? armed : null);
+  if (over) {
+    ctx.fillStyle = afford ? 'rgba(255,217,138,0.75)' : 'rgba(255,255,255,0.55)';
     const px = over.c * CW, py = over.r * CH;
     for (let i = 0; i < CW; i += 4) { ctx.fillRect(px + i, py, 2, 1); ctx.fillRect(px + i, py + CH - 1, 2, 1); }
     for (let j = 0; j < CH; j += 4) { ctx.fillRect(px, py + j, 1, 2); ctx.fillRect(px + CW - 1, py + j, 1, 2); }
+    tag(ctx, '*' + cost, over.x, over.y - 24, afford ? GOLD : '#c5cee6', 'rgba(27,36,68,0.8)');
   }
 
-  // snowflakes just earned, drifting up from whoever earned them
+  // snowflakes just earned: a small number drifting up, dark on day snow and pale at night
+  const popCol = li.night > 0.5 ? '#dfe8ff' : '#5a6ea6';
   for (const p of pops) {
-    ctx.globalAlpha = p.age < 0.9 ? 1 : Math.max(0, 1 - (p.age - 0.9) / 0.4);
-    tag(ctx, '+' + p.n + '*', p.x, p.y - Math.round(p.age * 9), GOLD, PLATE);
+    ctx.globalAlpha = p.age < 0.8 ? 0.9 : Math.max(0, 0.9 * (1 - (p.age - 0.8) / 0.5));
+    const s = '+' + p.n;
+    text(ctx, s, p.x - (textW(s) >> 1), p.y - Math.round(p.age * 9), popCol);
   }
   ctx.globalAlpha = 1;
 
@@ -916,7 +912,18 @@ function setCursor() {
 }
 function act(dragging) {
   const x = wx(), y = wy();
-  if (!dragging) { const s = signAt(x, y); if (s) { claim(s); return; } }
+  if (!dragging) {
+    const s = signAt(x, y);
+    if (s) {
+      // with a mouse the price shows on hover; a finger has no hover, so the first tap shows it and the second buys
+      if (!cur.on && (armed !== s || performance.now() > armedUntil)) {
+        armed = s; armedUntil = performance.now() + 4000;
+        say('This plot costs ' + landCost() + ' snowflakes. Tap the sign again to claim it.', 4000);
+        Snd.tick();
+      } else claim(s);
+      return;
+    }
+  }
   if (tool === 'move') return;
   if (tool === 'shovel') {
     if (dragging) return;

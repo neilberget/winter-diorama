@@ -266,6 +266,22 @@ export function makePond(seed) {
   return { img: c, ph };
 }
 
+// A small wooden signpost marking a plot you could claim; the carved snowflake is picked out in gold once you can afford it.
+const signRows = [
+  '.sssssss.',
+  'bbbbbbbbb',
+  'bbbbfbbbb',
+  'bbfbfbfbb',
+  'bbbfffbbb',
+  'bbfbfbfbb',
+  'bbbbfbbbb',
+  'BBBBBBBBB',
+  '....p....', '....p....', '....p....', '....p....'
+];
+const signPal = { s: '#f4f8fd', b: '#8a6a52', B: '#553d2e', p: '#6f5340' };
+export const SIGN = sprite(signRows, Object.assign({ f: '#6f5340' }, signPal));
+export const SIGN_ON = sprite(signRows, Object.assign({ f: '#ffd98a' }, signPal));
+
 // The snowflake that stands for the game's currency, as a data URL for the page's own controls.
 export const FLAKE_URL = sprite(['..#..', '#.#.#', '.###.', '#.#.#', '..#..'], { '#': '#eef3ff' }).toDataURL();
 
