@@ -1,9 +1,9 @@
 // Every piece of pixel art in the scene: natural colours, no outlines. Light comes from the left.
-import { rng, mk, R, sprite, flip, fbm, bayer } from './util.js';
+import { rng, mk, R, sprite, flip, fbm, bayer, hash2 } from './util.js';
 
-function makeConifer(seed, H) {
+function makeConifer(seed, H, minHW = 5) {
   const rnd = rng(seed), trunk = 3, crown = H - trunk;
-  const maxHW = Math.max(5, Math.round(H * 0.23));
+  const maxHW = Math.max(minHW, Math.round(H * 0.23));
   const w = maxHW * 2 + 3, c = mk(w, H), g = c.getContext('2d'), cx = w >> 1;
   R(g, cx - 1, H - trunk - 1, 2, trunk + 1, '#3f2f27'); R(g, cx, H - trunk - 1, 1, trunk + 1, '#2e221d');
   R(g, cx, 0, 1, 2, '#f4f8fd');
@@ -33,7 +33,7 @@ function makeConifer(seed, H) {
   return c;
 }
 
-function makeBare(seed) {
+function makeBare(seed, len = 10, depth = 3) {
   const rnd = rng(seed), w = 23, h = 30, c = mk(w, h), g = c.getContext('2d');
   const seg = (x, y, a, len, d) => {
     let px = x, py = y;
@@ -44,12 +44,12 @@ function makeBare(seed) {
       if (d === 0) R(g, ix, iy, 1, 1, '#6b5a51');
       if (d > 0 && rnd() < 0.45) R(g, ix, iy - 1, 1, 1, '#eef4fb');
     }
-    if (d < 3) {
+    if (d < depth) {
       const kids = d === 0 ? 3 : 2;
       for (let i = 0; i < kids; i++) seg(px, py, a + (rnd() - 0.5) * 1.5 + (i - (kids - 1) / 2) * 0.5, len * (0.55 + rnd() * 0.2), d + 1);
     }
   };
-  seg(11, h, Math.PI / 2 + (rnd() - 0.5) * 0.2, 10, 0);
+  seg(11, h, Math.PI / 2 + (rnd() - 0.5) * 0.2, len, 0);
   return c;
 }
 
@@ -237,7 +237,7 @@ export function pondD(p, x, y) {
   const dx = (x - p.x) / PRX, dy = (y - p.y) / PRY;
   return Math.hypot(dx, dy) / pondR(p.ph, Math.atan2(dy, dx));
 }
-export function makePond(seed) {
+export function makePond(seed, form = 'fresh') {
   const r = rng(seed * 131 + 7), ph = [r() * 6.283, r() * 6.283, r() * 6.283];
   const c = mk(PW, PH), g = c.getContext('2d'), p = { x: PW / 2, y: PH / 2, ph };
   const ox = seed * 37, oy = seed * 11;
@@ -249,7 +249,7 @@ export function makePond(seed) {
       const n = fbm((x + ox) / 15 + 20, (y + oy) / 9 + 4), dust = fbm((x + ox) / 9 + 50, (y + oy) / 6 + 31);
       if (d > 0.9 && y < p.y - 3) col = '#7895b8';
       else if (d > 0.93) col = '#c3d8e8';
-      else if (dust > 0.63 + bayer(x, y) * 0.1) col = '#d5e3f0';
+      else if (dust > (form === 'drifted' ? 0.38 : 0.63) + bayer(x, y) * 0.1) col = '#d5e3f0';
       else if (d < 0.55 && n > 0.42 + bayer(x, y) * 0.2) col = '#7d9dc0';
       else col = n > 0.4 + bayer(x, y) * 0.25 ? '#89a9c9' : '#9fbcd6';
     } else col = y < p.y ? '#cddbee' : '#f8fbff';
@@ -263,7 +263,150 @@ export function makePond(seed) {
       if (pondD(p, Math.round(x), Math.round(y)) < 0.86) R(g, Math.round(x), Math.round(y), 1, 1, '#cfe2f0');
     }
   }
+  if (form === 'rink' || form === 'fishing') {
+    // a cleared oval where the skaters go round, and a bench on the far bank
+    for (let a = 0; a < 6.283; a += 0.03) {
+      const x = Math.round(p.x + Math.cos(a) * 23), y = Math.round(p.y + 1 + Math.sin(a) * 9);
+      if (pondD(p, x, y) < 0.9) R(g, x, y, 1, 1, '#d3e5f2');
+    }
+    let yb = 0;
+    while (yb < p.y && pondD(p, p.x, yb) >= 1.07) yb++;
+    R(g, p.x - 4, yb - 2, 9, 1, '#8a6a52'); R(g, p.x - 4, yb - 1, 1, 2, '#553d2e'); R(g, p.x + 4, yb - 1, 1, 2, '#553d2e');
+  }
+  if (form === 'fishing') {                              // a hole cut through the ice, with a tip-up flag beside it
+    R(g, p.x + 11, p.y + 3, 4, 3, '#dbe7f5'); R(g, p.x + 12, p.y + 4, 2, 1, '#22324f');
+    R(g, p.x + 15, p.y + 1, 1, 3, '#6f5340'); R(g, p.x + 16, p.y + 1, 1, 1, '#d2483e');
+  }
   return { img: c, ph };
+}
+
+/* ---------- every form a placed thing can take ---------- */
+// look(type, form, seed) gives what an item of that type looks like in that form: its sprite and how it sits on the ground.
+// glow lists pixels that shine after dark ([x, y, colour, eyes?] from the sprite's top-left); lamps lists lantern flames
+// (from the foot of the post).
+const cache = new Map();
+const memo = (key, make) => { let v = cache.get(key); if (!v) cache.set(key, v = make()); return v; };
+const copy = (src, w, h) => { const c = mk(w || src.width, h || src.height); c.getContext('2d').drawImage(src, 0, 0); return c; };
+const tree = img => ({ img, imgF: memo(img, () => flip(img)), h: img.height, hw: Math.max(2, (img.width >> 1) - 1) });
+const SNOW = { W: '#f8fbff', w: '#cbd9ec', d: '#a9bddb', o: '#d9823f', r: '#a8443f', R: '#86343a', t: '#4a3d38', k: '#2b2f3f', b: '#8a6a52', g: '#4d7a5a', G: '#3b6047' };
+const STONE = { g: '#7f7f8a', G: '#4f4f5b', s: '#f1f6fc' };
+
+function makeSnag(seed) {
+  const rnd = rng(seed), c = mk(9, 28), g = c.getContext('2d');
+  R(g, 4, 3, 2, 25, '#5a4b44'); R(g, 5, 3, 1, 25, '#4a3d38'); R(g, 4, 2, 1, 1, '#5a4b44'); R(g, 4, 1, 1, 1, '#f4f8fd');
+  for (let y = 6; y < 22; y += 3 + Math.floor(rnd() * 3)) {
+    const left = rnd() < 0.5, len = 2 + Math.floor(rnd() * 2);
+    R(g, left ? 4 - len : 6, y, len, 1, '#5a4b44'); R(g, left ? 4 - len : 6, y - 1, len, 1, '#eef4fb');
+  }
+  return c;
+}
+const CABIN_BOX = { dx: -27, dy: -18, w: 54, d: 18, h: 20 };
+function stack(g, x, y, cols, rows) {                     // split logs stacked against the wall
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    R(g, x + i * 3, y - j * 3 - 3, 3, 3, '#3a2a20'); R(g, x + i * 3, y - j * 3 - 3, 2, 2, '#6f5340'); R(g, x + i * 3, y - j * 3 - 3, 1, 1, '#a58a6c');
+  }
+  R(g, x, y - rows * 3 - 1, cols * 3, 1, '#f4f8fd');
+}
+const cabin = (key, w, extra) => memo(key, () => {
+  const img = copy(CABIN, w, 54), glow = [];
+  extra(img.getContext('2d'), glow);
+  return { img, ax: 30, ay: 52, box: CABIN_BOX, glow };
+});
+const overlay = (key, base, draw) => memo(key, () => {
+  const img = copy(base), glow = [];
+  draw(img.getContext('2d'), glow);
+  return { img, h: img.height, hw: 4, glow };
+});
+
+export function look(type, form, seed) {
+  const v = Math.floor(hash2(seed, 7) * hash2(seed, 13) * 10 + hash2(seed, 29) * 4) % 10;     // which grown pine
+  const o = Math.floor(hash2(seed, 91) * 3);                                                   // which grown oak
+  switch (type + ':' + form) {
+    case 'pine:sapling': return tree(memo('ps' + seed % 4, () => makeConifer(300 + seed % 4, 10, 3)));
+    case 'pine:young': return tree(memo('py' + seed % 4, () => makeConifer(320 + seed % 4, 18, 4)));
+    case 'pine:grown': return tree(CONIFERS[v][0]);
+    case 'pine:ancient': return tree(memo('pa' + seed % 3, () => makeConifer(340 + seed % 3, 56)));
+    case 'pine:festive': return memo('pf' + v, () => {
+      const img = copy(CONIFERS[v][0]), g = img.getContext('2d'), d = g.getImageData(0, 0, img.width, img.height).data, glow = [];
+      const cols = ['#e2574c', '#ffd98a', '#6fb7ff'];
+      for (let y = 4; y < img.height - 5; y++) for (let x = 0; x < img.width; x++) {
+        const i = (y * img.width + x) * 4;
+        if (d[i + 3] && d[i + 1] < 120 && hash2(x * 7 + v, y * 3) < 0.075) { const c = cols[(x + y) % 3]; R(g, x, y, 1, 1, c); glow.push([x, y, c]); }
+      }
+      return { img, h: img.height, hw: (img.width >> 1) - 1, glow };
+    });
+    case 'pine:snag': return tree(memo('sn' + seed % 3, () => makeSnag(60 + seed % 3)));
+    case 'pine:log': return { small: true, img: memo('log', () => sprite([
+      '..ssssssss....', '.sssssssssss..', 'cbbbbbbbbbbbb.', 'cBBBBBBBBBBBB.', '.BBBBBBBBBBB..'
+    ], { s: '#f4f8fd', c: '#c9a57a', b: '#6b5a51', B: '#4a3d38' })) };
+
+    case 'oak:sapling': return { h: 7, hw: 2, img: memo('os', () => sprite([
+      '..t..', 't.t.t', '.ttt.', '..t..', '..t..', '..T..', '..T..'
+    ], { t: '#6b5a51', T: '#4a3d38' })) };
+    case 'oak:young': return tree(memo('oy' + seed % 3, () => makeBare(70 + seed % 3, 6, 2)));
+    case 'oak:grown': return tree(BARES[o][0]);
+    case 'oak:swing': return overlay('osw' + o, BARES[o][0], g => { R(g, 16, 15, 1, 11, '#bfae93'); R(g, 15, 26, 3, 1, '#6f5340'); });
+    case 'oak:nest': return overlay('one' + o, BARES[o][0], g => { R(g, 9, 17, 5, 2, '#3a2a20'); R(g, 10, 16, 3, 1, '#6b5a51'); R(g, 10, 15, 3, 1, '#eef4fb'); });
+    case 'oak:owl': return overlay('oow' + o, BARES[o][0], (g, glow) => {
+      R(g, 11, 13, 3, 4, '#8a7a6a'); R(g, 11, 15, 3, 2, '#b7a996'); R(g, 11, 13, 1, 1, '#6b5d50'); R(g, 13, 13, 1, 1, '#6b5d50');
+      R(g, 11, 14, 1, 1, '#2a2028'); R(g, 13, 14, 1, 1, '#2a2028');
+      glow.push([11, 14, '#ffd45e', true], [13, 14, '#ffd45e', true]);
+    });
+
+    case 'rock:rock': return { small: true, img: memo('rk' + seed, () => makeRock(seed)) };
+    case 'rock:den': return { small: true, img: memo('rd' + seed, () => {
+      const img = copy(makeRock(seed)), g = img.getContext('2d'), cx = img.width >> 1;
+      R(g, cx - 1, img.height - 2, 3, 2, '#231c22'); R(g, cx - 2, img.height - 1, 1, 1, '#8f8463'); R(g, cx + 2, img.height - 1, 1, 1, '#a89a72');
+      return img;
+    }) };
+    case 'rock:cairn': return { small: true, img: memo('cairn', () => sprite([
+      '...s...', '..gG...', '..ggG..', '.sss...', '.gggG..', '.ggGG..', 'sssss..', 'ggggGG.', 'gggGGG.'
+    ], STONE)) };
+    case 'rock:mound': return { small: true, img: memo('mound', () => sprite([
+      '...sssss...', '.sssssssSS.', 'ssssssssSSS', '.sssssSSSS.'
+    ], { s: '#f4f8fd', S: '#c4d4ea' })) };
+
+    case 'snowman:fresh': return { small: true, img: SNOWMAN };
+    case 'snowman:dapper': return { small: true, img: memo('sd', () => sprite([
+      '...kkk...', '...kkk...', '..kkkkk..', '...WWw..b', '...WWo..b', '..rrrrR.b', '.t.WWw.tb', '..tWWwt.b', '..WWWww.b', '.WWWWwww.', '.WWWWwwd.'
+    ], SNOW)) };
+    case 'snowman:family': return { small: true, img: memo('sf', () => sprite([
+      '...kkk.........', '...kkk.........', '..kkkkk........', '...WWw..b......', '...WWo..b......', '..rrrrR.b..WWw.',
+      '.t.WWw.tb..WWo.', '..tWWwt.b..ggG.', '..WWWww.b.WWWww', '.WWWWwww..WWWwd', '.WWWWwwd...WWd.'
+    ], SNOW)) };
+    case 'snowman:slumped': return { small: true, img: memo('ss', () => sprite([
+      '....WWw.', '....WWo.', '..rrrrR.', '..WWWw..', '.WWWWww.', 'WWWWWwww', 'WWWWWwwd', '.WWWwwd.'
+    ], SNOW)) };
+    case 'snowman:lump': return { small: true, img: memo('sl', () => sprite([
+      '..WWw..', '.WWWrw.', 'WWWWwww', '.WWwwd.'
+    ], SNOW)) };
+
+    case 'lantern:new': return { small: true, img: LAMP, lamps: [[0, -10]] };
+    case 'lantern:dim': return { small: true, lamps: [[0, -10]], img: memo('ld', () => {
+      const img = copy(LAMP); R(img.getContext('2d'), 0, 1, 3, 1, '#f4f8fd'); return img;
+    }) };
+    case 'lantern:twin': return { small: true, lamps: [[-3, -11], [3, -11]], img: memo('lt', () => sprite([
+      '.W.....W.', 'kkk...kkk', 'kgk...kgk', 'kgk...kgk', 'kkkkkkkkk',
+      '....k....', '....k....', '....k....', '....k....', '....k....', '....k....', '....k....', '...kkk...'
+    ], { W: '#f4f8fd', k: '#2b2f3f', g: '#aeb9cc' })) };
+
+    case 'cabin:new': return { img: CABIN, ax: 30, ay: 52, box: CABIN_BOX };
+    case 'cabin:settled': return cabin('cs', 72, g => stack(g, 61, 52, 3, 2));
+    case 'cabin:homestead': return cabin('ch', 72, (g, glow) => {
+      stack(g, 61, 52, 3, 2);
+      const cols = ['#ffd98a', '#e2574c', '#ffd98a', '#6fb7ff'];
+      for (let x = 3, k = 0; x < 58; x += 6, k++) { R(g, x, 34, 1, 1, cols[k % 4]); glow.push([x, 34, cols[k % 4]]); }
+    });
+    case 'cabin:lodge': return cabin('cl', 80, g => {
+      stack(g, 61, 52, 3, 4);
+      R(g, 72, 49, 5, 3, '#6f5340'); R(g, 72, 48, 5, 1, '#c9a57a'); R(g, 74, 43, 1, 5, '#8a6a52'); R(g, 73, 43, 2, 2, '#aeb9cc');
+    });
+  }
+  if (type === 'pond') {
+    const p = memo('pond' + seed + form, () => makePond(seed, form));
+    return { img: p.img, ph: p.ph, ax: PW / 2, ay: PH / 2, flat: true };
+  }
+  throw new Error('no look for ' + type + ':' + form);
 }
 
 // A small wooden signpost marking a plot you could claim; the carved snowflake is picked out in gold once you can afford it.
@@ -335,6 +478,20 @@ export const ICONS = {
     '..iiiiiiiiiii...',
     '.....iiiiii.....'
   ], { i: '#9fbcd6', I: '#e3eef8' }),
+  path: sprite([
+    '.....pqp........',
+    '....pppq........',
+    '....qpppp.......',
+    '.....ppqpp......',
+    '......ppppq.....',
+    '.......qpppp....',
+    '.......ppppqp...',
+    '......ppqpppp...',
+    '.....pppppqp....',
+    '....qpppppp.....',
+    '...ppppqppp.....',
+    '..pppqppppp.....'
+  ], { p: '#c9d5e8', q: '#958a82' }),
   move: sprite([
     '......#......',
     '.....###.....',

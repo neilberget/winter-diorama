@@ -18,6 +18,7 @@
       <div class="panel">
         <button type="button" class="btn" id="btn-music" aria-pressed="true">Music</button>
         <button type="button" class="btn" id="btn-sfx" aria-pressed="true">Sound</button>
+        <button type="button" class="btn" id="btn-notes">Notes</button>
         <button type="button" class="btn" id="btn-new">New</button>
       </div>
       <div class="panel time">
@@ -25,6 +26,15 @@
         <input type="range" id="time" min="0" max="24" step="0.05" value="9.5" aria-label="Time of day">
         <output id="clock" for="time">9:30 am</output>
       </div>
+    </div>
+
+    <div class="notes" id="notes" role="dialog" aria-labelledby="notes-title" hidden>
+      <div class="notes-head">
+        <h2 id="notes-title">Field notes</h2>
+        <span id="notes-count"></span>
+        <button type="button" class="btn" id="notes-close">Close</button>
+      </div>
+      <div id="notes-body"></div>
     </div>
 
     <div class="bar bottom">
@@ -38,6 +48,7 @@
         <button type="button" class="tool" data-tool="rock" aria-pressed="false"><canvas width="16" height="16"></canvas><span>Rock</span></button>
         <button type="button" class="tool" data-tool="snowman" aria-pressed="false"><canvas width="16" height="16"></canvas><span>Snowman</span></button>
         <button type="button" class="tool" data-tool="cabin" aria-pressed="false"><canvas width="16" height="16"></canvas><span>Cabin</span></button>
+        <button type="button" class="tool" data-tool="path" aria-pressed="false"><canvas width="16" height="16"></canvas><span>Path</span></button>
         <button type="button" class="tool" data-tool="lantern" aria-pressed="false"><canvas width="16" height="16"></canvas><span>Lantern</span></button>
         <button type="button" class="tool" data-tool="pond" aria-pressed="false"><canvas width="16" height="16"></canvas><span>Pond</span></button>
         <span class="sep" aria-hidden="true"></span>

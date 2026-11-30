@@ -2,12 +2,15 @@
 // Things you place bring the scene to life (a cabin brings a villager, pines bring birds, enough trees bring a fox),
 // that life earns snowflakes, and snowflakes buy new kinds of things and more land.
 import { mk, R, disc, hash2, fbm, bayer, css, mix, clamp, tag, text, textW } from './util.js';
-import { CONIFERS, BARES, makeRock, CABIN, DOOR, panes, SNOWMAN, LAMP, PEOPLE, FOXI, BIRD, makePond, pondD, pondR, PRX, PRY, PW, PH, ICONS, FLAKE_URL, SIGN, SIGN_ON } from './sprites.js';
+import { DOOR, panes, PEOPLE, FOXI, BIRD, pondD, pondR, PRX, PRY, ICONS, FLAKE_URL, SIGN, SIGN_ON, look } from './sprites.js';
+import { LIFE, FORM_COUNT } from './life.js';
 import { Snd } from './audio.js';
+import { findRoute } from './route.js';
 
 const $ = id => document.getElementById(id);
 const stage = $('stage'), cv = $('scene'), ctx = cv.getContext('2d');
-const btnPlay = $('btn-play'), btnMusic = $('btn-music'), btnSfx = $('btn-sfx'), btnNew = $('btn-new');
+const btnPlay = $('btn-play'), btnMusic = $('btn-music'), btnSfx = $('btn-sfx'), btnNew = $('btn-new'), btnNotes = $('btn-notes');
+const notesEl = $('notes'), notesBody = $('notes-body'), notesCount = $('notes-count');
 const slider = $('time'), clockOut = $('clock'), statusEl = $('status'), flakesOut = $('flakes');
 const toolBtns = [...document.querySelectorAll('.tool')];
 const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -34,24 +37,20 @@ const SPEC = {
   pond:    { rx: 42, ry: 21, cy: 0,  max: 6 }
 };
 // What each kind costs to unlock, in snowflakes. Placing is free once it is unlocked.
-const COST = { pine: 0, oak: 8, rock: 12, snowman: 20, cabin: 30, lantern: 40, pond: 60 };
-const NAME = { pine: 'Pine', oak: 'Oak', rock: 'Rock', snowman: 'Snowman', cabin: 'Cabin', lantern: 'Lantern', pond: 'Pond', move: 'Move', shovel: 'Shovel' };
+const COST = { pine: 0, oak: 8, rock: 12, snowman: 20, cabin: 30, path: 35, lantern: 40, pond: 60 };
+const NAME = { pine: 'Pine', oak: 'Oak', rock: 'Rock', snowman: 'Snowman', cabin: 'Cabin', path: 'Path', lantern: 'Lantern', pond: 'Pond', move: 'Move', shovel: 'Shovel' };
 const landCost = () => 15 + 5 * (nClaimed - START.length);
 const SHADE = '#bfcfe6', GOLD = '#ffd98a';
 
-function proto(type, seed) {
-  switch (type) {
-    case 'pine': {
-      const v = Math.floor(hash2(seed, 7) * hash2(seed, 13) * 10 + hash2(seed, 29) * 4) % 10, p = CONIFERS[v];
-      return { img: p[0], imgF: p[1], h: p[0].height, hw: (p[0].width >> 1) - 1 };
-    }
-    case 'oak': { const p = BARES[Math.floor(hash2(seed, 91) * 3)]; return { img: p[0], imgF: p[1] }; }
-    case 'rock': return { img: makeRock(seed), small: true };
-    case 'cabin': return { img: CABIN, ax: 30, ay: 52, box: { dx: -27, dy: -18, w: 54, d: 18, h: 20 } };
-    case 'lantern': return { img: LAMP, small: true };
-    case 'snowman': return { img: SNOWMAN, small: true };
-    case 'pond': { const p = makePond(seed); return { img: p.img, ph: p.ph, ax: PW / 2, ay: PH / 2, flat: true }; }
-  }
+// Give an item the sprite and stance of its current form.
+function applyLook(it) {
+  const L = look(it.type, it.form, it.seed);
+  it.img = L.img; it.imgF = L.imgF || null;
+  it.ax = L.ax ?? (L.img.width >> 1); it.ay = L.ay ?? L.img.height;
+  it.h = L.h ?? L.img.height; it.hw = L.hw ?? 4;
+  it.small = !!L.small; it.box = L.box || null; it.flat = !!L.flat;
+  it.glow = L.glow && L.glow.length ? L.glow : null; it.lamps = L.lamps || null;
+  if (L.ph) it.ph = L.ph;
 }
 
 /* ---------- state ---------- */
@@ -59,13 +58,16 @@ let LW = 480, LH = 320, PX = 2.5;                       // viewport in art pixel
 const cam = { x: 0, y: 0 };                             // top-left of the view, in world art pixels
 let camX = 0, camY = 0, camSet = false;
 const items = [];
-let trees = [], conifers = [], cabins = [], ponds = [], lanterns = [], snowmen = [], LIGHTS = [];
+let trees = [], conifers = [], cabins = [], ponds = [], lanterns = [], snowmen = [], LIGHTS = [], birdRoom = 0;
 const counts = {};
 let seedN = 1, tool = 'pine', ghost = null, housed = 0;
 let clock = 0, time = 9.5, playing = true;
 let flakes = 0, best = 0, dirty = false, noSave = false;
 const unlocked = new Set(['pine']);
-const seen = { bird: false, fox: false, skate: false };
+const seen = { bird: false, fox: false, skate: false, seed: false };
+const found = new Set();                                // every 'type:form' seen so far, for the field notes
+let people = [], lifeT = 2;
+const LIFE_SPEED = location.hash === '#fast' ? 20 : 1;    // #fast runs every lifecycle twenty times quicker, for exploring
 
 let birds = [], fox = null, foxT = 3, birdT = 2;
 let puffs = [], plops = [], bits = [], prints = [], trail = [], flakesFx = [], sparkles = [], pops = [];
@@ -76,6 +78,178 @@ const lmC = mk(8, 8), lm = lmC.getContext('2d', { willReadFrequently: true });
 const shC = mk(8, 8), sh = shC.getContext('2d', { willReadFrequently: true });
 const tmp = mk(104, 64), tc = tmp.getContext('2d');
 
+/* ---------- paths you lay, and trails that wear in on their own ---------- */
+// Paths live on a 4 px grid, which is also the grid villagers find their way on.
+// Wear is finer (2 px): every footstep packs the snow a little, and it slowly drifts back over.
+const CELL = 4, GW = WW / CELL, GH = WH / CELL;
+const pathG = new Uint8Array(GW * GH);                    // 1 = some path in this cell (what walkers and routes look at)
+const PC = 2, PGW = WW / PC, PGH = WH / PC;               // the path itself is laid on a finer 2 px grid, so thin lines stay smooth
+const pathF = new Uint8Array(PGW * PGH);
+const blockG = new Uint8Array(GW * GH);                   // 1 = cabin (no way through), 2 = pond ice
+const pathC = mk(WW, WH), pg = pathC.getContext('2d');
+let pathN = 0, lastScuff = 0;
+const WR = 2, WGW = WW / WR, WGH = WH / WR;
+const wear = new Float32Array(WGW * WGH);
+const wearC = mk(WGW, WGH), wearCtx = wearC.getContext('2d'), wearIm = wearCtx.createImageData(WGW, WGH);
+for (let i = 0; i < wearIm.data.length; i += 4) { wearIm.data[i] = 166; wearIm.data[i + 1] = 184; wearIm.data[i + 2] = 216; }
+let wearDirty = false, wearT = 4;
+const wearAlpha = w => w < 0.3 ? 0 : w < 0.7 ? 70 : w < 1.3 ? 125 : 185;       // three steps: faint, trodden, well worn
+const cellOf = (x, y) => clamp(Math.floor(y / CELL), 0, GH - 1) * GW + clamp(Math.floor(x / CELL), 0, GW - 1);
+function setWear(i, w) {
+  wear[i] = w;
+  const a = wearAlpha(w);
+  if (wearIm.data[i * 4 + 3] !== a) { wearIm.data[i * 4 + 3] = a; wearDirty = true; }
+}
+function addWear(x, y, amt) {
+  const cx = Math.floor(x / WR), cy = Math.floor(y / WR);
+  if (cx < 0 || cy < 0 || cx >= WGW || cy >= WGH) return;
+  const gi = cellOf(x, y);
+  if (pathG[gi] || blockG[gi]) return;
+  const i = cy * WGW + cx;
+  setWear(i, Math.min(2, wear[i] + amt));
+}
+// how fast a villager walks here: quickest on a laid path, a little quicker on a worn trail
+function pace(x, y) {
+  if (pathG[cellOf(x, y)]) return 11;
+  return wear[clamp(Math.floor(y / WR), 0, WGH - 1) * WGW + clamp(Math.floor(x / WR), 0, WGW - 1)] >= 0.7 ? 9.5 : 8;
+}
+// what a step into a cell costs when planning a walk: paths are cheap, trails fairly cheap, ice is avoided, cabins are walls
+function stepCost(i) {
+  if (blockG[i] === 1) return 0;
+  if (pathG[i]) return 1;
+  if (blockG[i] === 2) return 5;
+  const c = i % GW, r = (i / GW) | 0;
+  return wear[(r * 2 + 1) * WGW + c * 2 + 1] >= 0.7 ? 1.8 : 3;
+}
+function routeTo(m, tx, ty) {
+  const cells = findRoute(GW, GH, Math.floor(m.x / CELL), Math.floor(m.y / CELL), Math.floor(tx / CELL), Math.floor(ty / CELL), stepCost);
+  const pts = [];
+  if (cells) {
+    const mid = cells.slice(1, -1).map(c => [c[0] * CELL + 2, c[1] * CELL + 2]);
+    for (let k = 0; k < mid.length; k++) {                // round the grid's corners off a little
+      const a = mid[Math.max(0, k - 1)], b = mid[k], c = mid[Math.min(mid.length - 1, k + 1)];
+      pts.push([(a[0] + b[0] * 2 + c[0]) / 4, (a[1] + b[1] * 2 + c[1]) / 4]);
+    }
+  }
+  pts.push([tx, ty]);
+  return pts;
+}
+/* Drawing paths. The grid of path cells is never drawn directly: that would look like a row of blocks.
+   Instead the cells are blurred into a smooth field (how much path is near each pixel) and the path's outline
+   is wherever that field crosses a threshold, so stair-stepped strokes come out as clean diagonals and curves,
+   ends round off, and junctions swell slightly. The same field shades it: its slope says which edge a pixel is on
+   (the far edge sits in the snow bank's shadow, the near edge is dusted with snow) and its height picks out
+   a worn line down the middle, which is what makes a long path read as one thing. */
+const PSIG = 2, PK = 7;                                    // blur width and how far it reaches, in pixels
+const G1 = new Float32Array(PK * 2 + PC);                // share of a blur centred on a pixel that lands on a cell, by offset
+{
+  const ncdf = z => {
+    const t = 1 / (1 + 0.2316419 * Math.abs(z)), d = 0.3989423 * Math.exp(-z * z / 2);
+    const q = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+    return z > 0 ? 1 - q : q;
+  };
+  for (let d = -PK; d < PC + PK; d++) G1[d + PK] = ncdf((PC - d - 0.5) / PSIG) - ncdf((-d - 0.5) / PSIG);
+}
+// The blurred field over a pixel rectangle: across each row of cells first, then down.
+function pathField(x0, y0, w, h) {
+  const r0 = Math.max(0, Math.floor((y0 - PK) / PC)), r1 = Math.min(PGH - 1, Math.floor((y0 + h - 1 + PK) / PC));
+  const c0 = Math.max(0, Math.floor((x0 - PK) / PC)), c1 = Math.min(PGW - 1, Math.floor((x0 + w - 1 + PK) / PC));
+  const H = new Float32Array(w), F = new Float32Array(w * h);
+  for (let r = r0; r <= r1; r++) {
+    let any = false;
+    for (let c = c0; c <= c1; c++) {
+      if (!pathF[r * PGW + c]) continue;
+      if (!any) { any = true; H.fill(0); }
+      const cx = c * PC, xa = Math.max(x0, cx - PK), xb = Math.min(x0 + w - 1, cx + PC - 1 + PK);
+      for (let x = xa; x <= xb; x++) H[x - x0] += G1[x - cx + PK];
+    }
+    if (!any) continue;
+    const cy = r * PC, ya = Math.max(y0, cy - PK), yb = Math.min(y0 + h - 1, cy + PC - 1 + PK);
+    for (let y = ya; y <= yb; y++) {
+      const gy = G1[y - cy + PK], o = (y - y0) * w;
+      for (let x = 0; x < w; x++) if (H[x]) F[o + x] += H[x] * gy;
+    }
+  }
+  return F;
+}
+// Bring the coarse grid (and the count) back in line with the fine one after paths change.
+function syncPathGrid() {
+  pathG.fill(0); pathN = 0;
+  for (let r = 0; r < PGH; r++) for (let c = 0; c < PGW; c++) if (pathF[r * PGW + c]) { pathN++; pathG[(r >> 1) * GW + (c >> 1)] = 1; }
+}
+
+// A path here is a thin trench trodden through the snow, not a stripe of dirt. Its floor is packed snow, worn through
+// to frozen gravel along the middle in stretches. What makes it read as cut into the snow is the edges: the sun sits
+// to the south (toward the viewer), so the near bank throws a shadow into the trench, and the snow thrown up along
+// each side stands a little proud of the field.
+const P_EDGE = 0.5;                                        // the field value at the path's lip: higher draws a thinner path
+const P_BANK = 0.12;                                       // how far the banks reach out past the lip, in field units
+const P_KEEP = 0.64;                                       // how worn a spot must be before the ground shows: lower means more bare ground
+const PACK = [206, 217, 233], PACK_LIGHT = [220, 229, 241], PACK_DARK = [191, 204, 225], PACK_WORN = [178, 191, 214];
+const GRAVEL = [160, 148, 139], GRAVEL_DARK = [142, 130, 121], PEBBLE = [110, 100, 94];
+const FROST = [184, 184, 190], FROST_DARK = [166, 163, 166];   // gravel with snow trodden into it
+const CUT_DARK = [150, 168, 204], CUT_SHADE = [174, 190, 220], CREST = [249, 252, 255], BANK_SHADE = [203, 216, 236];
+// The colour of one path pixel, or null to leave the snow alone.
+//   f  the blurred path field here      T  the field value at the path's edge
+//   s  which edge: > 0 far (upper), < 0 near (lower)        b, hs  ordered-dither and random values for this pixel
+// How worn a spot is changes slowly along the path, and the middle wears before the sides, so the bare stretches
+// come and go and taper at their ends instead of running as a stripe.
+function pathColour(f, T, s, b, hs, x, y) {
+  if (f < T) {                                             // the banks
+    const o = (T - f) / P_BANK;
+    if (s > 0.3) return o < 0.36 ? CREST : o < 0.72 + (b - 0.5) * 0.3 ? BANK_SHADE : null;
+    return o < 0.42 + (b - 0.5) * 0.3 ? CREST : null;
+  }
+  const dep = f - T;
+  if (s < -0.3 && dep < 0.07) return dep < 0.04 ? CUT_DARK : CUT_SHADE;
+  if (s > 0.3 && dep < 0.035) return PACK_LIGHT;
+  const v = fbm(x / 17 + 40, y / 17 + 7) + Math.min(dep, 0.25) * 1.3 - P_KEEP + (b - 0.5) * 0.07;
+  if (v > 0.09) return hs > 0.95 ? PEBBLE : hs < 0.07 ? PACK : fbm(x / 5 + 3, y / 4 + 9) > 0.55 ? GRAVEL_DARK : GRAVEL;
+  if (v > 0.03) return FROST_DARK;
+  if (v > -0.03) return FROST;
+  return dep < 0.05 || fbm(x / 11, y / 6 + 30) > 0.55 ? PACK_DARK : PACK_WORN;
+}
+// Redraw the path layer inside a pixel rectangle.
+function redrawPaths(x0, y0, x1, y1) {
+  x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(WW - 1, x1); y1 = Math.min(WH - 1, y1);
+  if (x1 < x0 || y1 < y0) return;
+  const w = x1 - x0 + 3, h = y1 - y0 + 3, F = pathField(x0 - 1, y0 - 1, w, h);      // one pixel extra all round, to measure slope
+  const im = pg.createImageData(x1 - x0 + 1, y1 - y0 + 1), d = im.data;
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    const i = (y - y0 + 1) * w + (x - x0 + 1), f = F[i];
+    if (f < 0.05) continue;
+    const T = P_EDGE + (fbm(x / 13 + 5, y / 13 + 2) - 0.5) * 0.06;         // the edge wanders in and out a little
+    if (f < T - P_BANK) continue;
+    // which side of the path this pixel is on: s > 0 on the far (upper) edge, s < 0 on the near (lower) edge
+    const gy = F[i + w] - F[i - w], gx = F[i + 1] - F[i - 1], s = gy / (Math.hypot(gx, gy) || 1);
+    const col = pathColour(f, T, s, bayer(x, y), hash2(x * 3 + 11, y * 5 + 7), x, y);
+    if (!col) continue;
+    const o = ((y - y0) * (x1 - x0 + 1) + (x - x0)) * 4;
+    d[o] = col[0]; d[o + 1] = col[1]; d[o + 2] = col[2]; d[o + 3] = 255;
+  }
+  pg.putImageData(im, x0, y0);
+}
+// Lay a thin line of path at a point (a 2 x 2 block of fine cells, 4 px), or dig up a wider block around it.
+// Returns how many cells changed.
+function paintPath(x, y, erase) {
+  const cx = Math.round(x / PC), cy = Math.round(y / PC), k = erase ? 2 : 1;
+  let n = 0;
+  for (let r = cy - k; r < cy + k; r++) for (let c = cx - k; c < cx + k; c++) {
+    if (c < 0 || r < 0 || c >= PGW || r >= PGH) continue;
+    const i = r * PGW + c;
+    if (erase) { if (pathF[i]) { pathF[i] = 0; n++; } }
+    else if (!pathF[i] && !blockG[(r >> 1) * GW + (c >> 1)] && owned(c * PC + 1, r * PC + 1)) { pathF[i] = 1; n++; setWear(i, 0); }
+  }
+  if (n) redrawPaths((cx - k) * PC - PK - 1, (cy - k) * PC - PK - 1, (cx + k) * PC + PK, (cy + k) * PC + PK);
+  return n;
+}
+function pathsChanged() {
+  syncPathGrid();
+  composeGround();
+  dirty = true;
+  for (const v of people) v.route = null;             // anyone out walking thinks again
+}
+
 // where a world x sits across the screen, 0..1, for placing sounds left to right
 const pan = x => clamp((x - camX) / LW, 0, 1);
 
@@ -85,15 +259,17 @@ function setStatus(s) { if (s !== shown) { shown = s; statusEl.textContent = s; 
 function say(text, ms) { sayUntil = performance.now() + (ms || 4500); setStatus(text); }
 function hint() {
   if (!items.length) return 'Pick the pine below, then tap the snow inside the stakes.';
-  if (conifers.length < 3) return 'Plant three pines and a bird may find them.';
+  if (conifers.length < 3) return counts.pine >= 3 ? 'Saplings take a minute or two to grow. Three grown pines may bring a bird.' : 'Plant three pines. Once they have grown, a bird may find them.';
   const locked = Object.keys(COST).filter(t => !unlocked.has(t));
   const can = locked.find(t => flakes >= COST[t]);
   if (can) return 'You can afford the ' + NAME[can].toLowerCase() + '. Tap it in the tray.';
   if (unlocked.has('cabin') && !cabins.length) return 'Build a cabin and someone will move in.';
+  if (unlocked.has('path') && cabins.length && !pathN) return 'Lay a path from the cabin door. People walk faster on one.';
   if (unlocked.has('pond') && !ponds.length) return 'Add a pond. People here like to skate.';
-  if (trees.length < 6) return 'Six trees is enough cover for a fox.';
+  if (trees.length < 6) return 'Six standing trees is enough cover for a fox.';
   if (locked.length) return 'Birds, foxes and villagers earn snowflakes. The ' + NAME[locked[0]].toLowerCase() + ' costs ' + COST[locked[0]] + '.';
   if (signs.length && flakes >= landCost()) return 'You can afford more land. Tap a gold signpost past the stakes.';
+  if (found.size < FORM_COUNT) return 'Things change with time and company. The field notes keep track: ' + found.size + ' of ' + FORM_COUNT + ' found.';
   if (signs.length) return 'More land costs ' + landCost() + ' snowflakes.';
   return '';
 }
@@ -153,6 +329,7 @@ function post(g, x, y) { R(g, x, y - 3, 1, 4, '#6f5340'); R(g, x, y - 3, 1, 1, '
 function composeGround() {
   const g = gndC.getContext('2d');
   g.drawImage(snowC, 0, 0);
+  g.drawImage(pathC, 0, 0);
   for (const p of ponds) g.drawImage(p.img, p.x - p.ax, p.y - p.ay);
   for (const it of items) {                             // contact shade where things meet the snow
     if (it.flat) continue;
@@ -182,11 +359,32 @@ function changed() {
   for (const k in SPEC) counts[k] = 0;
   for (const it of items) counts[it.type]++;
   const of = t => items.filter(i => i.type === t);
-  conifers = of('pine'); cabins = of('cabin'); ponds = of('pond'); lanterns = of('lantern'); snowmen = of('snowman');
-  trees = items.filter(i => i.type === 'pine' || i.type === 'oak');
+  cabins = of('cabin'); ponds = of('pond'); lanterns = of('lantern'); snowmen = of('snowman');
+  people = cabins.flatMap(c => c.vils);
+  // conifers: pines tall enough for a bird to perch on. trees: anything standing that gives a fox cover.
+  conifers = items.filter(i => i.type === 'pine' && ['grown', 'festive', 'ancient', 'snag'].includes(i.form));
+  trees = items.filter(i => (i.type === 'pine' || i.type === 'oak') && i.form !== 'sapling' && i.form !== 'log');
+  birdRoom = Math.floor(conifers.length / 3) + items.filter(i => i.form === 'ancient' || (i.type === 'oak' && i.form === 'nest')).length;
   LIGHTS = [];
-  for (const l of lanterns) LIGHTS.push({ x: l.x, y: l.y + 1, rx: 36, ry: 18, c: [230, 160, 70] });
+  for (const l of lanterns) {
+    if (l.form === 'twin') LIGHTS.push({ x: l.x, y: l.y + 1, rx: 46, ry: 23, c: [240, 170, 78] });
+    else if (l.form === 'dim') LIGHTS.push({ x: l.x, y: l.y + 1, rx: 22, ry: 11, c: [110, 76, 34] });
+    else LIGHTS.push({ x: l.x, y: l.y + 1, rx: 36, ry: 18, c: [230, 160, 70] });
+  }
   for (const c of cabins) for (const dx of [-17, 16]) LIGHTS.push({ x: c.x + dx, y: c.y + 7, rx: 18, ry: 9, c: [170, 115, 50] });
+  // cabins wall off the routing grid, ponds mark it as ice, and neither keeps a path underneath
+  blockG.fill(0);
+  const mark = (x0, y0, x1, y1, v, inside) => {
+    for (let r = Math.max(0, Math.floor(y0 / CELL)); r <= Math.min(GH - 1, Math.floor(y1 / CELL)); r++)
+      for (let c = Math.max(0, Math.floor(x0 / CELL)); c <= Math.min(GW - 1, Math.floor(x1 / CELL)); c++)
+        if (inside(c * CELL + 2, r * CELL + 2)) blockG[r * GW + c] = v;
+  };
+  for (const c of cabins) mark(c.x - 34, c.y - 20, c.x + 34, c.y + 4, 1, (x, y) => ((x - c.x) / 33) ** 2 + ((y - c.y + 8) / 11) ** 2 < 1);
+  for (const p of ponds) mark(p.x - 50, p.y - 26, p.x + 50, p.y + 26, 2, (x, y) => pondD(p, x, y) < 1);
+  let lost = 0;
+  for (let r = 0; r < PGH; r++) for (let c = 0; c < PGW; c++) if (pathF[r * PGW + c] && blockG[(r >> 1) * GW + (c >> 1)]) { pathF[r * PGW + c] = 0; lost++; }
+  if (lost) { syncPathGrid(); redrawPaths(0, 0, WW - 1, WH - 1); }
+  for (const v of people) v.route = null;
   // your land's bounding box, and a signpost in every unclaimed plot that touches it
   signs = []; nClaimed = 0; armed = null;
   bb = { x0: WW, y0: WH, x1: 0, y1: 0 };
@@ -202,16 +400,91 @@ function changed() {
 
 /* ---------- placing, removing, claiming ---------- */
 function getGhost() {
-  if (!ghost || ghost.type !== tool || ghost.seed !== seedN) ghost = Object.assign({ type: tool, seed: seedN }, proto(tool, seedN));
+  if (!ghost || ghost.type !== tool || ghost.seed !== seedN) ghost = Object.assign({ type: tool, seed: seedN }, look(tool, LIFE[tool].start, seedN));
   return ghost;
 }
-function makeItem(type, x, y, seed, born) {
-  const g = ghost && ghost.type === type && ghost.seed === seed ? ghost : Object.assign({ type, seed }, proto(type, seed));
-  const it = Object.assign({ imgF: null, ax: g.img.width >> 1, ay: g.img.height, z: 0, small: false, sh: true, box: null, flat: false }, g, { x, y, born, dead: false });
-  if (type === 'cabin') { it.door = 0; it.smokeT = 0.4; it.vil = newVillager(it); }
+function makeItem(type, x, y, seed, born, form, age, uses) {
+  const it = { type, seed, x, y, z: 0, sh: true, born, dead: false, form: form || LIFE[type].start, age: age || 0, luck: hash2(seed, 5), uses: uses || 0, idle: 0 };
+  if (!LIFE[type].forms[it.form]) it.form = LIFE[type].start;
+  applyLook(it);
+  if (type === 'cabin') {
+    it.door = 0; it.smokeT = 0.4; it.vils = [newVillager(it)];
+    if (it.form === 'homestead') it.vils.push(newVillager(it));
+  }
   items.push(it);
+  discover(it, true);
   return it;
 }
+
+/* ---------- lifecycles ---------- */
+// The questions life.js may ask about an item's surroundings. Distances count a step up or down the screen as longer
+// than a step across, because the ground is seen at an angle.
+const isKind = (o, k) => k === 'tree' ? (o.type === 'pine' || o.type === 'oak') && o.form !== 'log' : k.includes(':') ? o.type + ':' + o.form === k : o.type === k;
+const world = {
+  count(it, kind, r) {
+    let n = 0;
+    for (const o of items) {
+      if (o === it || !isKind(o, kind)) continue;
+      const dx = o.x - it.x, dy = (o.y - it.y) * 1.6;
+      if (dx * dx + dy * dy < r * r) n++;
+    }
+    return n;
+  },
+  near: (it, kind, r) => world.count(it, kind, r) > 0,
+  path(it, r) {
+    const x = it.x, y = it.type === 'cabin' ? it.y + 5 : it.y;
+    for (let gy = Math.max(0, Math.floor((y - r) / CELL)); gy <= Math.min(GH - 1, Math.floor((y + r) / CELL)); gy++)
+      for (let gx = Math.max(0, Math.floor((x - r) / CELL)); gx <= Math.min(GW - 1, Math.floor((x + r) / CELL)); gx++)
+        if (pathG[gy * GW + gx]) return true;
+    return false;
+  },
+  birds: () => birds.length
+};
+// Note a form in the field notes the first time it turns up. Finding one that grew on its own is worth a few snowflakes.
+function discover(it, quiet) {
+  const key = it.type + ':' + it.form;
+  if (found.has(key)) return;
+  found.add(key); dirty = true; notesStale = true;
+  if (quiet) return;
+  const name = LIFE[it.type].forms[it.form].name;
+  say('New in your field notes: ' + name + '.', 6000);
+  Snd.arrive();
+  earn(3, it.x, it.y - (it.flat ? 8 : it.ay + 4));
+}
+function setForm(it, form) {
+  it.form = form; it.age = 0;
+  applyLook(it);
+  if (!still) it.born = clock;                            // a little pop as it changes
+  if (it.type === 'cabin' && form === 'homestead' && it.vils.length < 2) it.vils.push(newVillager(it));
+  burst(it.x, it.y, it.flat ? 0 : 5);
+  discover(it);
+}
+// An ancient pine drops a seed now and then; if it lands somewhere free, a wild sapling comes up beside it.
+// Seedlings land close in, under the old tree's reach, so they never have the room to turn ancient themselves:
+// each old pine gathers a small grove of up to three and the forest does not run away with the clearing.
+function sow(it) {
+  if (counts.pine >= SPEC.pine.max || world.count(it, 'tree', 20) >= 3) return false;
+  const a = rand() * 6.283, d = 13 + rand() * 4, x = Math.round(it.x + Math.cos(a) * d), y = Math.round(it.y + Math.sin(a) * d * 0.6);
+  if (!canPlace('pine', x, y) || pathG[cellOf(x, y)]) return false;
+  makeItem('pine', x, y, seedN++, still ? -9 : clock);
+  if (!seen.seed) { seen.seed = true; say('A seedling has come up on its own, near the old pine.', 6000); }
+  return true;
+}
+function lifeTick(step) {
+  let any = false;
+  for (const it of items.slice()) {
+    it.age += step; it.idle += step;
+    const next = LIFE[it.type].forms[it.form].next;
+    if (next) for (const n of next) {
+      if (it.age < (n.after || 0) || (n.when && !n.when(it, world))) continue;
+      setForm(it, n.to); any = true;
+      break;
+    }
+    if (it.form === 'ancient' && rand() < 0.004 * step / 2 && sow(it)) any = true;
+  }
+  if (any) changed();
+}
+
 function onLand(type, x, y) {
   const s = SPEC[type], cy = y + s.cy;
   return owned(x - s.rx, cy) && owned(x + s.rx, cy) && owned(x, cy - s.ry) && owned(x, cy + s.ry);
@@ -302,7 +575,8 @@ function save() {
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify({
       v: 1, flakes, best, seedN, housed, time, seen, unlocked: [...unlocked], claimed: [...claimed],
-      items: items.map(i => [i.type, i.x, i.y, i.seed])
+      items: items.map(i => [i.type, i.x, i.y, i.seed, i.form, Math.round(i.age), i.uses]), found: [...found],
+      paths2: Array.from(pathF.keys()).filter(i => pathF[i])
     }));
   } catch (e) { /* storage is full or switched off; the game still plays */ }
 }
@@ -314,7 +588,15 @@ function load() {
     Object.assign(seen, d.seen);
     for (const t of d.unlocked) if (t in COST) unlocked.add(t);
     claimed.set(d.claimed);
-    for (const [type, x, y, seed] of d.items) if (SPEC[type]) makeItem(type, x, y, seed, -9);
+    for (const k of d.found || []) found.add(k);
+    // things saved before lifecycles existed come back full grown
+    for (const [type, x, y, seed, form, age, uses] of d.items) if (SPEC[type]) makeItem(type, x, y, seed, -9, form || LIFE[type].legacy, age, uses);
+    for (const i of d.paths2 || []) if (i >= 0 && i < pathF.length) pathF[i] = 1;
+    for (const i of d.paths || []) {                       // paths saved on the old, coarser grid
+      if (!(i >= 0 && i < pathG.length)) continue;
+      const c = (i % GW) * 2, r = ((i / GW) | 0) * 2;
+      pathF[r * PGW + c] = pathF[r * PGW + c + 1] = pathF[(r + 1) * PGW + c] = pathF[(r + 1) * PGW + c + 1] = 1;
+    }
     return true;
   } catch (e) { return false; }
 }
@@ -352,16 +634,21 @@ function moveToward(m, tx, ty, dist, steer) {
 function newVillager(c) {
   const set = PEOPLE[housed++ % PEOPLE.length];
   return { c, set, img: set.stand, imgF: null, x: c.x, y: c.y + 1, ax: 2, ay: 9, z: 0, small: true, sh: true, box: null, born: -9,
-    hide: true, state: 'inside', timer: 2.5 + rand() * 2, dest: null, age: 0, side: 0, up: false, walked: 0, foot: 1, p: 0, a: 0, loops: 0, fx: 0, fy: 0 };
+    hide: true, state: 'inside', timer: 2.5 + rand() * 2, dest: null, age: 0, side: 0, up: false, walked: 0, foot: 1, p: 0, a: 0, loops: 0, fx: 0, fy: 0, route: null };
 }
 function chooseDest(v) {
   const c = v.c, opts = [];
   const near = it => Math.hypot(it.x - c.x, it.y - c.y) < 260;
-  const busy = p => cabins.some(o => o.vil !== v && o.vil.dest && o.vil.dest.it === p && !o.vil.hide);
+  const busy = p => people.some(o => o !== v && o.dest && o.dest.it === p && !o.hide);
   for (const p of ponds) if (near(p)) opts.push([p, busy(p) ? 1 : 4]);
   for (const s of snowmen) if (near(s)) opts.push([s, 2]);
   for (const l of lanterns) if (near(l)) opts.push([l, 1]);
   for (const o of cabins) if (o !== c && near(o)) opts.push([o, 1]);
+  for (const o of trees) if (o.form === 'swing' && near(o)) opts.push([o, 3]);
+  if (c.form === 'lodge') {                              // the woodcutter goes to look over the nearest standing trees
+    const wood = trees.filter(o => o.form === 'grown' && Math.hypot(o.x - c.x, o.y - c.y) < 130);
+    if (wood.length) opts.push([wood[Math.floor(rand() * wood.length)], 4]);
+  }
   opts.push([null, 1.5]);
   let r = rand() * opts.reduce((s, o) => s + o[1], 0), it = null;
   for (const o of opts) { r -= o[1]; if (r <= 0) { it = o[0]; break; } }
@@ -369,20 +656,33 @@ function chooseDest(v) {
     const a = 0.3 + rand() * 2.5, d = 26 + rand() * 30;
     return { it: null, x: clamp(c.x + Math.cos(a) * d, 6, WW - 6), y: clamp(c.y + 8 + Math.sin(a) * d * 0.6, 12, WH - 4) };
   }
+  if (it.type === 'pine' || it.type === 'oak') return { it, x: it.x + (c.x < it.x ? -7 : 7), y: it.y + 2, pay: 3 };
+  if (it.type === 'pond' && it.form === 'fishing' && rand() < 0.5) return { it, x: it.x + 17, y: it.y + 6, pay: 4, fish: true };
   if (it.type === 'pond') {                              // the nearest bit of bank
     const th = Math.atan2((c.y + 5 - it.y) / PRY, (c.x - it.x) / PRX), rr = pondR(it.ph, th) * 1.1;
     return { it, x: it.x + Math.cos(th) * PRX * rr, y: it.y + Math.sin(th) * PRY * rr };
   }
-  if (it.type === 'snowman') return { it, x: it.x + (c.x < it.x ? -8 : 8), y: it.y + 2 };
+  if (it.type === 'snowman') return { it, x: it.x + (c.x < it.x ? -8 : 8), y: it.y + 2, pay: it.form === 'dapper' || it.form === 'family' ? 3 : 2 };
   if (it.type === 'lantern') return { it, x: it.x + (c.x < it.x ? -5 : 5), y: it.y + 3 };
   return { it, x: it.x + 9, y: it.y + 7 };               // calling on a neighbour
 }
 function footprints(v, ox, oy) {
   v.walked += Math.hypot(v.x - ox, v.y - oy);
-  if (v.walked >= 3) { v.walked = 0; v.foot = -v.foot; prints.push({ x: Math.round(v.x) + v.foot, y: Math.round(v.y), age: 0 }); }
+  if (v.walked >= 3) {
+    v.walked = 0; v.foot = -v.foot;
+    if (!pathG[cellOf(v.x, v.y)]) prints.push({ x: Math.round(v.x) + v.foot, y: Math.round(v.y), age: 0 });
+    addWear(v.x, v.y, 0.16); addWear(v.x + v.foot * WR, v.y, 0.08);     // each step packs the snow a little
+  }
 }
+// Walk the next stretch of a planned route. True once the end is reached.
+function follow(v, dist) {
+  if (!v.route.length) return true;
+  if (moveToward(v, v.route[0][0], v.route[0][1], dist)) v.route.shift();
+  return !v.route.length;
+}
+function goHome(v) { v.state = 'home'; v.age = 0; v.route = null; }
 function updateVillager(v, dt, t) {
-  const c = v.c, frame = Math.floor(t * 5) % 2, sp = 8 * dt, ox = v.x, oy = v.y;
+  const c = v.c, frame = Math.floor(t * 5) % 2, sp = pace(v.x, v.y) * dt, ox = v.x, oy = v.y;
   const gone = v.dest && v.dest.it && v.dest.it.dead;
   switch (v.state) {
     case 'inside':
@@ -394,41 +694,42 @@ function updateVillager(v, dt, t) {
       break;
     case 'exit':
       v.img = v.set.front[frame]; c.door = 1;
-      if (moveToward(v, c.x, c.y + 5, sp)) v.state = 'go';
+      if (moveToward(v, c.x, c.y + 5, sp)) { v.state = 'go'; v.route = null; }
       break;
     case 'go': {
-      if (gone) { v.state = 'home'; v.age = 0; break; }
-      const there = moveToward(v, v.dest.x, v.dest.y, sp, true);
+      if (gone) { goHome(v); break; }
+      if (!v.route) v.route = routeTo(v, v.dest.x, v.dest.y);
+      const there = follow(v, sp);
       v.img = (v.up ? v.set.back : v.set.front)[frame];
       footprints(v, ox, oy);
       if (there) {
-        if (v.dest.it && v.dest.it.type === 'pond') {
+        if (v.dest.it && v.dest.it.type === 'pond' && !v.dest.fish) {
           v.state = 'skateIn'; v.p = 0; v.fx = v.x; v.fy = v.y;
           if (!seen.skate) { seen.skate = true; say('Someone is out skating.'); Snd.arrive(); earn(5, v.x, v.y - 12); }
         } else { v.state = 'stand'; v.timer = 5 + rand() * 5; v.img = v.set.stand; }
-      } else if ((v.age += dt) > 50) { v.state = 'home'; v.age = 0; }
+      } else if ((v.age += dt) > 70) goHome(v);
       break;
     }
     case 'stand':
       v.timer -= dt;
-      if (v.timer <= 0) { v.state = 'home'; v.age = 0; earn(2, v.x, v.y - 12); }      // an outing enjoyed
+      if (v.timer <= 0) { if (v.dest.fish) v.dest.it.idle = 0; goHome(v); earn(v.dest.pay || 2, v.x, v.y - 12); }      // an outing enjoyed
       break;
     case 'skateIn': case 'skateOut': {
       const p = v.dest.it, inward = v.state === 'skateIn';
-      if (gone) { v.state = 'home'; v.age = 0; break; }
+      if (gone) { goHome(v); break; }
       v.p = Math.min(1, v.p + dt / 1.8);
       const e = v.p * v.p * (3 - 2 * v.p), k = inward ? e : 1 - e;
       v.x = v.fx + (p.x - v.fx) * k; v.y = v.fy + (p.y + 1 - v.fy) * k;
       v.img = v.set.skate[Math.floor(t * 2.2) % 2];
       if (v.p >= 1) {
-        if (inward) { v.state = 'skate'; v.a = 0; v.loops = (2 + Math.floor(rand() * 2)) * Math.PI * 2; }
-        else { v.state = 'home'; v.age = 0; earn(5, v.x, v.y - 12); }                 // a good skate is worth more
+        if (inward) { p.idle = 0; v.state = 'skate'; v.a = 0; v.loops = (2 + Math.floor(rand() * 2)) * Math.PI * 2; }
+        else { p.uses++; p.idle = 0; goHome(v); earn(p.form === 'rink' || p.form === 'fishing' ? 7 : 5, v.x, v.y - 12); }                 // a good skate is worth more
       }
       break;
     }
     case 'skate': {
       const p = v.dest.it;
-      if (gone) { v.state = 'home'; v.age = 0; break; }
+      if (gone) { goHome(v); break; }
       const half = Math.floor(v.a / Math.PI);
       v.a += dt * 0.55;
       if (Math.floor(v.a / Math.PI) !== half) Snd.swish(pan(v.x));
@@ -438,11 +739,12 @@ function updateVillager(v, dt, t) {
       break;
     }
     case 'home': {
-      const there = moveToward(v, c.x, c.y + 5, sp, true);
+      if (!v.route) v.route = routeTo(v, c.x, c.y + 5);
+      const there = follow(v, sp);
       v.img = (v.up ? v.set.back : v.set.front)[frame];
       footprints(v, ox, oy);
       if (there) { v.state = 'enter'; v.x = c.x; v.y = c.y + 5; c.door = 1; Snd.door(pan(c.x)); }
-      else if ((v.age += dt) > 60) { v.state = 'inside'; v.hide = true; v.timer = 5; }
+      else if ((v.age += dt) > 80) { v.state = 'inside'; v.hide = true; v.timer = 5; }
       break;
     }
     case 'enter':
@@ -458,6 +760,10 @@ function updateVillager(v, dt, t) {
 
 /* ---------- the fox: turns up once there are six trees, leaves if the cover goes ---------- */
 function foxGoal() {
+  fox.hops = 0;
+  const den = items.find(i => i.type === 'rock' && i.form === 'den');
+  fox.nap = !!den && rand() < 0.3;                       // now and then it goes home for a nap
+  if (fox.nap) { fox.tx = den.x + 4; fox.ty = den.y + 2; return; }
   const t = trees[Math.floor(rand() * trees.length)];
   fox.tx = clamp(t.x + (rand() < 0.5 ? -1 : 1) * (7 + rand() * 7), 6, WW - 6);
   fox.ty = clamp(t.y + 2 + rand() * 5, 12, WH - 4);
@@ -469,7 +775,7 @@ function updateFox(dt) {
     if (want && (foxT -= dt) <= 0) {
       const left = rand() < 0.5;                         // it comes in from the unclaimed snow beside your land
       fox = { img: FOXI[left ? 0 : 1], imgF: null, x: left ? bb.x0 - 140 : bb.x1 + 140, y: bb.y0 + 10 + rand() * (bb.y1 - bb.y0 - 20), ax: 5, ay: 5, z: 0,
-        small: true, sh: true, box: null, born: -9, p: 1, pause: 0, fx: 0, fy: 0, hx: 0, hy: 0, tx: 0, ty: 0, side: 0, hops: 0, leaving: false };
+        small: true, sh: true, box: null, born: -9, p: 1, pause: 0, fx: 0, fy: 0, hx: 0, hy: 0, tx: 0, ty: 0, side: 0, hops: 0, leaving: false, nap: false };
       foxGoal();
       if (!seen.fox) { seen.fox = true; say('A fox has wandered in.'); Snd.arrive(); earn(5, fox.tx, fox.ty - 10); }
     }
@@ -481,7 +787,7 @@ function updateFox(dt) {
     fox.p = Math.min(1, fox.p + dt / 0.26);
     fox.x = fox.fx + (fox.hx - fox.fx) * fox.p; fox.y = fox.fy + (fox.hy - fox.fy) * fox.p;
     fox.z = Math.sin(Math.PI * fox.p) * 1.2;
-    if (fox.p >= 1) { fox.z = 0; fox.pause = 0.06; prints.push({ x: Math.round(fox.x), y: Math.round(fox.y), age: 14 }); }
+    if (fox.p >= 1) { fox.z = 0; fox.pause = 0.06; prints.push({ x: Math.round(fox.x), y: Math.round(fox.y), age: 14 }); addWear(fox.x, fox.y, 0.05); }
     return;
   }
   fox.pause -= dt;
@@ -489,8 +795,9 @@ function updateFox(dt) {
   const d = Math.hypot(fox.tx - fox.x, fox.ty - fox.y);
   if (d < 2 || fox.hops > 160 || (d < 7 && blocked(fox.tx, fox.ty))) {
     if (fox.leaving) { fox = null; foxT = 6; return; }
-    if (d < 2) earn(1, fox.x, fox.y - 9);
-    foxGoal(); fox.pause = 2 + rand() * 4;                // stops to listen
+    const napped = fox.nap;
+    if (d < 2) earn(napped ? 2 : 1, fox.x, fox.y - 9);
+    foxGoal(); fox.pause = napped ? 8 + rand() * 6 : 2 + rand() * 4;                // stops to listen
     return;
   }
   const a = fox.leaving ? Math.atan2(fox.ty - fox.y, fox.tx - fox.x) : heading(fox, fox.tx, fox.ty), hop = Math.min(5, d);
@@ -517,7 +824,7 @@ function updateBirds(dt, t) {
   birdT -= dt;
   if (birdT <= 0) {
     birdT = 1.2;
-    const want = Math.min(6, Math.floor(conifers.length / 3));
+    const want = Math.min(8, birdRoom);
     if (birds.length < want) {
       const p = freePerch();
       if (p) {
@@ -560,17 +867,24 @@ function update(dt) {
   const t = clock;
   for (const c of cabins) {
     c.door = Math.max(0, c.door - dt * 1.2);
-    updateVillager(c.vil, dt, t);
+    for (const v of c.vils) updateVillager(v, dt, t);
     c.smokeT -= dt;
     if (c.smokeT <= 0) { c.smokeT = 0.5; puffs.push({ x: c.x + 16, y: c.y - 51, age: 0, vx: 2 + rand() * 3, ph: rand() * 6 }); }
   }
   updateFox(dt);
   updateBirds(dt, t);
+  lifeT -= dt;
+  if (lifeT <= 0) { lifeT = 2; lifeTick(2 * LIFE_SPEED); }
 
   for (const p of trail) p.age += dt;
   while (trail.length && trail[0].age > 9) trail.shift();
   for (const p of prints) p.age += dt;
   if (prints.length && (prints[0].age > 45 || prints.length > 600)) prints = prints.filter((p, i) => p.age <= 45 && i >= prints.length - 600);
+  wearT -= dt;
+  if (wearT <= 0) {                                      // fresh snow slowly fills trails nobody is using
+    wearT = 4;
+    for (let i = 0; i < wear.length; i++) if (wear[i] > 0) setWear(i, wear[i] < 0.05 ? 0 : wear[i] * 0.99);
+  }
   for (const p of pops) p.age += dt;
   if (pops.length && pops[0].age > 1.3) pops = pops.filter(p => p.age <= 1.3);
 
@@ -720,7 +1034,7 @@ function render() {
   const vis = e => e.x > x0 && e.x < x1 && e.y > y0 && e.y < y1;
   const list = [];
   for (const it of items) if (!it.flat && vis(it)) list.push(it);
-  for (const c of cabins) if (!c.vil.hide && vis(c.vil)) list.push(c.vil);
+  for (const v of people) if (!v.hide && vis(v)) list.push(v);
   if (fox && vis(fox)) list.push(fox);
   const cost = landCost(), afford = flakes >= cost;
   for (const s of signs) if (vis(s)) { s.img = afford ? SIGN_ON : SIGN; list.push(s); }
@@ -750,6 +1064,8 @@ function render() {
   R(ctx, 0, 0, LW, LH, '#cbd6ea');                       // past the edge of the world
   ctx.setTransform(1, 0, 0, 1, -camX, -camY);            // from here on, draw in world coordinates
   ctx.drawImage(gndC, 0, 0);
+  if (wearDirty) { wearCtx.putImageData(wearIm, 0, 0); wearDirty = false; }
+  ctx.drawImage(wearC, 0, 0, WW, WH);                    // worn trails, drawn at double size
   for (const p of prints) {
     ctx.fillStyle = 'rgba(168,188,220,' + (p.age < 20 ? 0.85 : p.age < 34 ? 0.5 : 0.25) + ')';
     ctx.fillRect(p.x, p.y, 1, 1);
@@ -758,10 +1074,7 @@ function render() {
     ctx.fillStyle = 'rgba(226,240,250,' + (p.age < 3 ? 0.85 : p.age < 6 ? 0.5 : 0.22) + ')';
     ctx.fillRect(p.x, p.y, 1, 1);
   }
-  for (const c of cabins) {
-    const v = c.vil;
-    if (!v.hide) disc(ctx, Math.round(v.x), Math.round(v.y) - 1, 2, 1, v.state.startsWith('skate') ? '#7895b8' : SHADE);
-  }
+  for (const v of people) if (!v.hide) disc(ctx, Math.round(v.x), Math.round(v.y) - 1, 2, 1, v.state.startsWith('skate') ? '#7895b8' : SHADE);
   if (fox) disc(ctx, Math.round(fox.x), Math.round(fox.y) - 1, 3, 1, SHADE);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalCompositeOperation = 'multiply';
@@ -816,13 +1129,23 @@ function render() {
       panes(ctx, cx, cy, true);
       ctx.globalAlpha = 1;
     }
-    for (const l of lanterns) {
-      disc(ctx, l.x, l.y - 9, 6, 6, warm(0.14)); disc(ctx, l.x, l.y - 9, 3, 3, warm(0.2));
-      ctx.globalAlpha = Math.min(1, li.L * 1.4);
-      R(ctx, l.x, l.y - 10, 1, 2, '#ffe9a8');
+    for (const l of lanterns) for (const [dx, dy] of l.lamps) {
+      const k = l.form === 'dim' ? 0.45 : 1;
+      disc(ctx, l.x + dx, l.y + dy + 1, 6, 6, warm(0.14 * k)); disc(ctx, l.x + dx, l.y + dy + 1, 3, 3, warm(0.2 * k));
+      ctx.globalAlpha = Math.min(1, li.L * 1.4) * k;
+      R(ctx, l.x + dx, l.y + dy, 1, 2, '#ffe9a8');
       ctx.globalAlpha = 1;
     }
   }
+  // strings of lights and other small things that shine once the lamps are lit; an owl's eyes only show in full dark
+  if (li.L > 0.01) for (const e of list) {
+    if (!e.glow) continue;
+    for (const [gx, gy, col, eyes] of e.glow) {
+      ctx.globalAlpha = eyes ? li.night * (Math.sin(t * 0.7 + e.x) > -0.9 ? 1 : 0) : Math.min(1, li.L * 1.4);
+      R(ctx, Math.round(e.x) - e.ax + gx, Math.round(e.y) - e.ay + gy, 1, 1, col);
+    }
+  }
+  ctx.globalAlpha = 1;
 
   // the signpost under the pointer (or the one just tapped): outline its plot and show the price
   const over = cur.on ? signAt(wx(), wy()) : (armed && performance.now() < armedUntil ? armed : null);
@@ -849,6 +1172,10 @@ function render() {
     if (tool === 'shovel') {
       const it = pick(x, y);
       if (it) silhouette(ctx, it.img, it.x - it.ax, it.y - it.ay, 'rgba(232,96,84,0.6)');
+      else if (pathG[cellOf(x, y)]) disc(ctx, Math.round(x / PC) * PC, Math.round(y / PC) * PC, 2, 2, 'rgba(232,96,84,0.5)');
+    } else if (tool === 'path') {
+      const ok = owned(x, y) && !blockG[cellOf(x, y)];
+      disc(ctx, Math.round(x / PC) * PC, Math.round(y / PC) * PC, 2, 2, ok ? 'rgba(150,168,204,0.8)' : 'rgba(232,96,84,0.5)');
     } else {
       const g = getGhost(), ax = g.ax ?? (g.img.width >> 1), ay = g.ay ?? g.img.height;
       if (canPlace(tool, x, y) && counts[tool] < SPEC[tool].max) {
@@ -925,10 +1252,25 @@ function act(dragging) {
     }
   }
   if (tool === 'move') return;
-  if (tool === 'shovel') {
-    if (dragging) return;
-    const it = pick(Math.round(x), Math.round(y));
-    if (it) removeItem(it); else Snd.nope();
+  if (tool === 'shovel' || tool === 'path') {
+    const erase = tool === 'shovel';
+    if (erase && !dragging) {
+      const it = pick(Math.round(x), Math.round(y));
+      if (it) { removeItem(it); cur.lx = x; cur.ly = y; return; }
+    }
+    // paths are laid, and shovelled away, in one continuous stroke
+    const fx = dragging ? cur.lx : x, fy = dragging ? cur.ly : y, n = Math.max(1, Math.ceil(Math.hypot(x - fx, y - fy)));
+    let did = 0;
+    for (let k = 1; k <= n; k++) did += paintPath(fx + (x - fx) * k / n, fy + (y - fy) * k / n, erase);
+    cur.lx = x; cur.ly = y;
+    if (did) {
+      pathsChanged();
+      const now = performance.now();
+      if (now - lastScuff > 90) { lastScuff = now; if (erase) Snd.remove(pan(x)); else Snd.place('path', pan(x)); }
+    } else if (!dragging) {
+      Snd.nope();
+      if (!erase && !owned(x, y)) say('That is past your stakes. A signpost out there sells more land.');
+    }
     return;
   }
   if (dragging && (!SPEC[tool].drag || Math.hypot(x - cur.lx, y - cur.ly) < 9)) return;
@@ -1026,7 +1368,7 @@ window.addEventListener('keydown', ev => {
   const k = ev.key.toLowerCase();
   if (k in PANKEY) { held.add(k); return; }
   const n = parseInt(ev.key, 10);
-  if (n >= 1 && n <= toolBtns.length) chooseTool(toolBtns[n - 1].dataset.tool);
+  if (n >= 1 && n <= Math.min(9, toolBtns.length)) chooseTool(toolBtns[n - 1].dataset.tool);
 });
 window.addEventListener('keyup', ev => held.delete(ev.key.toLowerCase()));
 window.addEventListener('blur', () => held.clear());
@@ -1034,7 +1376,7 @@ window.addEventListener('blur', () => held.clear());
 toolBtns.forEach((b, i) => {
   const ic = ICONS[b.dataset.tool], c = b.querySelector('canvas');
   c.getContext('2d').drawImage(ic, (16 - ic.width) >> 1, 16 - ic.height - ((16 - ic.height) >> 2));
-  b.title = NAME[b.dataset.tool] + ' (' + (i + 1) + ')';
+  b.title = NAME[b.dataset.tool] + (i < 9 ? ' (' + (i + 1) + ')' : '');
   b.addEventListener('click', () => chooseTool(b.dataset.tool));
 });
 
@@ -1049,6 +1391,41 @@ const toggle = (btn, set) => btn.addEventListener('click', () => {
 });
 toggle(btnMusic, Snd.setMusic);
 toggle(btnSfx, Snd.setSfx);
+
+/* ---------- field notes: every form found so far, and a clue for each one still to find ---------- */
+let notesStale = true;
+function buildNotes() {
+  notesStale = false;
+  notesCount.textContent = found.size + ' of ' + FORM_COUNT + ' found';
+  notesBody.textContent = '';
+  for (const type in LIFE) {
+    const sec = document.createElement('section'), h = document.createElement('h3'), row = document.createElement('div');
+    h.textContent = LIFE[type].title; row.className = 'note-row';
+    for (const form in LIFE[type].forms) {
+      const f = LIFE[type].forms[form], known = found.has(type + ':' + form), card = document.createElement('div');
+      card.className = 'note' + (known ? ' known' : '');
+      const pic = document.createElement('div'); pic.className = 'note-pic';
+      if (known) {
+        const img = look(type, form, 3).img, c = mk(img.width, img.height), k = Math.min(2, 44 / Math.max(img.width, img.height));
+        c.getContext('2d').drawImage(img, 0, 0);
+        c.style.width = Math.round(img.width * k) + 'px'; c.style.height = Math.round(img.height * k) + 'px';
+        pic.appendChild(c);
+      } else pic.textContent = '?';
+      const name = document.createElement('b'); name.textContent = known ? f.name : 'Not found yet';
+      const clue = document.createElement('small'); clue.textContent = known ? '' : f.clue || '';
+      card.append(pic, name, clue); row.appendChild(card);
+    }
+    sec.append(h, row); notesBody.appendChild(sec);
+  }
+}
+function showNotes(open) {
+  if (open && notesStale) buildNotes();
+  notesEl.hidden = !open;
+  if (open) $('notes-close').focus(); else btnNotes.focus();
+}
+btnNotes.addEventListener('click', () => { Snd.tick(); showNotes(notesEl.hidden); });
+$('notes-close').addEventListener('click', () => showNotes(false));
+window.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !notesEl.hidden) showNotes(false); });
 
 // New: asks once more before wiping the saved clearing
 let newArmed = 0;
@@ -1094,6 +1471,8 @@ window.addEventListener('hashchange', fromHash);
 /* ---------- go ---------- */
 buildSnow();
 if (!load()) for (const [c, r] of START) claimed[r * COLS + c] = 1;
+syncPathGrid();
+redrawPaths(0, 0, WW - 1, WH - 1);
 changed();
 dirty = false;
 for (let i = 0; i < WW * WH / 1300; i++) sparkles.push({ x: Math.floor(rand() * WW), y: Math.floor(rand() * WH), sp: 0.9 + rand() * 1.6, ph: rand() * 6.283 });
@@ -1124,6 +1503,7 @@ function frame(now) {
   render();
   hud();
   if (now > sayUntil) setStatus(hint());
+  if (notesStale && !notesEl.hidden) buildNotes();
   if (dirty && now - lastSave > 2000) { lastSave = now; save(); }
   requestAnimationFrame(frame);
 }

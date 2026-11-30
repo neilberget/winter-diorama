@@ -140,3 +140,28 @@ body {
   .bar.top > .panel.time { flex: 1 1 100%; max-width: none; }
   .panel output { min-width: 58px; font-size: 14px; }
 }
+
+/* Field notes: a panel over the scene listing every form found, with a clue for each one still hidden. */
+.notes {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  z-index: 5;
+  width: min(620px, calc(100% - 24px)); max-height: min(560px, calc(100% - 150px));
+  display: flex; flex-direction: column;
+  background: var(--hud); color: var(--ink);
+  border: 2px solid var(--hud-line);
+  -webkit-user-select: text; user-select: text;
+}
+.notes-head { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 14px; border-bottom: 2px solid var(--tile); }
+.notes-head h2 { margin: 0; font: 600 18px/1 var(--font-display); letter-spacing: .03em; }
+.notes-head span { flex: 1 1 auto; color: var(--accent); font: 500 14px/1 var(--font-display); font-variant-numeric: tabular-nums; }
+#notes-body { overflow-y: auto; padding: 4px 14px 14px; }
+#notes-body h3 { margin: 12px 0 6px; color: var(--ink-dim); font: 600 13px/1 var(--font-display); letter-spacing: .08em; text-transform: uppercase; }
+.note-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 6px; }
+.note { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 8px; background: var(--tile); color: var(--ink-dim); }
+.note.known { background: var(--tile-on); color: var(--ink); }
+.note-pic { height: 48px; display: flex; align-items: flex-end; justify-content: center; font: 600 26px/48px var(--font-display); color: var(--track); }
+.note-pic canvas { image-rendering: crisp-edges; image-rendering: pixelated; }
+.note b { font: 600 13px/1.2 var(--font-display); }
+.note small { font: 500 12px/1.3 var(--font-display); }
+
+.notes[hidden] { display: none; }
