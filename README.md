@@ -47,4 +47,7 @@ All sound is synthesised in the browser with Web Audio; there are no audio files
 - `src/sprites.js`: all the pixel art, drawn in code
 - `src/audio.js`: the music and sound effects
 - `src/util.js`: drawing and noise helpers
+- `tools/`: scripts that drive the game in headless Chrome and take screenshots (`npm run snap`, with the dev server running)
 - `legacy/artifact-v2.html`: the earlier single-file diorama, kept for reference
+
+`CLAUDE.md` has the working notes: how the code fits together, how to check a change, and how to add a new item or form.

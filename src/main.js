@@ -79,8 +79,9 @@ const shC = mk(8, 8), sh = shC.getContext('2d', { willReadFrequently: true });
 const tmp = mk(104, 64), tc = tmp.getContext('2d');
 
 /* ---------- paths you lay, and trails that wear in on their own ---------- */
-// Paths live on a 4 px grid, which is also the grid villagers find their way on.
-// Wear is finer (2 px): every footstep packs the snow a little, and it slowly drifts back over.
+// Three grids cover the world. Villagers find their way on a 4 px grid (pathG, blockG). The path itself is laid on
+// a finer 2 px grid (pathF) so thin lines stay smooth; pathG is worked out from it. Wear is also 2 px: every footstep
+// packs the snow a little, and it slowly drifts back over.
 const CELL = 4, GW = WW / CELL, GH = WH / CELL;
 const pathG = new Uint8Array(GW * GH);                    // 1 = some path in this cell (what walkers and routes look at)
 const PC = 2, PGW = WW / PC, PGH = WH / PC;               // the path itself is laid on a finer 2 px grid, so thin lines stay smooth
@@ -1484,6 +1485,15 @@ hud();
 if ('ResizeObserver' in window) new ResizeObserver(layout).observe(stage);
 else window.addEventListener('resize', layout);
 window.addEventListener('pagehide', save);
+
+// A small handle for the test drivers in tools/. Only there under `npm run dev`; the built game does not have it.
+if (import.meta.env.DEV) window.diorama = {
+  // where a world pixel is on the page right now, in CSS pixels
+  toPage(x, y) { const r = cv.getBoundingClientRect(); return [r.left + (x - camX + 0.5) * PX, r.top + (y - camY + 0.5) * PX]; },
+  // centre the view on a world pixel
+  lookAt(x, y) { cam.x = x - LW / 2; cam.y = y - LH / 2; clampCam(); },
+  info: () => ({ items: items.map(i => i.type + ':' + i.form), flakes, villagers: people.length, birds: birds.length, fox: !!fox, pathCells: pathN, found: found.size })
+};
 
 let last = performance.now(), lastSave = last;
 function frame(now) {
