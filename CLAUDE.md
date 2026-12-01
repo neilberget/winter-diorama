@@ -10,6 +10,9 @@ A build-your-own winter scene in pixel art, seen from a 3/4 top-down angle. The 
   - Paths are thin and must read as one continuous line across the scene, never as blocks or painted-on mud.
   - Depth comes from discovery: things placed should keep changing over time, with more than one possible future.
   - Sound and music matter to the feel.
+- Parked, to come back to:
+  - The price of land (`landCost`, 15 plus 5 for each plot bought). A village earns about 65 snowflakes a minute, so a plot is roughly a minute's income all the way up. Play a first hour before changing it; a slope of about 12 was the suggestion.
+  - Village works: six households get two of the three buildings, and the third needs nine (about 25 plots). The player cannot choose where one goes. A dance takes most of the village indoors for about a minute.
 - Commit only when asked. Commits so far go straight to `main`; there is no remote.
 
 ## Run
@@ -57,12 +60,12 @@ No framework and no runtime dependencies. No image or audio files either: every 
 | --- | --- |
 | `index.html`, `src/style.css` | The page: canvas, top bar (Music, Sound, Notes, New, Open, time slider), field notes panel, the two worlds panels, purse, status line, tray of tools |
 | `src/main.js` | The game. One file, in labelled sections (below) |
-| `src/folk.js` | Villagers and dogs: households, the jobs they choose between and carry out, lit windows |
+| `src/folk.js` | Villagers and dogs: households, the jobs they choose between and carry out (their own, and the village's building work), lit windows |
 | `src/sky.js` | `makeSky`: weather kinds and their easing, moon phase, aurora, mist, what ponds reflect |
 | `src/wonders.js` | `makeWonders`: buried finds and the hidden spring, hare, squirrel, pike, and the rare nights (sleigh, snowmen walking, bear) |
 | `src/worlds.js` | `Worlds`: the list of saved worlds and which is open. `makeWorldPanels`: the New and Open panels |
 | `src/life.js` | Lifecycle data: every form of every item, what it turns into, when, its name and clue. `MOMENTS`: things that happen, `FINDS`: things buried, for the field notes |
-| `src/cabins.js` | The six house designs: `house(style, form, seed)`, window glass, open doors |
+| `src/cabins.js` | The six house designs: `house(style, form, seed)`, window glass, open doors. Its roof, wall, door and chimney parts are exported for `works.js` |
 | `src/works.js` | What the village builds for itself: `WORKS` (loads and material for the bell tower, hall and sauna), `workLook(type, form, n)` (the picture after n loads) |
 | `src/sprites.js` | All other pixel art. `look(type, form, seed, n, style)` returns the sprite and stance for a form; `person(...)` composes a figure in a pose carrying something; `ICONS` are the tray icons |
 | `src/audio.js` | `Snd`: the music-box waltz, wind, and every sound effect (Web Audio) |
@@ -89,7 +92,7 @@ Sections of `src/main.js`, in order (search for the `/* ---------- name` banners
 
 **Lifecycles.** `lifeTick` runs every 2 seconds. For each item it walks `LIFE[type].forms[form].next` and takes the first entry whose `after` and `when` pass (`setForm`). The tests ask questions of `world` in `main.js` (`near`, `count`, `path`, `birds`). A form seen for the first time is added to `found` and pays 3 snowflakes; the Notes panel lists found forms and clues for the rest. The comment at the top of `src/life.js` explains the data format.
 
-**Three grids.** Routing uses a 4 px grid: `pathG` (path here) and `blockG` (1 cabin, 2 pond ice). Paths are stored on a 2 px grid, `pathF`; `syncPathGrid()` derives `pathG` from it. Wear from footsteps is a 2 px grid of floats, `wear`, which fades over time and is saved. `softG` marks trunks, rocks and furniture: passable, but dear, so people walk round them. `stepCost` gets cheaper the more a cell is worn, which is what makes separate walks merge into shared trails; `routeTo` then straightens the grid route wherever that costs no more.
+**Three grids.** Routing uses a 4 px grid: `pathG` (path here) and `blockG` (1 cabin or anything the village has built, 2 pond ice, 3 the spring). Paths are stored on a 2 px grid, `pathF`; `syncPathGrid()` derives `pathG` from it. Wear from footsteps is a 2 px grid of floats, `wear`, which fades over time and is saved. `softG` marks trunks, rocks and furniture: passable, but dear, so people walk round them. `stepCost` gets cheaper the more a cell is worn, which is what makes separate walks merge into shared trails; `routeTo` then straightens the grid route wherever that costs no more.
 
 **Drawing trails.** `bakeTrail` redraws one 32 px tile of `wearC` at a time, sampling `wear` smoothly and slightly warped by noise so a straight walk still meanders. `setWear` marks tiles stale; `render` bakes a few per frame.
 
