@@ -10,10 +10,11 @@ import { Snd } from './audio.js';
 import { findRoute } from './route.js';
 import { makeSky, WEATHERS } from './sky.js';
 import { makeWonders } from './wonders.js';
+import { Worlds, makeWorldPanels } from './worlds.js';
 
 const $ = id => document.getElementById(id);
 const stage = $('stage'), cv = $('scene'), ctx = cv.getContext('2d');
-const btnPlay = $('btn-play'), btnMusic = $('btn-music'), btnSfx = $('btn-sfx'), btnNew = $('btn-new'), btnNotes = $('btn-notes');
+const btnPlay = $('btn-play'), btnMusic = $('btn-music'), btnSfx = $('btn-sfx'), btnNotes = $('btn-notes');
 const notesEl = $('notes'), notesBody = $('notes-body'), notesCount = $('notes-count');
 const slider = $('time'), clockOut = $('clock'), statusEl = $('status'), flakesOut = $('flakes');
 const toolBtns = [...document.querySelectorAll('.tool')];
@@ -75,7 +76,7 @@ const counts = {};
 let seedN = 1, tool = 'pine', ghost = null, housed = 0, stumps = 0;
 let clock = 0, time = 9.5, playing = true;
 let worldN = 1 + Math.floor(rand() * 1e6);                // this world's own number: decides what lies under its snow, and which nights are which
-let flakes = 0, best = 0, dirty = false, noSave = false;
+let flakes = 0, best = 0, dirty = false;
 const unlocked = new Set(['pine']);
 const seen = { bird: false, fox: false, skate: false, seed: false };
 const found = new Set();                                // every 'type:form' seen so far, for the field notes
@@ -738,12 +739,12 @@ function chooseTool(t) {
 }
 
 /* ---------- saving ---------- */
-const SAVE_KEY = 'winter-diorama-save-v1';
+// Which save this is, of the several there may be, is up to src/worlds.js.
+let saveFails = false;
 function save() {
   dirty = false;
-  if (noSave) return;
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify({
+    localStorage.setItem(Worlds.key, JSON.stringify({
       v: 1, flakes, best, seedN, housed, time, seen, world: worldN, sky: sky.keep(), wonders: wonders.keep(), unlocked: [...unlocked], claimed: [...claimed],
       items: items.map(i => [i.type, i.x, i.y, i.seed, i.form, Math.round(i.age), i.uses, ...(i.type === 'cabin' ? [{ style: i.style, folk: i.folk, toys: i.toys }] : [])]), found: [...found],
       paths2: Array.from(pathF.keys()).filter(i => pathF[i]),
@@ -751,11 +752,17 @@ function save() {
       drift: nearCells.filter(i => drift[i] > 0.05).map(i => i * 8 + Math.round(drift[i] * 7)),
       wear: Array.from(wear.keys()).filter(i => wear[i] >= 0.12).map(i => i * 32 + Math.round(wear[i] / 2 * 31))
     }));
-  } catch (e) { /* storage is full or switched off; the game still plays */ }
+    saveFails = false;
+    return true;
+  } catch (e) {                                            // storage is full or switched off; the game still plays
+    if (!saveFails) say('This world cannot be saved: the browser has no room for it.', 9000);
+    saveFails = true;
+    return false;
+  }
 }
 function load() {
   try {
-    const d = JSON.parse(localStorage.getItem(SAVE_KEY));
+    const d = JSON.parse(localStorage.getItem(Worlds.key));
     if (!d || d.v !== 1 || d.claimed.length !== claimed.length) return false;
     flakes = d.flakes | 0; best = d.best | 0; seedN = d.seedN | 0 || 1; time = +d.time || 9.5;
     Object.assign(seen, d.seen);
@@ -1890,7 +1897,7 @@ cv.addEventListener('keydown', ev => {
 const held = new Set();
 const PANKEY = { w: [0, -1], a: [-1, 0], s: [0, 1], d: [1, 0] };
 window.addEventListener('keydown', ev => {
-  if (ev.target === slider || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  if (ev.target instanceof HTMLInputElement || ev.metaKey || ev.ctrlKey || ev.altKey) return;
   const k = ev.key.toLowerCase();
   if (k in PANKEY) { held.add(k); return; }
   const n = parseInt(ev.key, 10);
@@ -1982,6 +1989,7 @@ function buildNotes() {
   sec2.append(h2, row2); notesBody.appendChild(sec2);
 }
 function showNotes(open) {
+  if (open) worldPanels.close();
   if (open && notesStale) buildNotes();
   notesEl.hidden = !open;
   if (open) $('notes-close').focus(); else btnNotes.focus();
@@ -1990,19 +1998,49 @@ btnNotes.addEventListener('click', () => { Snd.tick(); showNotes(notesEl.hidden)
 $('notes-close').addEventListener('click', () => showNotes(false));
 window.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !notesEl.hidden) showNotes(false); });
 
-// New: asks once more before wiping the saved clearing
-let newArmed = 0;
-btnNew.addEventListener('click', () => {
-  if (performance.now() < newArmed) {
-    noSave = true;
-    try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* nothing was saved */ }
-    location.reload();
-    return;
+/* ---------- worlds: naming a new one, opening another (src/worlds.js) ---------- */
+// A small picture of the busiest corner of the scene, for the list of worlds. The view goes there, is drawn, and comes
+// back before anyone sees it.
+function picture() {
+  const w = Math.min(96, LW), h = Math.min(60, LH);
+  let at = { x: (bb.x0 + bb.x1) / 2, y: (bb.y0 + bb.y1) / 2 }, most = 0;
+  for (const a of items) {
+    // a house makes a better picture than a wall of trees, so trees only count for so much
+    let n = a.type === 'cabin' ? 8 : 0, wood = 0, sx = 0, sy = 0, k = 0;
+    for (const b of items) if (Math.abs(a.x - b.x) < w * 0.42 && Math.abs(a.y - b.y) < h * 0.4) {
+      if (b.type === 'pine' || b.type === 'oak') wood++; else n += b.type === 'cabin' ? 6 : 2;
+      sx += b.x; sy += b.y - b.h * 0.4; k++;
+    }
+    n += Math.min(5, wood);
+    if (n > most) { most = n; at = a.type === 'cabin' ? { x: a.x, y: a.y - a.h * 0.4 } : { x: sx / k, y: sy / k }; }
   }
-  newArmed = performance.now() + 3000;
-  btnNew.textContent = 'Sure?';
-  say('Start over with empty snow? Press again to confirm.', 3000);
-  setTimeout(() => { btnNew.textContent = 'New'; }, 3000);
+  const was = { x: cam.x, y: cam.y, on: cur.on, pops, splats };
+  cam.x = at.x - LW / 2; cam.y = at.y - LH / 2; cur.on = false; pops = []; splats = [];
+  clampCam();
+  render();
+  const c = mk(w, h), x0 = clamp(Math.round(at.x - camX - w / 2), 0, LW - w), y0 = clamp(Math.round(at.y - camY - h / 2), 0, LH - h);
+  c.getContext('2d').drawImage(cv, x0, y0, w, h, 0, 0, w, h);
+  cam.x = was.x; cam.y = was.y; cur.on = was.on; pops = was.pops; splats = was.splats;
+  clampCam();
+  render();
+  return c.toDataURL();
+}
+const about = () => ({ day: sky.day + 1, pic: picture() });
+const titled = () => { document.title = Worlds.name() + ' \u2013 Winter Pixel Diorama'; };
+// Music and Sound stay as they are from one world to the next
+const SOUNDS = 'winter-diorama-sounds';
+try {
+  const off = sessionStorage.getItem(SOUNDS) || '';
+  if (off.includes('m')) btnMusic.click();
+  if (off.includes('s')) btnSfx.click();
+} catch (e) { /* they start on */ }
+for (const b of [btnMusic, btnSfx]) b.addEventListener('click', () => {
+  const off = (btnMusic.getAttribute('aria-pressed') === 'true' ? '' : 'm') + (btnSfx.getAttribute('aria-pressed') === 'true' ? '' : 's');
+  try { sessionStorage.setItem(SOUNDS, off); } catch (e) { /* only matters for next time */ }
+});
+const worldPanels = makeWorldPanels({
+  save, about, renamed: titled, tick: () => Snd.tick(),
+  shut: () => { if (!notesEl.hidden) showNotes(false); }
 });
 
 /* ---------- time of day ---------- */
@@ -2046,7 +2084,9 @@ layout();
 hud();
 if ('ResizeObserver' in window) new ResizeObserver(layout).observe(stage);
 else window.addEventListener('resize', layout);
-window.addEventListener('pagehide', save);
+window.addEventListener('pagehide', () => { save(); Worlds.touch({ day: sky.day + 1 }); });
+titled();
+if (Worlds.many()) say(Worlds.name() + '.', 4000);
 
 // A small handle for the test drivers in tools/. Only there under `npm run dev`; the built game does not have it.
 if (import.meta.env.DEV) window.diorama = {
@@ -2063,6 +2103,7 @@ if (import.meta.env.DEV) window.diorama = {
   weather(kind) { sky.set(kind); return WEATHERS; },
   sky: () => ({ kind: sky.kind, left: sky.left, day: sky.day, aurora: sky.aurora, drift: nearCells.reduce((n, i) => n + drift[i], 0) / (nearCells.length || 1) }),
   setDay(d, aurora) { sky.day = d; if (aurora !== undefined) sky.force = aurora; },
+  saveKey: () => Worlds.key,
   moments: () => [...found].filter(k => k.startsWith('moment:')),
   items: () => items.map(i => ({ type: i.type, form: i.form, x: i.x, y: i.y, uses: i.uses, style: i.style }))
 };

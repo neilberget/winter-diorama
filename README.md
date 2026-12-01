@@ -28,7 +28,7 @@ Then open the address Vite prints (http://localhost:5173 by default). `npm run b
 - Weather comes and goes: clear, flurries, snow, blizzards, mist. Snow settles on paths, and people dig out the stretch by their door; in a blizzard they stay in and the lamps are lit at noon. Nights have a moon that waxes and wanes, mirrored in the ice, and some clear ones have northern lights.
 - The evening runs slowly and the small hours quickly. The slider sets the time of day; Pause holds it.
 - Keyboard: focus the field, move the cursor with the arrow keys (Shift for bigger steps), Enter to place.
-- The game saves itself in the browser. New (top left) starts over.
+- The game saves itself in the browser. New (top left) starts another world, with a name; Open lists every world you have, to switch to, rename or delete.
 - Adding `#dawn`, `#day`, `#dusk` or `#night` to the address jumps to that light and holds it.
 
 ## Lifecycles
@@ -59,13 +59,14 @@ All sound is synthesised in the browser with Web Audio; there are no audio files
 - `src/folk.js`: the villagers, their jobs, and their dogs
 - `src/sky.js`: weather, the moon, northern lights, reflections in the ice
 - `src/wonders.js`: what is buried, wild visitors, and the rare nights
+- `src/worlds.js`: the saved worlds, and the New and Open panels
 - `src/life.js`: what each item turns into over time, and when
 - `src/route.js`: route finding (A*) for people and animals
 - `src/cabins.js`: the house designs
 - `src/sprites.js`: the rest of the pixel art, drawn in code
 - `src/audio.js`: the music and sound effects
 - `src/util.js`: drawing and noise helpers
-- `tools/`: scripts that drive the game in headless Chrome and take screenshots (`npm run snap` and `npm run village`, with the dev server running)
+- `tools/`: scripts that drive the game in headless Chrome and take screenshots (`npm run snap`, `npm run village` and `npm run worlds`, with the dev server running)
 - `legacy/artifact-v2.html`: the earlier single-file diorama, kept for reference
 
 `CLAUDE.md` has the working notes: how the code fits together, how to check a change, and how to add a new item or form.

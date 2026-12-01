@@ -20,6 +20,7 @@
         <button type="button" class="btn" id="btn-sfx" aria-pressed="true">Sound</button>
         <button type="button" class="btn" id="btn-notes">Notes</button>
         <button type="button" class="btn" id="btn-new">New</button>
+        <button type="button" class="btn" id="btn-open">Open</button>
       </div>
       <div class="panel time">
         <button type="button" class="btn" id="btn-play">Pause</button>
@@ -35,6 +36,33 @@
         <button type="button" class="btn" id="notes-close">Close</button>
       </div>
       <div id="notes-body"></div>
+    </div>
+
+    <div class="notes worlds" id="new-world" role="dialog" aria-labelledby="new-title" hidden>
+      <div class="notes-head">
+        <h2 id="new-title">New world</h2>
+        <span></span>
+        <button type="button" class="btn" id="new-close">Close</button>
+      </div>
+      <form id="new-form" class="new-form" autocomplete="off">
+        <label for="new-name">What is it called?</label>
+        <div class="new-line">
+          <input type="text" class="field" id="new-name" spellcheck="false">
+          <button type="submit" class="btn go">Begin</button>
+        </div>
+        <p class="worlds-say" id="new-say" role="status"></p>
+        <p class="worlds-aside" id="new-kept"></p>
+      </form>
+    </div>
+
+    <div class="notes worlds" id="open-world" role="dialog" aria-labelledby="open-title" hidden>
+      <div class="notes-head">
+        <h2 id="open-title">Your worlds</h2>
+        <span></span>
+        <button type="button" class="btn" id="open-close">Close</button>
+      </div>
+      <ul id="open-list"></ul>
+      <p class="worlds-say" id="open-say" role="status"></p>
     </div>
 
     <div class="bar bottom">

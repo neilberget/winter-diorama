@@ -164,4 +164,51 @@ body {
 .note b { font: 600 13px/1.2 var(--font-display); }
 .note small { font: 500 12px/1.3 var(--font-display); }
 
+/* Worlds: the New panel asks for a name, the Open panel lists every world with a small picture of it. */
+.worlds { width: min(460px, calc(100% - 24px)); }
+.new-form { padding: 14px; }
+.new-form label { display: block; margin-bottom: 8px; color: var(--ink-dim); font: 500 14px/1.2 var(--font-display); }
+.new-line, .world-edit { display: flex; gap: 6px; flex: 1 1 auto; min-width: 0; }
+.field {
+  flex: 1 1 auto; min-width: 0; width: 60px; margin: 0; padding: 8px 10px 7px;
+  background: var(--tile); color: var(--ink);
+  border: 2px solid var(--hud-line); border-radius: 0;
+  font: 500 16px/1.2 var(--font-display);             /* any smaller and a phone zooms in on it */
+}
+.field::placeholder { color: var(--ink-dim); opacity: .7; }
+.field:focus { outline: none; border-color: var(--accent); }
+.btn.go, .btn.sure { background: var(--accent); color: var(--accent-ink); }
+.worlds-say { margin: 0; color: var(--accent); font: 500 13px/1.3 var(--font-display); }
+.worlds-say:empty { display: none; }
+.new-form .worlds-say { margin-top: 10px; }
+#open-world .worlds-say { padding: 0 14px 12px; }
+.worlds-aside { margin: 10px 0 0; color: var(--ink-dim); font: 500 13px/1.3 var(--font-display); }
+#open-list { list-style: none; margin: 0; padding: 10px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.world { display: flex; flex: none; align-items: center; gap: 6px; min-height: 68px; padding-right: 8px; background: var(--tile); }
+.world.here { background: var(--tile-on); }
+.world .btn { min-width: 0; background: transparent; font-size: 13px; padding-inline: 6px; }
+.world .btn:hover { color: var(--ink); }
+.world .btn.sure, .world-edit .btn { background: var(--accent); color: var(--accent-ink); }
+.world-edit { padding-left: 8px; }
+.world-go {
+  display: flex; flex: 1 1 auto; align-items: center; gap: 12px; min-width: 0; padding: 4px;
+  border: 0; border-radius: 0; background: none; color: inherit; text-align: left;
+  font-family: var(--font-display); cursor: pointer;
+}
+.world-pic { flex: none; width: 96px; height: 60px; background: var(--page); overflow: hidden; }
+.world-pic img { display: block; width: 96px; height: 60px; image-rendering: crisp-edges; image-rendering: pixelated; }
+.world-words { min-width: 0; }
+.world b { display: block; overflow: hidden; text-overflow: ellipsis; font: 600 15px/1.3 var(--font-display); }
+.world small { display: block; color: var(--ink-dim); font: 500 12px/1.3 var(--font-display); }
+.world.here b { color: var(--accent); }
+.world-go:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+
+@media (max-width: 600px) {
+  .world { flex-wrap: wrap; gap: 0 4px; padding-right: 0; justify-content: flex-end; }
+  .world-go { flex-basis: 100%; }
+  .world .btn { padding: 4px 10px 10px; }
+  .world-edit { padding-right: 8px; }
+  .world-edit .btn, .world .btn.sure { padding: 8px 10px; }
+}
+
 .notes[hidden] { display: none; }

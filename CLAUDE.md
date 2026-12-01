@@ -31,6 +31,7 @@ npm run dev                 # must be running
 npm run snap                # demo scene at midday -> tools/out/snap.png
 npm run snap dusk           # or dawn, day, night  -> tools/out/snap-dusk.png
 npm run village             # six households through a day -> tools/out/village-*.png, and what everyone did
+npm run worlds              # making, opening, renaming and deleting worlds -> tools/out/worlds-*.png; fails if any check does
 ```
 
 - `tools/snap.mjs` loads a ready-made scene, lays two paths with real mouse drags, waits, saves a screenshot and prints the game's state. It exits with an error if the page logged one. Read the PNG to see the result.
@@ -52,11 +53,12 @@ No framework and no runtime dependencies. No image or audio files either: every 
 
 | File | What is in it |
 | --- | --- |
-| `index.html`, `src/style.css` | The page: canvas, top bar (Music, Sound, Notes, New, time slider), field notes panel, purse, status line, tray of tools |
+| `index.html`, `src/style.css` | The page: canvas, top bar (Music, Sound, Notes, New, Open, time slider), field notes panel, the two worlds panels, purse, status line, tray of tools |
 | `src/main.js` | The game. One file, in labelled sections (below) |
 | `src/folk.js` | Villagers and dogs: households, the jobs they choose between and carry out, lit windows |
 | `src/sky.js` | `makeSky`: weather kinds and their easing, moon phase, aurora, mist, what ponds reflect |
 | `src/wonders.js` | `makeWonders`: buried finds and the hidden spring, hare, squirrel, pike, and the rare nights (sleigh, snowmen walking, bear) |
+| `src/worlds.js` | `Worlds`: the list of saved worlds and which is open. `makeWorldPanels`: the New and Open panels |
 | `src/life.js` | Lifecycle data: every form of every item, what it turns into, when, its name and clue. `MOMENTS`: things that happen, `FINDS`: things buried, for the field notes |
 | `src/cabins.js` | The six house designs: `house(style, form, seed)`, window glass, open doors |
 | `src/sprites.js` | All other pixel art. `look(type, form, seed, n, style)` returns the sprite and stance for a form; `person(...)` composes a figure in a pose carrying something; `ICONS` are the tray icons |
@@ -74,7 +76,7 @@ Sections of `src/main.js`, in order (search for the `/* ---------- name` banners
 4. placing, removing, claiming; lifecycles; saving
 5. getting around, what the villagers can see and do (the `W` object handed to `folk.js`), the fox, deer, birds, everything else that moves (`update`)
 6. light, drawing (`render`), camera
-7. touching things (`poke`, `touch`), pointer and keyboard, field notes, time of day, go (start-up and the frame loop)
+7. touching things (`poke`, `touch`), pointer and keyboard, field notes, worlds (the picture of a scene), time of day, go (start-up and the frame loop)
 
 ## How it works
 
@@ -108,7 +110,9 @@ Sections of `src/main.js`, in order (search for the `/* ---------- name` banners
 
 **Economy.** Snowflakes come from life in the scene (`earn`): birds landing, the fox reaching a tree, villagers finishing what they set out to do, each placement that takes the scene past its fullest, first-time events and discoveries. They are spent on unlocking types (`chooseTool`) and claiming plots (`claim`, price from `landCost`).
 
-**Saving.** `save()` writes one JSON object to `localStorage` under `winter-diorama-save-v1`, about every 2 seconds when something changed. `load()` must keep reading old saves: items without a form come back as the type's `legacy` form, and the old coarse `paths` list is converted to `paths2`. If the format changes, extend `load()` the same way so existing scenes are not lost.
+**Saving.** `save()` writes one JSON object to `localStorage` under `Worlds.key`, about every 2 seconds when something changed, and returns whether it worked. `load()` must keep reading old saves: items without a form come back as the type's `legacy` form, and the old coarse `paths` list is converted to `paths2`. If the format changes, extend `load()` the same way so existing scenes are not lost.
+
+**Worlds.** Each world is one save. The first lives under the plain key `winter-diorama-save-v1` (a save from before worlds had names simply becomes it, called First Snow); the rest are under that key plus `:id`. `winter-diorama-worlds` lists their names, last day and a small picture, and which is open; a save missing from the list is put back in it. Switching saves, then reloads the page on the other world, so no state needs clearing; if the save fails it stays put. Names are used once. Deleting the open world is not offered. Two tabs on the same world overwrite each other.
 
 ## Recipes
 

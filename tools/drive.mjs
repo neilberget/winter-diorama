@@ -73,7 +73,8 @@ export async function open({ base = 'http://localhost:5173/', width = 1200, heig
     // A hash such as '#dusk' or '#fast' is passed on to the game.
     async start(save, hash = '') {
       await go(base + 'package.json');                     // any page on the same address, so the save can be put in place first
-      await ev(save ? `localStorage.setItem('${SAVE_KEY}', ${JSON.stringify(JSON.stringify(save))})` : `localStorage.removeItem('${SAVE_KEY}')`);
+      await ev('localStorage.clear(); sessionStorage.clear()');              // every world, and the list of them
+      if (save) await ev(`localStorage.setItem('${SAVE_KEY}', ${JSON.stringify(JSON.stringify(save))})`);
       await go(base + hash);
       for (let i = 0; i < 100; i++) { if (await ev('!!window.diorama')) return; await sleep(100); }
       throw new Error('The game did not start. Errors so far: ' + JSON.stringify(errors));
@@ -105,7 +106,7 @@ export async function open({ base = 'http://localhost:5173/', width = 1200, heig
     setTime: h => ev(`(() => { const s = document.getElementById('time'); s.value = ${h}; s.dispatchEvent(new Event('input')); const p = document.getElementById('btn-play'); if (p.textContent === 'Pause') p.click(); })()`),
     info: () => ev('window.diorama.info()'),
     status: () => ev(`document.getElementById('status').textContent`),
-    savedGame: () => ev(`JSON.parse(localStorage.getItem('${SAVE_KEY}'))`),
+    savedGame: () => ev(`JSON.parse(localStorage.getItem(window.diorama.saveKey()))`),
     wait: sleep,
     // Save a PNG. clip is { x, y, width, height } in page pixels; add scale to enlarge it.
     async shot(file, clip) {
