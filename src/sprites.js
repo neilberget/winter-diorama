@@ -1,9 +1,12 @@
 // Every piece of pixel art in the scene: natural colours, no outlines. Light comes from the left.
-import { rng, mk, R, sprite, flip, fbm, bayer, hash2 } from './util.js';
+import { rng, mk, R, disc, sprite, flip, fbm, bayer, hash2 } from './util.js';
+import { house } from './cabins.js';
 
-function makeConifer(seed, H, minHW = 5) {
+const GREENS = ['#12272a', '#1a3632', '#2a4f42', '#3a6650'];
+function makeConifer(seed, H, minHW = 5, { greens = GREENS, snow = 0, wide = 0.23 } = {}) {
+  const [G0, G1, G2, G3] = greens;
   const rnd = rng(seed), trunk = 3, crown = H - trunk;
-  const maxHW = Math.max(minHW, Math.round(H * 0.23));
+  const maxHW = Math.max(minHW, Math.round(H * wide));
   const w = maxHW * 2 + 3, c = mk(w, H), g = c.getContext('2d'), cx = w >> 1;
   R(g, cx - 1, H - trunk - 1, 2, trunk + 1, '#3f2f27'); R(g, cx, H - trunk - 1, 1, trunk + 1, '#2e221d');
   R(g, cx, 0, 1, 2, '#f4f8fd');
@@ -18,13 +21,13 @@ function makeConifer(seed, H, minHW = 5) {
       const l = Math.max(1, Math.round(hw + (rnd() - 0.5) * 1.4)), r = Math.max(1, Math.round(hw + (rnd() - 0.5) * 1.4));
       for (let dx = -l; dx <= r; dx++) {
         const side = dx / (hw + 0.5);
-        const pSnow = (lp < 0.34 ? 0.92 : lp < 0.6 ? 0.55 : 0.08) + (Math.abs(side) > 0.75 ? 0.15 : 0) - (side > 0.3 ? 0.12 : 0);
+        const pSnow = (lp < 0.34 ? 0.92 : lp < 0.6 ? 0.55 : 0.08) + (Math.abs(side) > 0.75 ? 0.15 : 0) - (side > 0.3 ? 0.12 : 0) + snow;
         let col;
         if (rnd() < pSnow) col = side > 0.25 ? '#b4c7e2' : (lp < 0.34 || rnd() < 0.6 ? '#f4f8fd' : '#dbe7f5');
-        else if (lp > 0.8) col = side > 0 ? '#12272a' : '#1a3632';
-        else if (side > 0.2) col = rnd() < 0.3 ? '#12272a' : '#1a3632';
-        else if (side < -0.5) col = rnd() < 0.5 ? '#3a6650' : '#2a4f42';
-        else col = rnd() < 0.25 ? '#1a3632' : '#2a4f42';
+        else if (lp > 0.8) col = side > 0 ? G0 : G1;
+        else if (side > 0.2) col = rnd() < 0.3 ? G0 : G1;
+        else if (side < -0.5) col = rnd() < 0.5 ? G3 : G2;
+        else col = rnd() < 0.25 ? G1 : G2;
         R(g, cx + dx, yy, 1, 1, col);
       }
     }
@@ -33,20 +36,23 @@ function makeConifer(seed, H, minHW = 5) {
   return c;
 }
 
-function makeBare(seed, len = 10, depth = 3) {
+const BARK = { a: '#4a3d38', b: '#5a4b44', hi: '#6b5a51' };
+function makeBare(seed, len = 10, depth = 3, { pal = BARK, birch = false, berries = false, spread = 1.5 } = {}) {
   const rnd = rng(seed), w = 23, h = 30, c = mk(w, h), g = c.getContext('2d');
   const seg = (x, y, a, len, d) => {
     let px = x, py = y;
     for (let i = 0; i < len; i++) {
       px += Math.cos(a); py -= Math.sin(a);
       const ix = Math.round(px), iy = Math.round(py);
-      R(g, ix, iy, d === 0 ? 2 : 1, 1, d === 0 ? '#4a3d38' : '#5a4b44');
-      if (d === 0) R(g, ix, iy, 1, 1, '#6b5a51');
+      R(g, ix, iy, d === 0 ? 2 : 1, 1, d === 0 ? pal.a : pal.b);
+      if (d === 0) R(g, ix, iy, 1, 1, pal.hi);
+      if (birch && d === 0 && rnd() < 0.4) R(g, ix + (rnd() < 0.5 ? 1 : 0), iy, 1, 1, '#3f383d');
+      if (berries && d >= 2 && rnd() < 0.4) R(g, ix, iy + 1, 1, 1, rnd() < 0.6 ? '#c2483c' : '#9c3434');
       if (d > 0 && rnd() < 0.45) R(g, ix, iy - 1, 1, 1, '#eef4fb');
     }
     if (d < depth) {
       const kids = d === 0 ? 3 : 2;
-      for (let i = 0; i < kids; i++) seg(px, py, a + (rnd() - 0.5) * 1.5 + (i - (kids - 1) / 2) * 0.5, len * (0.55 + rnd() * 0.2), d + 1);
+      for (let i = 0; i < kids; i++) seg(px, py, a + (rnd() - 0.5) * spread + (i - (kids - 1) / 2) * 0.5, len * (0.55 + rnd() * 0.2), d + 1);
     }
   };
   seg(11, h, Math.PI / 2 + (rnd() - 0.5) * 0.2, len, 0);
@@ -68,96 +74,17 @@ export function makeRock(seed) {
   return c;
 }
 
-// Cabin window glass at (ox, oy) = the cabin sprite's top-left: dark by day, glowing when lit.
-export function panes(g, ox, oy, lit) {
-  for (const x of [9, 42]) {
-    R(g, ox + x, oy + 39, 9, 7, lit ? '#ffdf8e' : '#394861');
-    R(g, ox + x, oy + 43, 9, 3, lit ? '#f7b65c' : '#2e3b52');
-    if (!lit) { R(g, ox + x + 1, oy + 40, 2, 1, '#8ea3c4'); R(g, ox + x + 6, oy + 44, 2, 1, '#52648a'); }
-    else R(g, ox + x, oy + 39, 2, 1, '#fff4cf');
-    R(g, ox + x + 4, oy + 39, 1, 7, '#8f7a60');
-    R(g, ox + x, oy + 42, 9, 1, '#8f7a60');
-  }
-}
-
-function makeCabin() {
-  const c = mk(60, 54), g = c.getContext('2d'), rnd = rng(21);
-  const W1 = '#8a6a52', W2 = '#6f5340', W3 = '#553d2e', W4 = '#3a2a20', SN = '#eaf1f9', SS = '#c4d4ea';
-  R(g, 3, 32, 54, 20, W2);
-  R(g, 3, 34, 54, 2, W4);
-  for (let y = 36; y < 51; y += 4) { R(g, 3, y, 54, 1, W1); R(g, 3, y + 3, 54, 1, W3); }
-  R(g, 3, 51, 54, 1, W4);
-  for (let i = 0; i < 26; i++) {
-    const x = 7 + Math.floor(rnd() * 44), y = 37 + Math.floor(rnd() * 13);
-    R(g, x, y, 1 + Math.floor(rnd() * 3), 1, rnd() < 0.5 ? W3 : '#7b5d48');
-  }
-  for (const x of [3, 54]) {
-    R(g, x, 34, 3, 18, W3);
-    for (let y = 36; y < 51; y += 4) R(g, x + 1, y + 1, 1, 2, W1);
-  }
-  R(g, 45, 34, 12, 18, 'rgba(30,22,20,0.22)');          // far end of the wall falls away from the light
-  // plank door with a wreath
-  R(g, 24, 36, 12, 16, W4);
-  R(g, 25, 37, 10, 15, '#5e4a3a');
-  R(g, 28, 37, 1, 15, '#4a392d'); R(g, 31, 37, 1, 15, '#4a392d'); R(g, 34, 37, 1, 15, '#4a392d');
-  R(g, 25, 37, 10, 1, '#74604c');
-  R(g, 33, 45, 1, 2, '#c9a86a');
-  R(g, 28, 39, 3, 1, '#3a6650'); R(g, 27, 40, 1, 2, '#3a6650'); R(g, 31, 40, 1, 2, '#2a4f42'); R(g, 28, 42, 3, 1, '#2a4f42');
-  R(g, 29, 42, 1, 1, '#a8443f');
-  // windows
-  for (const x of [8, 41]) {
-    R(g, x, 38, 11, 9, '#8f7a60');
-    R(g, x - 1, 47, 13, 1, SN); R(g, x - 1, 48, 13, 1, SS);
-  }
-  panes(g, 0, 0, false);
-  // drifted snow against the wall, stone step
-  for (let x = 5; x < 56; x++) {
-    if (x >= 23 && x <= 36) continue;
-    const n = Math.sin(x * 0.7) + Math.sin(x * 0.23 + 2);
-    if (n > 0.1) R(g, x, 51, 1, 1, SN);
-    if (n > 0.9) R(g, x, 50, 1, 1, SN);
-    if (n > 1.5) R(g, x, 49, 1, 1, '#f8fbff');
-  }
-  R(g, 24, 52, 12, 2, '#6f6f7a'); R(g, 24, 52, 12, 1, '#9a9aa6');
-  // roof under a thick load of snow
-  // (the far slope faces away from the sun; the near slope is brighter than the ground so the roof reads against it)
-  R(g, 2, 6, 56, 1, SS); R(g, 1, 7, 58, 1, '#b4c7e2'); R(g, 0, 8, 60, 3, '#b4c7e2');
-  R(g, 0, 11, 60, 1, '#ffffff');
-  R(g, 0, 12, 60, 18, '#f6f9fe');
-  for (let y = 12; y < 30; y++) for (let x = 0; x < 60; x++) {
-    const n = fbm(x / 13 + 3, y / 7 + 5) + (x / 60) * 0.22;
-    if (n > 0.5 + bayer(x, y) * 0.22) R(g, x, y, 1, 1, '#d7e3f2');
-    if (n > 0.72 + bayer(x, y) * 0.1) R(g, x, y, 1, 1, SS);
-  }
-  R(g, 0, 12, 1, 18, '#d7e3f2'); R(g, 58, 12, 2, 18, '#b4c7e2');
-  R(g, 0, 30, 60, 3, '#4e3a2e'); R(g, 0, 33, 60, 1, '#2f221b');
-  for (let x = 0; x < 60; x++) {
-    const d = Math.max(0, Math.min(2, Math.round(1.1 + Math.sin(x * 0.9) * 0.7 + Math.sin(x * 0.37 + 1) * 0.6)));
-    if (d > 1) R(g, x, 30, 1, d - 1, SN);
-    R(g, x, 29 + d, 1, 1, SS);
-  }
-  // stone chimney
-  R(g, 44, 17, 9, 1, SS); R(g, 45, 18, 7, 1, '#d7e3f2');
-  R(g, 43, 5, 7, 12, '#85858f'); R(g, 48, 5, 2, 12, '#63636e');
-  R(g, 43, 8, 5, 1, '#63636e'); R(g, 43, 12, 5, 1, '#63636e');
-  R(g, 45, 6, 1, 2, '#63636e'); R(g, 46, 9, 1, 3, '#63636e'); R(g, 44, 13, 1, 3, '#63636e');
-  R(g, 44, 1, 5, 1, '#f8fbff'); R(g, 42, 2, 9, 2, SN); R(g, 49, 2, 2, 2, SS); R(g, 42, 4, 9, 1, SS);
-  return c;
-}
-
-function makeDoor() {
-  const c = mk(10, 15), g = c.getContext('2d');
-  R(g, 0, 0, 10, 15, '#9a6a3c'); R(g, 0, 0, 10, 5, '#5e3f28');
-  R(g, 0, 0, 3, 15, '#4a392d'); R(g, 2, 0, 1, 15, '#2f221b');
-  return c;
-}
-
 export const CONIFERS = [];
 for (let i = 0; i < 10; i++) { const img = makeConifer(100 + i, 26 + Math.round(i * 2.1)); CONIFERS.push([img, flip(img)]); }
+const SPRUCE = ['#14293a', '#1e3a4c', '#335868', '#4d7784'], FIR = ['#1b2a1e', '#2a4029', '#42603a', '#5d7d4b'];
+for (let i = 0; i < 3; i++) CONIFERS.push([makeConifer(140 + i, 27 + i * 7, 5, { greens: SPRUCE, wide: 0.27, snow: 0.04 })]);       // 10 to 12: blue spruce
+for (let i = 0; i < 3; i++) CONIFERS.push([makeConifer(150 + i, 32 + i * 7, 4, { greens: FIR, wide: 0.17, snow: -0.08 })]);          // 13 to 15: slim firs
+for (let i = 0; i < 2; i++) CONIFERS.push([makeConifer(160 + i, 30 + i * 8, 6, { wide: 0.25, snow: 0.28 })]);                         // 16, 17: weighed down with snow
 export const BARES = [];
-for (let i = 0; i < 3; i++) { const img = makeBare(40 + i); BARES.push([img, flip(img)]); }
-export const CABIN = makeCabin();
-export const DOOR = makeDoor();
+const BIRCH = { a: '#a9a6aa', b: '#7a6c6c', hi: '#d5d4d8' }, ROWAN = { a: '#54484a', b: '#665657', hi: '#77686a' };
+for (let i = 0; i < 6; i++) BARES.push([makeBare(40 + i, 10, 3, { spread: i < 3 ? 1.5 : 1.9 })]);                                      // 0 to 5: oaks
+for (let i = 0; i < 2; i++) BARES.push([makeBare(60 + i, 12, 3, { pal: BIRCH, birch: true, spread: 1 })]);                             // 6, 7: birches
+BARES.push([makeBare(82, 9, 3, { pal: ROWAN, berries: true, spread: 1.7 })]);                                                           // 8: a rowan, still in berry
 
 export const SNOWMAN = sprite([
   '..WWw..',
@@ -181,34 +108,160 @@ export const LAMP = sprite([
   'kkk'
 ], { W: '#f4f8fd', k: '#2b2f3f', g: '#aeb9cc' });
 
-const mkPerson = (pal, face, legs) => sprite([
-  '.HHH.',
-  face ? '.FFF.' : '.HHH.',
-  face ? '.FFf.' : '.hhh.',
-  '.SSS.',
-  'JJJJj',
-  'JJJJj',
-  '.JJj.',
-  '.N.N.',
-  legs
-], pal);
-const skin = { h: '#5a4033', F: '#e0b592', f: '#c79a78', N: '#2b3148' };
-const personSet = pal => {
-  const p = Object.assign({}, skin, pal);
-  return {
-    front: [mkPerson(p, true, '.N...'), mkPerson(p, true, '...N.')],
-    back: [mkPerson(p, false, '.N...'), mkPerson(p, false, '...N.')],
-    stand: mkPerson(p, true, '.N.N.'),
-    skate: [mkPerson(p, true, '.N.N.'), mkPerson(p, true, 'N...N')]
-  };
-};
-// hat, scarf, jacket (lit side / shade side)
-export const PEOPLE = [
-  personSet({ H: '#a8443f', S: '#3d7f86', J: '#c99a45', j: '#a47a33' }),
-  personSet({ H: '#3d6f78', S: '#c9a86a', J: '#44629c', j: '#34497a' }),
-  personSet({ H: '#c99a45', S: '#a8443f', J: '#4d7a5a', j: '#3b6047' }),
-  personSet({ H: '#6d5a8c', S: '#e5dcc8', J: '#a85d3a', j: '#87482c' })
+/* ---------- people ---------- */
+// Outfits: hat, scarf, jacket (lit side / shade side), hair.
+const OUTFITS = [
+  { H: '#a8443f', S: '#3d7f86', J: '#c99a45', j: '#a47a33' },
+  { H: '#3d6f78', S: '#c9a86a', J: '#44629c', j: '#34497a' },
+  { H: '#c99a45', S: '#a8443f', J: '#4d7a5a', j: '#3b6047' },
+  { H: '#6d5a8c', S: '#e5dcc8', J: '#a85d3a', j: '#87482c' },
+  { H: '#4d7a5a', S: '#c99a45', J: '#a8443f', j: '#86343a' },
+  { H: '#e5dcc8', S: '#a8443f', J: '#3d6f78', j: '#2f565d' },
+  { H: '#34497a', S: '#c8703a', J: '#8c8377', j: '#6f675d' },
+  { H: '#8a4a68', S: '#8fb3c9', J: '#6d5a8c', j: '#56466f' },
+  { H: '#c8703a', S: '#34497a', J: '#d8c9a4', j: '#b5a680' },
+  { H: '#2f565d', S: '#d8a0a8', J: '#8a4a68', j: '#6c3851' }
 ];
+export const N_PEOPLE = OUTFITS.length;
+export const NAMES = ['Maren', 'Ilo', 'Tove', 'Anders', 'Wren', 'Kaisa', 'Birk', 'Petra', 'Oskar', 'Linnea', 'Sable', 'Nils', 'Junia', 'Emmet', 'Runa', 'Hollis', 'Vera', 'Aksel', 'Perrin', 'Solveig', 'Teo', 'Marit', 'Edda', 'Jonas'];
+const HAIR = ['#5a4033', '#33272a', '#a87a45', '#7a4a30', '#8c8a90'], SKIN = [['#e0b592', '#c79a78'], ['#c48f6a', '#a87552'], ['#8f6148', '#754c38'], ['#eac4a4', '#d0a585']];
+// Every pose is a 5-wide figure drawn on a 17 x 17 sheet with its feet at (8, 15); children are a couple of pixels shorter.
+const ROWS = {
+  front: ['.HHH.', '.FFF.', '.FFf.', '.SSS.', 'JJJJj', 'JJJJj', '.JJj.', '.N.N.'],
+  back: ['.HHH.', '.HHH.', '.hhh.', '.SSS.', 'JJJJj', 'JJJJj', '.JJj.', '.N.N.'],
+  side: ['.HHH.', '.hFF.', '.hFF.', 'SSSS.', '.JJJ.', '.JJj.', '.JJj.', '.NN..'],
+  sit: ['.HHH.', '.FFF.', '.FFf.', '.SSS.', 'JJJJj', '.JJj.'],
+  up: ['J...j', 'JHHHj', 'JFFFj', '.FFf.', '.SSS.', '.JJj.', '.JJj.', '.JJj.', '.N.N.'],
+  upback: ['J...j', 'JHHHj', 'JHHHj', '.hhh.', '.SSS.', '.JJj.', '.JJj.', '.JJj.', '.N.N.'],
+  bend: ['......', '......', '...HHH', '.JSFFf', '.JJJ..', '.JJjJ.', '.JJ.J.', '.N.N..', '.N.N..'],
+  bath: ['.TTT.', '.FFF.', '.FFf.', 'FFFFf'],
+  lie: ['J.....J', '.JHHH.J', '..FFf..', '.JSSSj.', 'J.JJj.j', '..N.N..', '.N...N.']
+};
+const LEGS = { front: ['.N...', '...N.', '.N.N.'], back: ['.N...', '...N.', '.N.N.'], side: ['N..N.', '.NN..', '.N.N.'] };
+const poses = new Map();
+// pose: front back side (frames 0 and 1 walk, 2 stands), chop (0 axe up, 1 axe down), skate, sit, up, upback, bend, throw, lie
+// dir: 1 faces right, -1 left. carry: log, wood, axe, box, sapling, stick, lantern.
+export function person(who, kid, pose, f, dir, carry) {
+  const key = who + (kid ? 'k' : '') + pose + f + dir + (carry || '');
+  let c = poses.get(key);
+  if (c) return c;
+  const o = OUTFITS[who % OUTFITS.length], s = SKIN[(who * 7 + 3) % 4], pal = { ...o, F: s[0], f: s[1], h: HAIR[(who * 3 + 1) % 5], N: '#2b3148', T: who % 3 ? HAIR[(who * 3 + 1) % 5] : '#f4f8fd' };
+  const base = pose === 'chop' || pose === 'throw' || pose === 'scoop' ? 'side' : pose === 'skate' ? 'front' : pose;
+  let rows = ROWS[base].slice();
+  if (pose === 'skate') rows.push(['.N.N.', 'N...N'][f]);
+  else if (LEGS[base]) rows.push(LEGS[base][pose === 'chop' || pose === 'throw' || pose === 'scoop' ? 2 : f]);
+  if (base === 'bath') rows = kid ? rows.slice(0, 3) : rows;
+  else if (kid && rows.length > 6 && base !== 'lie') rows.splice(base.startsWith('up') ? 5 : 4, base === 'bend' ? 1 : 2);
+  c = mk(17, 17);
+  const g = c.getContext('2d'), img = sprite(rows, pal), y0 = 15 - rows.length, x0 = base === 'lie' ? 5 : 6, sh = y0 + (kid ? 3 : 4);
+  g.drawImage(img, x0, y0);
+  const wood = '#6f5340', light = '#c9a57a', steel = '#aeb9cc';
+  if (pose === 'chop') {
+    if (f === 0) { R(g, 9, sh, 1, 1, o.J); R(g, 10, sh - 2, 1, 2, o.J); R(g, 9, sh - 4, 1, 2, '#8a6a52'); R(g, 8, sh - 5, 1, 1, '#8a6a52'); R(g, 6, sh - 6, 2, 2, steel); }
+    else { R(g, 10, sh + 1, 1, 1, o.J); R(g, 11, sh + 1, 1, 1, '#8a6a52'); R(g, 12, sh + 2, 1, 1, '#8a6a52'); R(g, 13, sh + 2, 2, 2, steel); }
+  }
+  if (pose === 'throw') { if (f === 0) { R(g, 6, sh - 2, 1, 2, o.J); R(g, 6, sh - 3, 1, 1, '#ffffff'); } else R(g, 10, sh, 2, 1, o.J); }
+  if (pose === 'scoop') {
+    if (f === 0) { R(g, 10, sh + 1, 1, 1, o.J); R(g, 11, sh + 2, 1, 1, '#8a6a52'); R(g, 12, sh + 3, 1, 1, '#8a6a52'); R(g, 13, sh + 4, 2, 2, steel); R(g, 13, sh + 3, 3, 1, '#f8fbff'); }
+    else { R(g, 10, sh, 1, 1, o.J); R(g, 11, sh - 1, 1, 1, '#8a6a52'); R(g, 12, sh - 2, 1, 1, '#8a6a52'); R(g, 13, sh - 4, 2, 2, steel); }
+  }
+  if (base === 'bath') { R(g, 5, 14, 7, 1, '#bfe0e2'); R(g, 4, 15, 9, 1, '#8fc0c6'); }
+  const front = base === 'front' || base === 'sit', side = base === 'side';
+  if (carry === 'log') { R(g, 3, sh - 2, 11, 2, wood); R(g, 3, sh - 2, 11, 1, '#85684f'); R(g, 13, sh - 2, 1, 2, light); R(g, 3, sh - 2, 1, 2, light); }
+  if (carry === 'wood' && base !== 'back') { const x = side ? 9 : 6; R(g, x, sh, side ? 4 : 5, 2, wood); R(g, x, sh, side ? 4 : 5, 1, '#85684f'); R(g, x + 1, sh, 1, 1, light); R(g, x + 3, sh + 1, 1, 1, light); }
+  if (carry === 'axe' && base !== 'bend') { R(g, 10, sh + 1, 1, 1, '#8a6a52'); R(g, 11, sh, 1, 1, '#8a6a52'); R(g, 12, sh - 2, 1, 2, '#8a6a52'); R(g, 12, sh - 3, 2, 2, steel); }
+  if (carry === 'box' && base !== 'back') { const x = side ? 9 : 7; R(g, x, sh, 4, 3, '#8d6743'); R(g, x, sh, 1, 1, '#e2574c'); R(g, x + 1, sh, 1, 1, '#ffd98a'); R(g, x + 2, sh, 1, 1, '#6fb7ff'); R(g, x + 3, sh, 1, 1, '#7fd08a'); }
+  if (carry === 'sapling') { R(g, 11, sh + 2, 1, 2, '#3f2f27'); R(g, 10, sh + 1, 3, 1, '#2a4f42'); R(g, 11, sh - 1, 1, 2, '#3a6650'); }
+  if (carry === 'stick') { R(g, 11, sh + 1, 1, 1, wood); R(g, 12, sh, 1, 1, wood); R(g, 13, sh - 1, 1, 1, wood); R(g, 14, sh - 2, 1, 1, '#fdf6ea'); }
+  if (carry === 'shovel' && base !== 'bend') { R(g, 10, sh - 3, 1, 8, '#8a6a52'); R(g, 10, sh - 5, 2, 2, steel); }
+  if (carry === 'book') { if (base === 'back') R(g, 5, sh, 1, 2, '#efe6da'); else { R(g, 7, sh, 3, 2, '#efe6da'); R(g, 8, sh, 1, 2, '#a8443f'); } }
+  if (carry === 'fish') { R(g, 11, sh + 1, 1, 3, '#8fa6bd'); R(g, 12, sh + 2, 1, 1, '#c9d7e4'); R(g, 11, sh + 4, 2, 1, '#8fa6bd'); }
+  if (carry === 'pike') { R(g, 3, sh, 11, 2, '#6f8a6a'); R(g, 3, sh + 1, 11, 1, '#c5d0b4'); R(g, 14, sh - 1, 2, 4, '#587054'); R(g, 2, sh, 1, 1, '#587054'); R(g, 4, sh, 1, 1, '#1c1a20'); R(g, 9, sh - 1, 2, 1, '#587054'); }
+  if (carry === 'lantern' && (front || side || base === 'back')) { R(g, 11, sh + 1, 1, 1, '#2b2f3f'); R(g, 11, sh + 2, 2, 2, '#ffd98a'); R(g, 11, sh + 4, 2, 1, '#2b2f3f'); }
+  if (dir < 0) c = flip(c);
+  poses.set(key, c);
+  return c;
+}
+
+/* ---------- dogs and deer ---------- */
+const DOGS = [['#8a6a4a', '#6d5238', '#e9dcc6'], ['#3a3640', '#2a2730', '#e9e4da'], ['#c79a58', '#a67d42', '#f0e2c4'], ['#8d8d96', '#6d6d78', '#eef0f4']];
+const dogCache = new Map();
+export function dog(kind, pose, dir) {
+  const key = kind + pose + dir;
+  if (dogCache.has(key)) return dogCache.get(key);
+  const [d, D, w] = DOGS[kind % DOGS.length], rows = {
+    walk0: ['......D..', 't....ddd.', 'tddddddwk', '.ddddww..', '.d.D.d.D.'], walk1: ['......D..', 't....ddd.', '.tdddddwk', '.ddddww..', '..dD.dD..'],
+    sit: ['....D..', '...ddd.', '...ddwk', 't.dddw.', '.tddw..', '..d.d..'], nap: ['.........', '..dddd...', '.ddddddD.', 'tdddDwwk.']
+  }[pose];
+  let c = sprite(rows, { d, D, w, t: D, k: '#1c1a20' });
+  if (dir < 0) c = flip(c);
+  dogCache.set(key, c);
+  return c;
+}
+const DEER = { b: '#8f6f54', B: '#5f4838', w: '#e6dccb', l: '#b08e6e', e: '#6f5340', k: '#2a211d', a: '#cdbfa4' };
+const deerRows = {
+  up: ['..........e...', '..........bbe.', '..........bbbk', '..........bb..', '..bbbbbbbbbb..', 'wbblbblbbbb...', '.bbbblbbbb....', '.bwwwwwwbb....', '.b.b...b.b....', '.B.B...B.B....'],
+  step: ['..........e...', '..........bbe.', '..........bbbk', '..........bb..', '..bbbbbbbbbb..', 'wbblbblbbbb...', '.bbbblbbbb....', '.bwwwwwwbb....', '..bb....bb....', '..BB....BB....'],
+  graze: ['..............', '..............', '..............', '..............', '..bbbbbbbbb...', 'wbblbblbbbbb..', '.bbbblbbbbbbb.', '.bwwwwwwb.bbe.', '.b.b...b.bbbb.', '.B.B...B.B..k.']
+};
+const deerCache = new Map();
+export function deer(stag, pose, dir) {
+  const key = stag + pose + dir;
+  if (deerCache.has(key)) return deerCache.get(key);
+  const c0 = sprite(deerRows[pose], DEER), c = mk(16, 14), g = c.getContext('2d');
+  g.drawImage(c0, 1, 4);
+  if (stag) {
+    if (pose === 'graze') { R(g, 13, 8, 1, 2, DEER.a); R(g, 14, 9, 1, 1, DEER.a); }
+    else { R(g, 11, 1, 1, 3, DEER.a); R(g, 13, 2, 1, 2, DEER.a); R(g, 10, 1, 1, 1, DEER.a); R(g, 14, 1, 1, 2, DEER.a); R(g, 12, 2, 1, 1, DEER.a); }
+  }
+  const out = dir < 0 ? flip(c) : c;
+  deerCache.set(key, out);
+  return out;
+}
+
+/* ---------- cats, a hare, a squirrel, and something larger ---------- */
+const CATS = [['#3a3640', '#2a2730'], ['#c8853f', '#9c6230'], ['#8d8d96', '#6d6d78'], ['#e9e4da', '#c4bcae'], ['#5f4a3c', '#48372c']];
+const kept = new Map();
+const oneOf = (key, dir, make) => { const k = key + dir; if (!kept.has(k)) kept.set(k, dir < 0 ? flip(make()) : make()); return kept.get(k); };
+export function cat(kind, pose, dir) {
+  const [c, C] = CATS[kind % CATS.length], rows = {
+    walk0: ['t.......', 't....c.c', '.t...ccc', '.ccccccc', '.cCcCcc.', '.c..c.c.'], walk1: ['.t......', 't....c.c', 't....ccc', '.ccccccc', '.cCcCcc.', '..cc.c..'],
+    sit: ['c.c...', 'ccc...', 'ccc...', '.ccc..', '.cCcc.', '.c.cct'], loaf: ['.....c.c', '.ccccccc', 'ccCcCccc', 'tccccccc']
+  }[pose];
+  return oneOf('cat' + kind + pose, dir, () => sprite(rows, { c, C, t: C }));
+}
+export const hare = (pose, dir) => oneOf('hare' + pose, dir, () => sprite({
+  sit: ['...k.k', '...w.w', '...www', '.wwwwe', 'wwwwww', 'WwwWw.'], run: ['....kk.', '...ww..', 'wwwwwww', 'wwwwwe.', 'W....W.']
+}[pose], { w: '#f3f6fb', W: '#c3d0e4', k: '#4a4650', e: '#3a3038' }));
+export const squirrel = (f, dir) => oneOf('sq' + f, dir, () => sprite(f ? ['rr.....', 'rRr..r.', '.rrrrrk', '..r..r.'] : ['.rr....', 'rRr..r.', '.rrrrrk', '.r..r..'], { r: '#a8623a', R: '#7d4528', k: '#2a1c18' }));
+const BEAR = { b: '#5f4636', B: '#463226', l: '#77594a', m: '#a98a6c', k: '#1c1512' };
+export const bear = (pose, dir) => oneOf('bear' + pose, dir, () => sprite({
+  walk0: ['...............b.b..', '....bbbbbb....bbbbb.', '..bbllllbbbbbbbbkbb.', '.bblllbbbbbbbbbbbbmm', '.bbbbbbbbbbbbbbbbbmk', '.bbbbbbbbbbbbbbbbb..', '.bbbbbbbbbbbbbb.....', '.bBBbbbbbBBbbb......', '.bB.bb...bB.bb......', '.BB.BB...BB.BB......'],
+  walk1: ['...............b.b..', '....bbbbbb....bbbbb.', '..bbllllbbbbbbbbkbb.', '.bblllbbbbbbbbbbbbmm', '.bbbbbbbbbbbbbbbbbmk', '.bbbbbbbbbbbbbbbbb..', '.bbbbbbbbbbbbbb.....', '.bbbBBbbbbbBBb......', '..bbBb....bBbb......', '..BBB......BBB......'],
+  soak: ['..b..b..', '.bbbbbb.', '.bkbbkb.', '.bbmmbb.', '.bbkkbb.', 'lbbmmbbl', 'wWWWWWWw'],
+  rear: ['...b..b...', '..bbbbbb..', '..bkbbkb..', '..bbmmbb..', '..bbkkbb..', 'bbbbbbbbbb', 'bBbllllbBb', 'bBbllllbBb', '.bbllllbb.', '.bbllllbb.', '.bbbbbbbb.', '..bbbbbb..', '..bb..bb..', '..BB..BB..']
+}[pose], { ...BEAR, w: '#8fc0c6', W: '#bfe0e2' }));
+// A sled, seen from the side, and the rope goes on when it is drawn.
+export const sled = dir => oneOf('sled', dir, () => sprite(['.........r', 'bbbbbbbb.r', '.b....b.r.', 'rrrrrrrrr.'], { b: '#b08a68', r: '#a8443f' }));
+// A sleigh and eight, as a shadow.
+export const SLEIGH = (() => {
+  const c = mk(104, 20), g = c.getContext('2d'), d = sprite(['..........x.x.', '..........xx..', 'x........xxxx.', '.xxxxxxxxxxxxx', '.xxxxxxxxxx...', '.xx....xx.....', 'x.......xx....'], { x: '#0b1230' });
+  for (let k = 0; k < 4; k++) { g.drawImage(d, 34 + k * 17, 6 + (k % 2)); g.drawImage(d, 37 + k * 17, 4 + (k % 2)); }
+  R(g, 26, 11, 70, 1, '#0b1230');
+  g.drawImage(sprite(['...xx.................', '..xxxx................', 'x.xxxx..xxx...........', 'xxxxxxxxxxxxx.......xx', 'xxxxxxxxxxxxxx.....xx.', '.xxxxxxxxxxxxxxxxxxxx.', '..xxxxxxxxxxxxxxxxxx..', '...x......x...........', 'xxxxxxxxxxxxxxxxxxxxx.'], { x: '#0b1230' }), 4, 6);
+  return c;
+})();
+// Things found under the snow, as small pictures.
+export const FIND_PIC = {
+  mitten: sprite(['.rr.r', '.rr.r', 'rrrrr', 'rrrr.', 'wwww.'], { r: '#a8443f', w: '#efe6da' }),
+  bell: sprite(['..g..', '.gGg.', '.gGg.', 'ggGgg', '..k..'], { g: '#c99a45', G: '#f0cf86', k: '#4a3d38' }),
+  key: sprite(['ggg....', 'g.ggggg', 'ggg.g.g'], { g: '#d4a94e' }),
+  box: sprite(['bbbbbbb', 'bBBBBBb', 'kkkgkkk', 'bBBgBBb', 'bbbbbbb'], { b: '#6f5340', B: '#8a6a52', k: '#3f332f', g: '#d4a94e' }),
+  tune: sprite(['...gg..', '..g..g.', 'rrrrrrr', 'rRgggRr', 'rrrrrrr'], { r: '#7d4a5c', R: '#a06a7c', g: '#d4a94e' }),
+  map: sprite(['ppppppp', 'pxppppp', 'ppqqppp', 'ppppqpp', 'pppppRp', 'ppppppp'], { p: '#e0cfa4', q: '#9c8560', x: '#6f8a6a', R: '#c2483c' }),
+  coin: sprite(['.gg.', 'gGGg', 'gGgg', '.gg.'], { g: '#c99a45', G: '#f0cf86' }),
+  marble: sprite(['.bb.', 'bWbb', 'bbgb', '.gb.'], { b: '#4d86b8', W: '#eef6ff', g: '#7fd0b8' })
+};
 
 const FOX = sprite([
   '.......o.o',
@@ -280,6 +333,44 @@ export function makePond(seed, form = 'fresh') {
   return { img: c, ph };
 }
 
+/* ---------- the hot spring ---------- */
+export const SRX = 23, SRY = 11;
+export const springD = (p, x, y) => { const dx = (x - p.x) / SRX, dy = (y - p.y) / SRY; return Math.hypot(dx, dy) / pondR(p.ph, Math.atan2(dy, dx)); };
+function makeSpring(seed, form) {
+  const r = rng(seed * 57 + 3), ph = [r() * 6.283, r() * 6.283, r() * 6.283], W = 64, H = 36, c = mk(W, H), g = c.getContext('2d'), p = { x: W / 2, y: H / 2, ph };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const d = springD(p, x, y), b = bayer(x, y), n = fbm((x + seed) / 8, y / 5);
+    let col = null;
+    if (d < 1) col = d > 0.9 && y < p.y ? '#2f6a70' : d < 0.5 + n * 0.25 ? (n > 0.5 + b * 0.2 ? '#4f9ea0' : '#3f8a90') : d < 0.82 + b * 0.1 ? '#6fb6b4' : '#9fd0c8';
+    else if (d < 1.16 + n * 0.08) col = n > 0.5 ? '#7a6f66' : '#63615e';                                     // bare wet ground round the edge
+    else if (d < 1.34 + b * 0.1) col = n > 0.48 ? '#8a9a78' : '#b7c3c4';
+    if (col) R(g, x, y, 1, 1, col);
+  }
+  if (form === 'bath') for (let a = 0; a < 26; a++) {    // somebody has set stones round it
+    const th = a / 26 * 6.283, rr = pondR(ph, th) * 1.08, x = Math.round(p.x + Math.cos(th) * SRX * rr), y = Math.round(p.y + Math.sin(th) * SRY * rr), w = 2 + Math.floor(r() * 3);
+    R(g, x - 1, y - 1, w, 2, r() < 0.5 ? '#7f7f8a' : '#696974'); R(g, x - 1, y - 2, w, 1, '#dfe7f2'); R(g, x - 1, y + 1, w, 1, '#4f4f5b');
+  }
+  return { img: c, ph };
+}
+function makeGifts(open) {
+  const c = mk(13, 8), g = c.getContext('2d');
+  if (open) { for (const [x, y, w, col] of [[0, 6, 4, '#a8443f'], [3, 7, 3, '#efe6da'], [7, 6, 3, '#4d7a5a'], [10, 7, 3, '#d4a94e'], [5, 5, 2, '#86343a']]) R(g, x, y, w, 1, col); return c; }
+  for (const [x, y, w, h, a, b, t] of [[0, 3, 5, 5, '#a8443f', '#86343a', '#f0cf86'], [8, 4, 5, 4, '#44629c', '#34497a', '#f4f8fd'], [5, 5, 4, 3, '#4d7a5a', '#3b6047', '#e2574c']]) {
+    R(g, x, y, w, h, a); R(g, x + w - 1, y, 1, h, b); R(g, x + (w >> 1), y, 1, h, t); R(g, x + (w >> 1) - 1, y - 1, 1, 1, t); R(g, x + (w >> 1) + 1, y - 1, 1, 1, t);
+  }
+  return c;
+}
+// A wall of snow blocks in a shallow curve; n of 8 courses laid. Finished, it gets a flag.
+function makeFort(form, n) {
+  const c = mk(28, 16), g = c.getContext('2d');
+  const block = (x, y, w, k) => { R(g, x, y, w, 3, '#e6eef8'); R(g, x, y, w, 1, '#fbfdff'); R(g, x + w - 1, y, 1, 3, '#b7c9e4'); R(g, x, y + 2, w, 1, k ? '#c6d5ea' : '#b4c7e2'); };
+  const at = k => [[1, 11], [7, 13], [13, 13], [19, 11], [2, 8], [8, 10], [14, 10], [19, 8]][k];
+  if (form === 'ruin') { for (const k of [0, 1, 3]) block(...at(k), 6 - (k === 1 ? 2 : 0), 1); R(g, 12, 15, 9, 1, '#e6eef8'); return c; }
+  for (let k = 0; k < n; k++) block(...at(k), k === 3 || k === 7 ? 7 : 6, k < 4);
+  if (form === 'fort') { for (const x of [3, 10, 16, 22]) R(g, x, x === 3 || x === 22 ? 6 : 8, 3, 2, '#f4f8fd'); R(g, 24, 0, 1, 8, '#6f5340'); R(g, 20, 0, 4, 3, '#a8443f'); R(g, 20, 1, 1, 1, '#86343a'); }
+  return c;
+}
+
 /* ---------- every form a placed thing can take ---------- */
 // look(type, form, seed) gives what an item of that type looks like in that form: its sprite and how it sits on the ground.
 // glow lists pixels that shine after dark ([x, y, colour, eyes?] from the sprite's top-left); lamps lists lantern flames
@@ -289,6 +380,7 @@ const memo = (key, make) => { let v = cache.get(key); if (!v) cache.set(key, v =
 const copy = (src, w, h) => { const c = mk(w || src.width, h || src.height); c.getContext('2d').drawImage(src, 0, 0); return c; };
 const tree = img => ({ img, imgF: memo(img, () => flip(img)), h: img.height, hw: Math.max(2, (img.width >> 1) - 1) });
 const SNOW = { W: '#f8fbff', w: '#cbd9ec', d: '#a9bddb', o: '#d9823f', r: '#a8443f', R: '#86343a', t: '#4a3d38', k: '#2b2f3f', b: '#8a6a52', g: '#4d7a5a', G: '#3b6047' };
+const SCARVES = [['#a8443f', '#86343a', '#4d7a5a', '#3b6047'], ['#3d7f86', '#2f656b', '#c99a45', '#a47a33'], ['#c99a45', '#a47a33', '#44629c', '#34497a'], ['#4d7a5a', '#3b6047', '#a8443f', '#86343a'], ['#6d5a8c', '#56466f', '#c8703a', '#9c5230']];
 const STONE = { g: '#7f7f8a', G: '#4f4f5b', s: '#f1f6fc' };
 
 function makeSnag(seed) {
@@ -300,41 +392,105 @@ function makeSnag(seed) {
   }
   return c;
 }
-const CABIN_BOX = { dx: -27, dy: -18, w: 54, d: 18, h: 20 };
-function stack(g, x, y, cols, rows) {                     // split logs stacked against the wall
-  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
-    R(g, x + i * 3, y - j * 3 - 3, 3, 3, '#3a2a20'); R(g, x + i * 3, y - j * 3 - 3, 2, 2, '#6f5340'); R(g, x + i * 3, y - j * 3 - 3, 1, 1, '#a58a6c');
-  }
-  R(g, x, y - rows * 3 - 1, cols * 3, 1, '#f4f8fd');
-}
-const cabin = (key, w, extra) => memo(key, () => {
-  const img = copy(CABIN, w, 54), glow = [];
-  extra(img.getContext('2d'), glow);
-  return { img, ax: 30, ay: 52, box: CABIN_BOX, glow };
-});
 const overlay = (key, base, draw) => memo(key, () => {
   const img = copy(base), glow = [];
   draw(img.getContext('2d'), glow);
   return { img, h: img.height, hw: 4, glow };
 });
 
-export function look(type, form, seed) {
-  const v = Math.floor(hash2(seed, 7) * hash2(seed, 13) * 10 + hash2(seed, 29) * 4) % 10;     // which grown pine
-  const o = Math.floor(hash2(seed, 91) * 3);                                                   // which grown oak
+/* ---------- firewood, felled trees and fires: what people make for themselves ---------- */
+// A felled pine: the stump, and the trunk lying beside it with n logs still to carry off.
+function makeFelled(n) {
+  const len = 5 + n * 7, c = mk(8 + len, 8), g = c.getContext('2d'), rnd = rng(n + 3);
+  R(g, 1, 4, 4, 4, '#4a3d38'); R(g, 1, 3, 4, 2, '#c9a57a'); R(g, 2, 3, 2, 1, '#dbbd94'); R(g, 1, 5, 1, 3, '#5a4b44');
+  if (n) {
+    R(g, 8, 4, len - 5, 3, '#4f4039'); R(g, 8, 4, len - 5, 1, '#6b5a51'); R(g, 8, 6, len - 5, 1, '#3a2f2b'); R(g, 7, 4, 1, 3, '#c9a57a');
+    for (let x = 14; x < 8 + len - 5; x += 7) R(g, x, 4, 1, 3, '#2e2522');
+    for (let x = 12; x < 8 + len; x++) if (rnd() < 0.55) { const y = 1 + Math.floor(rnd() * 6); R(g, x, y, 1, 1, rnd() < 0.35 ? '#f4f8fd' : rnd() < 0.5 ? '#2a4f42' : '#1a3632'); }
+  }
+  return c;
+}
+// A chopping block with a woodpile growing beside it; n is how many split logs are stacked (up to 12).
+function makeWoodpile(n) {
+  const c = mk(22, 14), g = c.getContext('2d');
+  R(g, 1, 10, 5, 4, '#5a4b44'); R(g, 5, 10, 1, 4, '#453833'); R(g, 1, 9, 5, 2, '#c9a57a'); R(g, 2, 9, 3, 1, '#dbbd94');
+  R(g, 4, 5, 1, 4, '#8a6a52'); R(g, 2, 7, 2, 2, '#aeb9cc'); R(g, 2, 8, 1, 1, '#8590a6');
+  if (!n) return c;
+  const top = Math.ceil(n / 4);
+  R(g, 8, 13 - top * 3, 1, top * 3 + 1, '#3f2f27'); R(g, 21, 13 - top * 3, 1, top * 3 + 1, '#2e221d');
+  for (let k = 0; k < n; k++) {
+    const x = 9 + (k % 4) * 3, y = 11 - Math.floor(k / 4) * 3, a = hash2(k, 4);
+    R(g, x, y, 3, 3, '#3a2a20'); R(g, x, y, 3, 2, a < 0.5 ? '#a58a6c' : '#b89870'); R(g, x + 1, y + 1, 1, 1, '#7d634a'); R(g, x, y, 1, 1, '#cfb28a');
+    if (k + 4 >= n && n > 4 && a < 0.8) R(g, x, y - 1, 2, 1, '#f4f8fd');
+  }
+  return c;
+}
+// A ring of stones with log seats either side; n is how many armfuls of wood are laid (up to 3).
+function makeFire(form, n) {
+  const c = mk(37, 16), g = c.getContext('2d');
+  for (const x of [0, 30]) {
+    R(g, x, 9, 7, 3, '#5a4b44'); R(g, x, 9, 7, 1, '#efe6da'); R(g, x + 1, 9, 2, 1, '#f8fbff'); R(g, x, 11, 7, 1, '#3f332f'); R(g, x + (x ? 6 : 0), 9, 1, 3, '#c9a57a');
+  }
+  disc(g, 18, 11, 7, 3, form === 'lit' || form === 'embers' ? '#4a4248' : '#8f93a3'); disc(g, 18, 11, 5, 2, form === 'embers' ? '#33292b' : '#4c4850');
+  for (let a = 0; a < 12; a++) {
+    const x = 18 + Math.round(Math.cos(a * 0.5236) * 7.4), y = 11 + Math.round(Math.sin(a * 0.5236) * 3.2);
+    R(g, x - 1, y, 2, 2, a % 2 ? '#7f7f8a' : '#696974'); if (Math.sin(a * 0.5236) < 0.4) R(g, x - 1, y, 2, 1, '#b7bac6');
+  }
+  const L = (x, y, w, h, col) => R(g, x, y, w, h, col);
+  if (form === 'embers') { L(14, 11, 8, 1, '#2a2022'); L(16, 10, 5, 1, '#3a2a28'); }
+  else {
+    if (n >= 1) { L(14, 10, 9, 2, '#553d2e'); L(14, 10, 9, 1, '#7d5f48'); L(22, 10, 1, 2, '#c9a57a'); }
+    if (n >= 2) for (let k = 0; k < 4; k++) { L(15 + k, 9 - k * 2, 1, 2, '#6f5340'); L(21 - k, 9 - k * 2, 1, 2, '#4a372b'); }
+    if (n >= 3) { for (let k = 0; k < 5; k++) { L(16 + (k >> 1), 10 - k * 2, 1, 2, '#8a6a52'); L(20 - (k >> 1), 10 - k * 2, 1, 2, '#553d2e'); } L(18, 2, 1, 9, '#75594a'); L(18, 2, 1, 1, '#c9a57a'); }
+  }
+  return c;
+}
+// Flames, drawn straight onto the scene each frame: (x, y) is the middle of the fire.
+export function flames(g, x, y, t, k) {
+  for (let dx = -4; dx <= 4; dx++) {
+    const n = Math.sin(t * 9 + dx * 1.7) * 0.5 + Math.sin(t * 13.3 + dx * 2.9) * 0.5, h = Math.round(((1 - Math.abs(dx) / 5.2) * 11 + n * 2.6) * k);
+    if (h < 1) continue;
+    R(g, x + dx, y - h, 1, h, '#d9542a');
+    if (h > 3) R(g, x + dx, y - Math.round(h * 0.74), 1, Math.round(h * 0.74), '#f2913a');
+    if (h > 5) R(g, x + dx, y - Math.round(h * 0.5), 1, Math.round(h * 0.5), '#ffd46e');
+    if (h > 8) R(g, x + dx, y - Math.round(h * 0.28), 1, Math.round(h * 0.28), '#fff3c4');
+  }
+}
+// Strings of lights wound round a pine, as glow points, with a star on top.
+const TREE_LIGHTS = [['#ffd98a', '#ffe9b8'], ['#e2574c', '#ffd98a', '#6fb7ff', '#7fd08a'], ['#8fc4ff', '#eef6ff'], ['#e2574c', '#ffd98a'], ['#ffb37a', '#f58fa0', '#ffe9b8']];
+export function treeLights(img, seed) {
+  const d = img.getContext('2d').getImageData(0, 0, img.width, img.height).data, out = [], cols = TREE_LIGHTS[Math.floor(hash2(seed, 71) * TREE_LIGHTS.length)], cx = img.width >> 1;
+  const solid = (x, y) => x >= 0 && x < img.width && d[(y * img.width + x) * 4 + 3] > 0;
+  let k = 0;
+  for (let y = 7; y < img.height - 5; y += 5) for (let dx = -cx; dx <= cx; dx += 2) {
+    const yy = y + Math.round(dx * 0.28 + (1 - (dx / cx) ** 2) * 1.6), x = cx + dx;      // each turn sags, and slants round the tree
+    if (solid(x, yy) && yy > 3 && yy < img.height - 4) out.push([x, yy, cols[k % cols.length], 0, k++]);
+  }
+  out.push([cx, 0, '#fff0b8', 0, 0], [cx - 1, 1, '#ffd98a', 0, 0], [cx + 1, 1, '#ffd98a', 0, 0], [cx, 1, '#fff6d8', 0, 0], [cx, 2, '#ffd98a', 0, 0]);
+  return out;
+}
+
+// n is how many pieces are left or stacked (logs, firewood); style is which house design.
+export function look(type, form, seed, n, style) {
+  const odd = hash2(seed, 53);                           // most pines are plain ones; some are spruces, firs or heavy with snow
+  const v = odd < 0.15 ? 10 + seed % 3 : odd < 0.3 ? 13 + seed % 3 : odd < 0.42 ? 16 + seed % 2 : Math.floor(hash2(seed, 7) * hash2(seed, 13) * 10 + hash2(seed, 29) * 4) % 10;
+  const o = Math.floor(hash2(seed, 91) * 9);             // which grown oak (or birch, or rowan)
+  const sm = seed % 20, sc = SCARVES[seed % 5], snowPal = { ...SNOW, r: sc[0], R: sc[1], g: sc[2], G: sc[3], B: '#553d2e' };
   switch (type + ':' + form) {
     case 'pine:sapling': return tree(memo('ps' + seed % 4, () => makeConifer(300 + seed % 4, 10, 3)));
     case 'pine:young': return tree(memo('py' + seed % 4, () => makeConifer(320 + seed % 4, 18, 4)));
     case 'pine:grown': return tree(CONIFERS[v][0]);
     case 'pine:ancient': return tree(memo('pa' + seed % 3, () => makeConifer(340 + seed % 3, 56)));
-    case 'pine:festive': return memo('pf' + v, () => {
-      const img = copy(CONIFERS[v][0]), g = img.getContext('2d'), d = g.getImageData(0, 0, img.width, img.height).data, glow = [];
-      const cols = ['#e2574c', '#ffd98a', '#6fb7ff'];
-      for (let y = 4; y < img.height - 5; y++) for (let x = 0; x < img.width; x++) {
-        const i = (y * img.width + x) * 4;
-        if (d[i + 3] && d[i + 1] < 120 && hash2(x * 7 + v, y * 3) < 0.075) { const c = cols[(x + y) % 3]; R(g, x, y, 1, 1, c); glow.push([x, y, c]); }
-      }
+    case 'pine:festive': return memo('pf' + v + '-' + Math.floor(hash2(seed, 71) * 5), () => {
+      const img = copy(CONIFERS[v][0]), g = img.getContext('2d'), glow = treeLights(CONIFERS[v][0], seed);
+      for (const [x, y, c] of glow) R(g, x, y, 1, 1, c);
       return { img, h: img.height, hw: (img.width >> 1) - 1, glow };
     });
+    case 'pine:felled': return memo('fell' + (n ?? 3) + (seed % 2), () => {
+      const c = makeFelled(n ?? 3), left = seed % 2 === 1;
+      return { img: left ? flip(c) : c, ax: left ? c.width - 4 : 3, ay: 8, small: true, hw: 4 };
+    });
+    case 'pine:stump': return { small: true, img: memo('stump', () => sprite(['.ss..', 'cssc.', 'bccB.', 'bbBB.', 'bbBBs'], { s: '#f4f8fd', c: '#c9a57a', b: '#5a4b44', B: '#453833' })) };
     case 'pine:snag': return tree(memo('sn' + seed % 3, () => makeSnag(60 + seed % 3)));
     case 'pine:log': return { small: true, img: memo('log', () => sprite([
       '..ssssssss....', '.sssssssssss..', 'cbbbbbbbbbbbb.', 'cBBBBBBBBBBBB.', '.BBBBBBBBBBB..'
@@ -345,7 +501,11 @@ export function look(type, form, seed) {
     ], { t: '#6b5a51', T: '#4a3d38' })) };
     case 'oak:young': return tree(memo('oy' + seed % 3, () => makeBare(70 + seed % 3, 6, 2)));
     case 'oak:grown': return tree(BARES[o][0]);
-    case 'oak:swing': return overlay('osw' + o, BARES[o][0], g => { R(g, 16, 15, 1, 11, '#bfae93'); R(g, 15, 26, 3, 1, '#6f5340'); });
+    case 'oak:swing': return overlay('osw' + o, BARES[o][0], g => {
+      const d = g.getImageData(16, 0, 1, 22).data;       // hang the ropes from the lowest branch overhead
+      let y = 21; while (y > 8 && !d[y * 4 + 3]) y--;
+      R(g, 16, y, 1, 26 - y, '#bfae93'); R(g, 15, 26, 3, 1, '#6f5340');
+    });
     case 'oak:nest': return overlay('one' + o, BARES[o][0], g => { R(g, 9, 17, 5, 2, '#3a2a20'); R(g, 10, 16, 3, 1, '#6b5a51'); R(g, 10, 15, 3, 1, '#eef4fb'); });
     case 'oak:owl': return overlay('oow' + o, BARES[o][0], (g, glow) => {
       R(g, 11, 13, 3, 4, '#8a7a6a'); R(g, 11, 15, 3, 2, '#b7a996'); R(g, 11, 13, 1, 1, '#6b5d50'); R(g, 13, 13, 1, 1, '#6b5d50');
@@ -353,6 +513,10 @@ export function look(type, form, seed) {
       glow.push([11, 14, '#ffd45e', true], [13, 14, '#ffd45e', true]);
     });
 
+    case 'oak:carved': return overlay('oca' + o, BARES[o][0], g => { for (const [x, y] of [[10, 22], [12, 22], [10, 23], [11, 23], [12, 23], [11, 24]]) R(g, x, y, 1, 1, '#d9b48a'); });
+    case 'gifts:wrapped': return { small: true, img: memo('gw', () => makeGifts(false)) };
+    case 'gifts:opened': return { small: true, img: memo('go', () => makeGifts(true)) };
+    case 'fort:wall': case 'fort:fort': case 'fort:ruin': { const k = form === 'wall' ? n || 0 : 8; return { small: true, ax: 14, ay: 15, img: memo('fort' + form + k, () => makeFort(form, k)) }; }
     case 'rock:rock': return { small: true, img: memo('rk' + seed, () => makeRock(seed)) };
     case 'rock:den': return { small: true, img: memo('rd' + seed, () => {
       const img = copy(makeRock(seed)), g = img.getContext('2d'), cx = img.width >> 1;
@@ -366,14 +530,18 @@ export function look(type, form, seed) {
       '...sssss...', '.sssssssSS.', 'ssssssssSSS', '.sssssSSSS.'
     ], { s: '#f4f8fd', S: '#c4d4ea' })) };
 
-    case 'snowman:fresh': return { small: true, img: SNOWMAN };
-    case 'snowman:dapper': return { small: true, img: memo('sd', () => sprite([
-      '...kkk...', '...kkk...', '..kkkkk..', '...WWw..b', '...WWo..b', '..rrrrR.b', '.t.WWw.tb', '..tWWwt.b', '..WWWww.b', '.WWWWwww.', '.WWWWwwd.'
-    ], SNOW)) };
-    case 'snowman:family': return { small: true, img: memo('sf', () => sprite([
+    case 'snowman:fresh': return { small: true, img: memo('sf0' + sm, () => sprite([
+      ...[[], ['..ggg..', '.ggggG.'], ['..bBB..', '..bBB..'], []][seed % 4],
+      '..WWw..', '..WWo..', '.rrrrR.', 't.WWw.t', '.tWWwt.', '.WWWww.', 'WWWWwww', 'WWWWwwd', '.WWwwd.'
+    ], snowPal)) };
+    case 'snowman:dapper': return { small: true, img: memo('sd' + sm, () => sprite([
+      ...[['...kkk...', '...kkk...', '..kkkkk..'], ['....W....', '...ggg...', '..gggGG..'], ['...bBB...', '...bBB...', '..bbBBB..'], ['...kkk...', '..kkkkk..']][seed % 4],
+      '...WWw..b', '...WWo..b', '..rrrrR.b', '.t.WWw.tb', '..tWWwt.b', '..WWWww.b', '.WWWWwww.', '.WWWWwwd.'
+    ], snowPal)) };
+    case 'snowman:family': return { small: true, img: memo('sf' + sm, () => sprite([
       '...kkk.........', '...kkk.........', '..kkkkk........', '...WWw..b......', '...WWo..b......', '..rrrrR.b..WWw.',
       '.t.WWw.tb..WWo.', '..tWWwt.b..ggG.', '..WWWww.b.WWWww', '.WWWWwww..WWWwd', '.WWWWwwd...WWd.'
-    ], SNOW)) };
+    ], snowPal)) };
     case 'snowman:slumped': return { small: true, img: memo('ss', () => sprite([
       '....WWw.', '....WWo.', '..rrrrR.', '..WWWw..', '.WWWWww.', 'WWWWWwww', 'WWWWWwwd', '.WWWwwd.'
     ], SNOW)) };
@@ -390,17 +558,19 @@ export function look(type, form, seed) {
       '....k....', '....k....', '....k....', '....k....', '....k....', '....k....', '....k....', '...kkk...'
     ], { W: '#f4f8fd', k: '#2b2f3f', g: '#aeb9cc' })) };
 
-    case 'cabin:new': return { img: CABIN, ax: 30, ay: 52, box: CABIN_BOX };
-    case 'cabin:settled': return cabin('cs', 72, g => stack(g, 61, 52, 3, 2));
-    case 'cabin:homestead': return cabin('ch', 72, (g, glow) => {
-      stack(g, 61, 52, 3, 2);
-      const cols = ['#ffd98a', '#e2574c', '#ffd98a', '#6fb7ff'];
-      for (let x = 3, k = 0; x < 58; x += 6, k++) { R(g, x, 34, 1, 1, cols[k % 4]); glow.push([x, 34, cols[k % 4]]); }
-    });
-    case 'cabin:lodge': return cabin('cl', 80, g => {
-      stack(g, 61, 52, 3, 4);
-      R(g, 72, 49, 5, 3, '#6f5340'); R(g, 72, 48, 5, 1, '#c9a57a'); R(g, 74, 43, 1, 5, '#8a6a52'); R(g, 73, 43, 2, 2, '#aeb9cc');
-    });
+    case 'woodpile:block': case 'woodpile:few': case 'woodpile:stack': case 'woodpile:full': {
+      const k = n ?? { block: 0, few: 3, stack: 7, full: 12 }[form];
+      return { small: true, img: memo('wp' + k, () => makeWoodpile(k)), ax: 11, ay: 14 };
+    }
+    case 'fire:ring': case 'fire:laid': case 'fire:lit': case 'fire:embers': {
+      const k = form === 'ring' ? n ?? 0 : 3;
+      return { small: true, img: memo('fire' + form + k, () => makeFire(form, k)), ax: 18, ay: 13, glow: form === 'embers' ? [[15, 11, '#e2602e', 0, 0], [18, 10, '#f7913c', 0, 1], [20, 11, '#d9482a', 0, 2], [17, 11, '#f7b65c', 0, 1]] : null };
+    }
+  }
+  if (type === 'cabin') return house(style || 0, form, seed);
+  if (type === 'spring') {
+    const p = memo('spring' + seed + form, () => makeSpring(seed, form));
+    return { img: p.img, ph: p.ph, ax: 32, ay: 18, flat: true };
   }
   if (type === 'pond') {
     const p = memo('pond' + seed + form, () => makePond(seed, form));

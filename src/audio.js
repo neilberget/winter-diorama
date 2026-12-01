@@ -4,6 +4,7 @@
 const AC = window.AudioContext || window.webkitAudioContext;
 let ac = null, master, musicG, musicWet, sfxG, sfxWet, noiseBuf, windG, windF;
 let musicOn = true, sfxOn = true, night = false;
+let doorBell = false, tunes = 1, gale = 0;
 let barN = 0, nextT = 0, windT = 0, lastChirp = -1, lastCoin = -1;
 
 const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
@@ -15,9 +16,9 @@ const CH = {
   D: [50, [62, 66, 69]], G: [43, [62, 67, 71]], Bm: [47, [62, 66, 71]],
   A: [45, [61, 64, 69]], Fs: [42, [61, 66, 69]], Em: [40, [59, 64, 67]]
 };
-const BARS = ['D', 'D', 'G', 'D', 'Bm', 'G', 'A', 'A', 'D', 'Fs', 'G', 'D', 'Em', 'A', 'D', 'D'];
+const BARS1 = ['D', 'D', 'G', 'D', 'Bm', 'G', 'A', 'A', 'D', 'Fs', 'G', 'D', 'Em', 'A', 'D', 'D'];
 // melody, one entry per bar: [beat, midi note]
-const TUNE = [
+const TUNE1 = [
   [[0, 69], [1, 74], [2, 78]],
   [[0, 81], [2, 78]],
   [[0, 79], [2, 76]],
@@ -35,6 +36,15 @@ const TUNE = [
   [[0, 74]],
   [[2, 69]]
 ];
+// The tune in the buried music box: slower to make up its mind, and in the minor.
+const BARS2 = ['Bm', 'Bm', 'Fs', 'Bm', 'Em', 'Bm', 'A', 'Fs', 'G', 'D', 'Em', 'Bm', 'G', 'Fs', 'Bm', 'Bm'];
+const TUNE2 = [
+  [[0, 78]], [[0, 74], [1, 76], [2, 78]], [[0, 73], [2, 78]], [[0, 71]],
+  [[0, 79], [2, 76]], [[0, 78], [2, 74]], [[0, 76], [1, 73], [2, 76]], [[0, 73]],
+  [[0, 83]], [[0, 81], [1, 78], [2, 74]], [[0, 79], [2, 76]], [[0, 78], [2, 74]],
+  [[0, 74], [1, 76], [2, 79]], [[0, 78], [2, 73]], [[0, 71]], [[2, 74]]
+];
+const BARS = BARS1, TUNE = TUNE1;                        // what carol singers know
 // D major pentatonic: placing things plays one of these, low on the left of the field and high on the right
 const PENTA = [62, 64, 66, 69, 71, 74, 76, 78, 81, 83];
 const note = x => PENTA[Math.max(0, Math.min(9, Math.floor(x * 10)))];
@@ -82,7 +92,8 @@ function noise(t, a, dur, peak, type, f1, f2, q, dest, pan) {
 
 /* ---------- music ---------- */
 function bar(i, t0) {
-  const k = i % 16, pass = Math.floor(i / 16) % 3, ch = CH[BARS[k]];
+  // once the music box has been found, its tune takes every other turn round
+  const k = i % 16, pass = Math.floor(i / 16) % 3, two = tunes > 1 && Math.floor(i / 48) % 2 === 1, BARS = two ? BARS2 : BARS1, TUNE = two ? TUNE2 : TUNE1, ch = CH[BARS[k]];
   const hum = () => (Math.random() - 0.5) * 0.014;
   tone('triangle', mtof(ch[0]), t0, 0.02, 0.13, 1.5, musicG);
   for (const b of [1, 2]) ch[1].forEach((m, j) => tone('sine', mtof(m), t0 + b * BEAT + j * 0.012 + hum() + 0.01, 0.006, 0.034, 0.5, musicG, musicWet));
@@ -100,9 +111,9 @@ function pump() {
   if (!ac) return;
   const now = ac.currentTime;
   if (now >= windT) {
-    windT = now + 2.5 + Math.random() * 3;
-    windG.gain.setTargetAtTime(0.012 + Math.random() * 0.04, now, 1.4);
-    windF.frequency.setTargetAtTime(260 + Math.random() * 420, now, 1.8);
+    windT = now + (2.5 + Math.random() * 3) * (1 - gale * 0.6);
+    windG.gain.setTargetAtTime(0.012 + Math.random() * 0.04 + gale * (0.16 + Math.random() * 0.1), now, 1.4);
+    windF.frequency.setTargetAtTime(260 + Math.random() * 420 + gale * 260, now, 1.8);
   }
   if (!musicOn) { nextT = 0; return; }
   if (nextT < now) nextT = now + 0.08;
@@ -247,5 +258,111 @@ export const Snd = {
     const t = ac.currentTime + 0.01, pan = pos(x);
     tone('sine', 230, t, 0.003, 0.12, 0.06, sfxG, null, pan, 150);
     noise(t, 0.002, 0.04, 0.08, 'bandpass', 800, 0, 2, sfxG, pan);
+    if (doorBell) for (const [d, f] of [[0.03, 2637], [0.11, 3136]]) tone('sine', f, t + d, 0.002, 0.03, 0.3, sfxG, sfxWet, pan);
+  },
+
+  /* what people get up to */
+  chop(x) {                                               // an axe into standing wood
+    if (!live()) return;
+    const t = ac.currentTime + 0.01, pan = pos(x);
+    tone('triangle', 210 + Math.random() * 30, t, 0.002, 0.14, 0.08, sfxG, sfxWet, pan, 120);
+    noise(t, 0.001, 0.05, 0.09, 'bandpass', 1100, 500, 2, sfxG, pan);
+  },
+  split(x) {                                              // a log coming apart on the block
+    if (!live()) return;
+    const t = ac.currentTime + 0.01, pan = pos(x);
+    tone('triangle', 330 + Math.random() * 60, t, 0.002, 0.11, 0.07, sfxG, sfxWet, pan, 180);
+    noise(t, 0.001, 0.06, 0.07, 'bandpass', 1900, 900, 2, sfxG, pan);
+  },
+  stack(x) {
+    if (!live()) return;
+    const t = ac.currentTime + 0.01, pan = pos(x);
+    for (const [d, f] of [[0, 260], [0.07, 310]]) tone('sine', f, t + d, 0.002, 0.07, 0.06, sfxG, null, pan, f * 0.7);
+  },
+  timber(x) {                                             // a slow creak before it goes
+    if (!live()) return;
+    const t = ac.currentTime + 0.01, pan = pos(x);
+    for (let i = 0; i < 5; i++) tone('sawtooth', 120 + i * 14, t + i * 0.16, 0.01, 0.018, 0.1, sfxG, null, pan, 90);
+  },
+  thud(x) {
+    if (!live()) return;
+    const t = ac.currentTime + 0.01, pan = pos(x);
+    tone('sine', 95, t, 0.004, 0.34, 0.28, sfxG, null, pan, 42);
+    noise(t, 0.01, 0.45, 0.1, 'lowpass', 900, 240, 0.6, sfxG, pan);
+  },
+  ignite(x) {
+    if (!live()) return;
+    const t = ac.currentTime + 0.01, pan = pos(x);
+    noise(t, 0.25, 0.7, 0.09, 'bandpass', 300, 1100, 0.8, sfxG, pan);
+    [62, 69, 74].forEach((n, i) => bell(n, t + 0.4 + i * 0.12, 0.4, sfxG, sfxWet, pan));
+  },
+  crackle(x, dt) {                                        // called every frame a fire is in view
+    if (!live() || Math.random() > dt * 6) return;
+    noise(ac.currentTime + 0.01, 0.001, 0.02 + Math.random() * 0.03, 0.02 + Math.random() * 0.035, 'bandpass', 1400 + Math.random() * 2600, 0, 3, sfxG, pos(x));
+  },
+  murmur(x, who) {                                        // a few soft syllables, pitched to the person
+    if (!live()) return;
+    const t = ac.currentTime + 0.01, pan = pos(x), f = 190 + (who % 5) * 34;
+    for (let i = 0; i < 4; i++) tone('triangle', f * (1 + Math.random() * 0.22), t + i * 0.13, 0.02, 0.03, 0.08, sfxG, sfxWet, pan, f * 0.92);
+  },
+  bead(x, k) {                                            // one more turn of lights
+    if (!live()) return;
+    bell(PENTA[4 + (k % 5)] + 12, ac.currentTime + 0.01, 0.28, sfxG, sfxWet, pos(x));
+  },
+  toss(x) {
+    if (!live()) return;
+    noise(ac.currentTime + 0.01, 0.04, 0.12, 0.04, 'bandpass', 900, 2200, 1.2, sfxG, pos(x));
+  },
+  bell(on) { doorBell = on; },
+  tunes(n) { tunes = n; },
+  wind(storm) { gale = storm; },
+  scoop(x) {                                              // a shovel going in, and the snow landing
+    if (!live()) return;
+    const t = ac.currentTime + 0.01, pan = pos(x);
+    noise(t, 0.02, 0.16, 0.07, 'bandpass', 2400, 900, 0.8, sfxG, pan); noise(t + 0.34, 0.01, 0.1, 0.05, 'lowpass', 600, 260, 0.6, sfxG, pan);
+  },
+  tap(x) { if (live()) tone('triangle', 620 + Math.random() * 80, ac.currentTime + 0.01, 0.002, 0.04, 0.04, sfxG, null, pos(x), 420); },
+  paper(x) { if (live()) for (let i = 0; i < 4; i++) noise(ac.currentTime + 0.01 + i * 0.06 + Math.random() * 0.03, 0.003, 0.04, 0.05, 'highpass', 3200, 5200, 0.8, sfxG, pos(x)); },
+  // One bar of the waltz, sung: the tune on soft vowels, and the chord under it for as many as are singing.
+  sing(i, x, n) {
+    if (!live()) return;
+    const k = i % 16, t = ac.currentTime + 0.03, pan = pos(x), ch = CH[BARS[k]];
+    const voice = (m, at, len, v, d) => {
+      const f = mtof(m) * (1 + d);
+      tone('triangle', f, t + at, 0.09, v, len, sfxG, sfxWet, pan + d * 20); tone('sine', f * 2, t + at, 0.12, v * 0.32, len * 0.8, sfxG, null, pan);
+    };
+    TUNE[k].forEach(([b, m], j) => { const end = TUNE[k][j + 1] ? TUNE[k][j + 1][0] : 3, len = (end - b) * BEAT * 0.92; voice(m - 12, b * BEAT, len, 0.06, 0.002); if (n > 2) voice(m - 12, b * BEAT + 0.015, len, 0.04, -0.004); });
+    ch[1].slice(0, Math.min(3, n - 1)).forEach((m, j) => voice(m - 12, j * 0.03, BEAT * 2.7, 0.026, 0.003 * (j - 1)));
+  },
+  sleigh(x, v) {
+    if (!live()) return;
+    const t = ac.currentTime + 0.01, pan = pos(x);
+    for (let i = 0; i < 4; i++) tone('sine', 3100 + i * 430 + Math.random() * 90, t + i * 0.012, 0.002, 0.022 * v, 0.16, sfxG, sfxWet, pan);
+  },
+  tiptoe(x, k) {                                          // a plucked note for each hop
+    if (!live()) return;
+    tone('triangle', mtof([50, 57, 54, 57, 49, 57, 52, 57][k % 8] + 12), ac.currentTime + 0.01, 0.003, 0.07, 0.16, sfxG, sfxWet, pos(x));
+    noise(ac.currentTime + 0.01, 0.003, 0.06, 0.03, 'lowpass', 900, 400, 0.6, sfxG, pos(x));
+  },
+  hoot(x) { if (live()) for (const [d, l] of [[0, 0.16], [0.28, 0.1], [0.44, 0.4]]) tone('sine', 350, ac.currentTime + 0.01 + d, 0.05, 0.1, l, sfxG, sfxWet, pos(x), 320); },
+  knock(x) { if (live()) for (const d of [0, 0.16, 0.32]) { tone('sine', 240, ac.currentTime + 0.01 + d, 0.002, 0.2, 0.06, sfxG, null, pos(x), 140); noise(ac.currentTime + 0.01 + d, 0.001, 0.03, 0.08, 'bandpass', 700, 0, 3, sfxG, pos(x)); } },
+  boop(x) { if (live()) tone('sine', 420, ac.currentTime + 0.01, 0.004, 0.14, 0.14, sfxG, sfxWet, pos(x), 660); },
+  ice(x) {                                                // the long falling note of ice under strain
+    if (!live()) return;
+    const t = ac.currentTime + 0.01, pan = pos(x);
+    tone('sine', 1500, t, 0.004, 0.12, 0.5, sfxG, sfxWet, pan, 240); noise(t, 0.001, 0.05, 0.06, 'highpass', 3000, 1800, 1, sfxG, pan);
+  },
+  splat() { if (live()) { noise(ac.currentTime + 0.01, 0.004, 0.2, 0.22, 'lowpass', 1400, 260, 0.7, sfxG); tone('sine', 130, ac.currentTime + 0.01, 0.003, 0.2, 0.14, sfxG, null, 0, 60); } },
+  huff(x) { if (live()) for (const d of [0, 0.3]) noise(ac.currentTime + 0.01 + d, 0.06, 0.2, 0.12, 'bandpass', 340, 180, 1.6, sfxG, pos(x)); },
+  glint(x) { if (live()) [81, 85, 88].forEach((n, i) => bell(n, ac.currentTime + 0.02 + i * 0.07, 0.35, sfxG, sfxWet, pos(x))); },
+  shimmer() {                                             // the aurora, if it made a sound
+    if (!live()) return;
+    const t = ac.currentTime + 0.02, m = [62, 66, 69, 73, 76][Math.floor(Math.random() * 5)] + 12;
+    tone('sine', mtof(m), t, 1.4, 0.02, 2.6, sfxG, sfxWet, Math.random() - 0.5); tone('sine', mtof(m) * 1.003, t, 1.6, 0.016, 2.4, sfxG, sfxWet, Math.random() - 0.5);
+  },
+  bark(x) {
+    if (!live()) return;
+    const t = ac.currentTime + 0.01, pan = pos(x);
+    for (const d of [0, 0.17]) { tone('sawtooth', 420, t + d, 0.006, 0.04, 0.07, sfxG, sfxWet, pan, 230); noise(t + d, 0.004, 0.05, 0.03, 'bandpass', 1200, 700, 1.5, sfxG, pan); }
   }
 };

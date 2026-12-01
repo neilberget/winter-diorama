@@ -30,13 +30,17 @@ There are no unit tests. Changes are checked by driving the real game in headles
 npm run dev                 # must be running
 npm run snap                # demo scene at midday -> tools/out/snap.png
 npm run snap dusk           # or dawn, day, night  -> tools/out/snap-dusk.png
+npm run village             # six households through a day -> tools/out/village-*.png, and what everyone did
 ```
 
 - `tools/snap.mjs` loads a ready-made scene, lays two paths with real mouse drags, waits, saves a screenshot and prints the game's state. It exits with an error if the page logged one. Read the PNG to see the result.
 - `tools/drive.mjs` is the library behind it: `open()`, then `start(save, hash)`, `tool(name)`, `click(x, y)`, `drag(points)`, `lookAt(x, y)`, `setTime(h)`, `info()`, `shot(file, clip)`, `close()`. Positions are world pixels. Write a new short script next to `snap.mjs` for anything specific.
-- `tools/scene.mjs` builds the save file those scripts start from (`demoSave({ flakes, items, plots })`).
+- `tools/scene.mjs` builds the save files those scripts start from (`demoSave({ flakes, items, plots })`, `villageSave()`).
+- `window.diorama.weather(kind)`, `setDay(n, aurora)`, `wonder('carols' | 'sleigh' | 'walk' | 'bear')`, `buried()` and `at()` force and report the sky and the rare nights. Rare nights still wait for their hour, and for everyone to be home.
+- `window.diorama.step(seconds)` runs the scene without drawing it, so a script can watch days go by in a moment. `info().folk` says what everyone is doing and where.
+- A thrown error stops the frame loop for good, and a stopped game looks like a fast one: always check `g.errors` when measuring frame rate.
 - The scripts use a throwaway browser profile, so they never touch a save in a real browser.
-- The game exposes `window.diorama` (`toPage`, `lookAt`, `info`) for these scripts, under `npm run dev` only.
+- The game exposes `window.diorama` (`toPage`, `lookAt`, `info`, `step`, `items`, `moments`) for these scripts, under `npm run dev` only.
 - To check lifecycles, start with `#fast` and wait, or write the wanted `form`, `age` and `uses` into the save.
 - Sound can't be heard this way. Say so when a change touches `src/audio.js`.
 
@@ -50,10 +54,14 @@ No framework and no runtime dependencies. No image or audio files either: every 
 | --- | --- |
 | `index.html`, `src/style.css` | The page: canvas, top bar (Music, Sound, Notes, New, time slider), field notes panel, purse, status line, tray of tools |
 | `src/main.js` | The game. One file, in labelled sections (below) |
-| `src/life.js` | Lifecycle data: every form of every item, what it turns into, when, its name and clue |
-| `src/sprites.js` | All pixel art. `look(type, form, seed)` returns the sprite and stance for a form; `ICONS` are the tray icons |
+| `src/folk.js` | Villagers and dogs: households, the jobs they choose between and carry out, lit windows |
+| `src/sky.js` | `makeSky`: weather kinds and their easing, moon phase, aurora, mist, what ponds reflect |
+| `src/wonders.js` | `makeWonders`: buried finds and the hidden spring, hare, squirrel, pike, and the rare nights (sleigh, snowmen walking, bear) |
+| `src/life.js` | Lifecycle data: every form of every item, what it turns into, when, its name and clue. `MOMENTS`: things that happen, `FINDS`: things buried, for the field notes |
+| `src/cabins.js` | The six house designs: `house(style, form, seed)`, window glass, open doors |
+| `src/sprites.js` | All other pixel art. `look(type, form, seed, n, style)` returns the sprite and stance for a form; `person(...)` composes a figure in a pose carrying something; `ICONS` are the tray icons |
 | `src/audio.js` | `Snd`: the music-box waltz, wind, and every sound effect (Web Audio) |
-| `src/route.js` | `findRoute`: A* over a grid, used by villagers |
+| `src/route.js` | `findRoute`: A* over a grid, used by people, the fox and deer |
 | `src/util.js` | Canvas helpers, `sprite()` (rows of characters plus a palette), noise (`hash2`, `fbm`, `bayer`), a tiny pixel font |
 | `tools/` | Test drivers (above) |
 | `legacy/artifact-v2.html` | The earlier single-file version. Reference only |
@@ -64,7 +72,7 @@ Sections of `src/main.js`, in order (search for the `/* ---------- name` banners
 2. paths you lay, and trails that wear in on their own
 3. status line, snowflakes, ground
 4. placing, removing, claiming; lifecycles; saving
-5. getting around, villagers, the fox, birds, everything else that moves (`update`)
+5. getting around, what the villagers can see and do (the `W` object handed to `folk.js`), the fox, deer, birds, everything else that moves (`update`)
 6. light, drawing (`render`), camera
 7. pointer and keyboard, field notes, time of day, go (start-up and the frame loop)
 
@@ -76,15 +84,29 @@ Sections of `src/main.js`, in order (search for the `/* ---------- name` banners
 
 **Lifecycles.** `lifeTick` runs every 2 seconds. For each item it walks `LIFE[type].forms[form].next` and takes the first entry whose `after` and `when` pass (`setForm`). The tests ask questions of `world` in `main.js` (`near`, `count`, `path`, `birds`). A form seen for the first time is added to `found` and pays 3 snowflakes; the Notes panel lists found forms and clues for the rest. The comment at the top of `src/life.js` explains the data format.
 
-**Three grids.** Routing uses a 4 px grid: `pathG` (path here) and `blockG` (1 cabin, 2 pond ice). Paths are stored on a 2 px grid, `pathF`; `syncPathGrid()` derives `pathG` from it. Wear from footsteps is a 2 px grid of floats, `wear`, which fades over time.
+**Three grids.** Routing uses a 4 px grid: `pathG` (path here) and `blockG` (1 cabin, 2 pond ice). Paths are stored on a 2 px grid, `pathF`; `syncPathGrid()` derives `pathG` from it. Wear from footsteps is a 2 px grid of floats, `wear`, which fades over time and is saved. `softG` marks trunks, rocks and furniture: passable, but dear, so people walk round them. `stepCost` gets cheaper the more a cell is worn, which is what makes separate walks merge into shared trails; `routeTo` then straightens the grid route wherever that costs no more.
+
+**Drawing trails.** `bakeTrail` redraws one 32 px tile of `wearC` at a time, sampling `wear` smoothly and slightly warped by noise so a straight walk still meanders. `setWear` marks tiles stale; `render` bakes a few per frame.
 
 **Drawing paths.** `pathF` is never drawn cell by cell. `pathField()` blurs it into a smooth field; a pixel is path where the field is above `P_EDGE`, and `pathColour()` picks the colour from the field's height (middle or side), its slope (near or far edge) and noise (how worn this stretch is). `redrawPaths()` bakes that into the `pathC` layer. Tune the look with `P_EDGE` (width), `P_KEEP` (how much bare ground shows) and the colour constants beside them. The edge shading is baked for a southern sun and does not move with the time of day.
 
-**Light.** Each frame, `render()` builds a lightmap the size of the view: ambient colour from the time-of-day keyframes (`KEYS`), cast shadows (sprite silhouettes sheared by the sun's direction, `castShadows`), and pools of light from lanterns and windows (`LIGHTS`, `poolAt`). It is multiplied onto the ground; sprites are tinted individually (`drawTinted`). Draw order in `render()`: ground, wear, footprints, lightmap, sparkles, entities sorted by y, smoke, lit windows and lamps, glows, signpost prices, earn pops, the placement ghost, snowfall.
+**Light.** Standing things' shadows are kept in `maskC` until the sun (in small steps), camera or scene changes (`sceneStamp`), and each item keeps its own tinted copy (`drawKept`); redoing either every frame halves the frame rate in a busy scene. Lights that move or change (windows, fires, hand lanterns) are gathered in `gatherLights`. Each frame, `render()` builds a lightmap the size of the view: ambient colour from the time-of-day keyframes (`KEYS`), cast shadows (sprite silhouettes sheared by the sun's direction, `standingShadows` and `drawShadows`), and pools of light from lanterns and windows (`LIGHTS`, `poolAt`). It is multiplied onto the ground; sprites are tinted individually (`drawTinted`). Draw order in `render()`: ground, wear, footprints, lightmap, sparkles, entities sorted by y, smoke, lit windows and lamps, glows, signpost prices, earn pops, the placement ghost, snowfall.
 
-**Movers.** One villager per cabin (two for a homestead), a state machine in `updateVillager`; they pick somewhere to go in `chooseDest` and walk a route from `routeTo`, quicker on paths and worn trails. The fox appears with six trees, birds with every three grown pines.
+**People.** Each villager runs a generator (`life` in `folk.js`) that yields once a frame: wait indoors, come out, pick a job from `options()` by weight, carry it out, perhaps another, go home. A job is a generator that reads as a list of steps (`walk`, `bend`, `swing`, `rest`). Rules for jobs: check the target again at the start (someone may have taken it between choosing and setting out), claim it with `it.by` and release it in `finally` (never yield in a `finally`), and pass the target to `walk` so a shovelled item ends the job. Household progress lives in items, not people: `pine:felled` with `uses` logs left, `woodpile` with `uses` pieces stacked, `fire` with `uses` armfuls laid. `woodpile` and `fire` are ordinary items that only people make; `changed()` gives each to its nearest cabin (`c.pile`, `c.fire`; neighbours share a fire). `mayFell` keeps the wood from being cut down.
 
-**Economy.** Snowflakes come from life in the scene (`earn`): birds landing, the fox reaching a tree, villagers coming home from outings, each placement that takes the scene past its fullest, first-time events and discoveries. They are spent on unlocking types (`chooseTool`) and claiming plots (`claim`, price from `landCost`).
+**Windows.** Everyone indoors is in a `room` (an index into the house's `panes`) and moves about; `updateWindows` fades each window's lamp up and down to follow and sends a shape across the glass now and then.
+
+**Weather.** `sky` holds a handful of amounts (`fall`, `wind`, `mist`, `over`, `storm`) that ease from one kind of weather to the next. `lightNow()` is the hour's light with the weather and moon applied: use it, not `lighting()`. Snow settles on laid paths in `drift` (4 px grid, only on and beside paths), which slows walking and is drawn by `bakeDust` as the snow underneath showing through. Footsteps and `digOut` clear it. `sky.day` counts midnights; the moon is full on day 4 of 8.
+
+**Rare nights.** `plan()` in `wonders.js` decides each afternoon what the night will bring. The one under way is `act`; `slow()` holds the clock back while it lasts (and until everyone is home). Snowmen that are out walking have `it.away` set on the item and are drawn as entities instead; they are never saved away from home. They stop when the pointer is near. What is buried, and where, follows from `worldN`, saved with the scene.
+
+**Touch.** `poke(x, y, any)` tries wonders, people, animals, then items by opaque pixel; `touch(it)` is what each type does. A planting tool only reaches trees and rocks when there is no room to plant.
+
+**Asking someone along.** A job can set `other.asked = { off, doing, run }` on someone indoors; `life()` picks it up next. See `together`, `sledRide`, `knock`.
+
+**Other movers.** The fox appears with six trees, deer with eight (`updateDeer`: always in by the same gate, so they wear a game trail), birds with every three grown pines. All but the birds find their way with `routeTo` and leave wear with `tread`/`addWear`.
+
+**Economy.** Snowflakes come from life in the scene (`earn`): birds landing, the fox reaching a tree, villagers finishing what they set out to do, each placement that takes the scene past its fullest, first-time events and discoveries. They are spent on unlocking types (`chooseTool`) and claiming plots (`claim`, price from `landCost`).
 
 **Saving.** `save()` writes one JSON object to `localStorage` under `winter-diorama-save-v1`, about every 2 seconds when something changed. `load()` must keep reading old saves: items without a form come back as the type's `legacy` form, and the old coarse `paths` list is converted to `paths2`. If the format changes, extend `load()` the same way so existing scenes are not lost.
 
@@ -95,6 +117,15 @@ Sections of `src/main.js`, in order (search for the `/* ---------- name` banners
 2. `src/sprites.js`: add a `case 'type:form'` in `look()`.
 3. If it changes behaviour (somewhere to walk, a light, a perch), add that in `main.js`: `chooseDest`, `changed()`.
 4. Check it with `#fast`, or by putting the form in `tools/scene.mjs`. Update the form count in `README.md`.
+
+**A new job for villagers**
+1. `src/folk.js`: a generator, and an `add(weight, 'what it is called', ...)` line in `options()`. The label shows when someone is pointed at.
+2. Anything it needs from the game goes in the `W` object in `main.js`.
+3. A pose or something to carry: `person()` in `sprites.js`. A sound: `audio.js`.
+4. Worth noting the first time? An entry in `MOMENTS` (`life.js`), one in `MOMENT_PIC` (`main.js`), and a `W.moment(...)` call. Update the count in `README.md`.
+5. Check with `npm run village`.
+
+**A new house design**: a name in `STYLES` and a function in `DRAW` (`cabins.js`). Draw every gable roof with an edge: bright snow on bright snow disappears.
 
 **A new kind of thing to place**
 1. `src/main.js`: `SPEC`, `COST`, `NAME`; a list in `changed()` if other code needs to find it.
