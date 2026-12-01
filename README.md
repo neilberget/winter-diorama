@@ -27,7 +27,7 @@ Then open the address Vite prints (http://localhost:5173 by default). `npm run b
 - Touch things: click a person, an animal or anything already placed (with the Move tool, anything at all) and it answers.
 - The Shovel also digs. Now and then something glints in the snow.
 - Weather comes and goes: clear, flurries, snow, blizzards, mist. Snow settles on paths, and people dig out the stretch by their door; in a blizzard they stay in and the lamps are lit at noon. Nights have a moon that waxes and wanes, mirrored in the ice, and some clear ones have northern lights.
-- The evening runs slowly and the small hours quickly. The slider sets the time of day; Pause holds it.
+- The evening runs slowly and the small hours quickly, and an afternoon takes its time while the sleigh is about. The slider sets the time of day; Pause holds it.
 - Keyboard: focus the field, move the cursor with the arrow keys (Shift for bigger steps), Enter to place.
 - The game saves itself in the browser. New (top left) starts another world, with a name; Open lists every world you have, to switch to, rename or delete.
 - Adding `#dawn`, `#day`, `#dusk` or `#night` to the address jumps to that light and holds it.
