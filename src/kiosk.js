@@ -20,6 +20,7 @@ import { clamp, hash2 } from './util.js';
 // How much someone out of doors is worth watching, by what they are doing (the first that their label contains).
 const KEEN = [['carolling', 8], ['presents', 7], ['bonfire', 6.5], ['snowball', 6], ['by the fire', 6], ['sled', 6], ['skating', 5.5], ['dance', 5], ['fort', 5], ['snowman', 5],
   ['angel', 5], ['tower', 5], ['hall', 5], ['plot', 5], ['lights', 5], ['hot spring', 5], ['swing', 4.5], ['fishing', 4.5], ['firewood', 4.5], ['sauna', 4.5], ['fire', 4.5], ['barn', 5], ['animals', 5.5], ['hello', 5],
+  ['market', 6], ['square', 4.5], ['cobbles', 5], ['bakery', 4.5], ['smith', 5], ['forge', 5], ['store', 4.5], ['bread', 4.5], ['shopping', 4], ['sledding', 7], ['hill', 6], ['hockey', 6.5], ['lamps', 6.5], ['skiing', 5.5], ['treehouse', 5.5], ['wish', 5], ['well', 4.5], ['water', 4.5], ['bird', 4.5], ['inn', 4],
   ['no good', 4.5], ['together', 4], ['digging', 4], ['seedling', 4], ['sky', 4], ['playing', 3.5]];
 // How long the builder waits between one thing and the next, in seconds: at least, at most. This is what sets how fast
 // a clearing grows once it has an income; the purse is rarely what holds it back after the first quarter of an hour.
@@ -27,7 +28,7 @@ const PACE = [6, 12];
 // How long the view stays on something before anything may cut in.
 const HOLD = 8;
 // What is unlocked first. A cabin before the rest: people are the life of the place, and its income.
-const ORDER = ['oak', 'cabin', 'rock', 'snowman', 'path', 'lantern', 'pond'];
+const ORDER = ['oak', 'cabin', 'rock', 'snowman', 'path', 'lantern', 'feeder', 'well', 'pond', 'hill'];
 
 export function makeKiosk(G) {
   const rand = Math.random;
@@ -57,7 +58,7 @@ export function makeKiosk(G) {
   // house (people stack wood and lay fires there, and the house should stay in view), the middle of the village (which
   // it will want to build on), any path, and the one patch of snow that is warm underneath.
   function fair(type, x, y) {
-    const big = type === 'cabin' || type === 'pond', tall = type === 'pine' || type === 'oak' || type === 'rock';
+    const big = type === 'cabin' || type === 'pond' || type === 'hill', tall = type === 'pine' || type === 'oak' || type === 'rock';
     if (!G.offPaths(type, x, y)) return false;
     const w = G.warm();
     if (w && Math.abs(x - w.x) < (big ? 78 : 36) && Math.abs(y - w.y) < (big ? 40 : 21)) return false;
@@ -67,7 +68,8 @@ export function makeKiosk(G) {
       const dx = x - c.x, dy = y - c.y;
       if (Math.abs(dx - c.dx) < 9 && dy > -2 && dy < 34) return false;
       if (tall && Math.abs(dx) < (type === 'oak' ? 50 : 60) && dy > -5 && dy < 46) return false;
-      if (type === 'pond' && Math.abs(dx) < 84 && dy > -14 && dy < 58) return false;
+      if ((type === 'pond' || type === 'hill') && Math.abs(dx) < 84 && dy > -14 && dy < 58) return false;
+      if (type === 'hill' && Math.abs(dx) < 70 && dy > -64 && dy < 0) return false;                  // nor with a house hard behind it
       if (type === 'cabin' && Math.abs(dx) < 74 && Math.abs(dy) < 62) return false;      // not in front of a neighbour, nor behind one
     }
     for (const k of G.works()) if ((tall || big) && Math.abs(x - k.x) < 62 && y - k.y > -8 && y - k.y < 42) return false;
@@ -77,9 +79,9 @@ export function makeKiosk(G) {
         const dx = it.x - x, dy = it.y - y;
         if (it.type === 'pond' ? Math.abs(dx) < 84 && dy > -14 && dy < 58 : (isTree(it) || it.type === 'rock') && Math.abs(dx) < 56 && dy > -5 && dy < 44) return false;
       }
-    } else if ((tall || type === 'pond') && homes.length > 1) {
+    } else if ((tall || type === 'pond' || type === 'hill') && homes.length > 1) {
       const g = middle(homes);
-      if (far(g, x, y - 12) < (type === 'pond' ? 84 : 52)) return false;
+      if (far(g, x, y - 12) < (tall ? 52 : 84)) return false;
     }
     return true;
   }
@@ -192,7 +194,32 @@ export function makeKiosk(G) {
       return (homes.length ? d < 80 ? -1 : d < 132 ? 2 : -(d - 132) / 50 : 0) + rand() * 0.8;
     }, 240);
   }
-  const SPOT = { oak: oakSpot, rock: rockSpot, snowman: snowmanSpot, lantern: lanternSpot, cabin: cabinSpot, pond: pondSpot };
+  // A well goes where several doors can reach it, beside a path for choice: it is the village's, not one house's.
+  function wellSpot() {
+    const homes = G.cabins(), wells = G.items().filter(i => i.type === 'well'), mid = homes.length ? middle(homes) : landMid();
+    return best('well', ring(mid, 20, 120), (x, y) => {
+      const d = nearest(homes, x, y);
+      return d < 46 || d > 150 || nearest(wells, x, y) < 260 || G.onPath(x, y, 6) ? null : around(homes, x, y, 200) * 0.8 + (G.onPath(x, y, 16) ? 1 : 0) - far(mid, x, y) / 120 + rand() * 0.5;
+    }, 140);
+  }
+  // A bird table goes within sight of a house (someone has to fill it), with a tree or two close by for the birds to wait in.
+  function feederSpot() {
+    const homes = G.cabins(), trees = wood(), tables = G.feeders();
+    const bare = homes.filter(c => nearest(tables, c.x, c.y) > 110);
+    if (!bare.length) return null;
+    const c = handy(bare);
+    return best('feeder', ring({ x: c.x, y: c.y + 16 }, 44, 80), (x, y) => y < c.y + 4 || nearest(tables, x, y) < 120 || G.onPath(x, y, 6) ? null : Math.min(3, around(trees, x, y, 80)) * 0.7 + rand(), 80);
+  }
+  // A hill goes at the edge of the houses, where the children can get to it, with flat snow at the bottom to run out on.
+  function hillSpot() {
+    const homes = G.cabins(), hills = G.items().filter(i => i.type === 'hill'), big = G.items().filter(i => i.type === 'pond' || i.type === 'cabin' || G.works().includes(i));
+    return best('hill', anywhere, (x, y) => {
+      const d = nearest(homes, x, y);
+      if (d < 90 || d > 230 || nearest(hills, x, y) < 300 || !G.owned(x, y + 40) || nearest(big, x, y + 34) < 44 || G.onPath(x, y + 30, 8)) return null;
+      return -Math.abs(d - 130) / 60 + rand() * 0.8;
+    }, 240);
+  }
+  const SPOT = { hill: hillSpot, oak: oakSpot, rock: rockSpot, snowman: snowmanSpot, lantern: lanternSpot, cabin: cabinSpot, pond: pondSpot, well: wellSpot, feeder: feederSpot };
 
   // Two spots that ought to have a path between them: a door with none, to the nearest door (one that has a path, for
   // choice); the bank of a pond, from the nearest door; the front of anything the village has built.
@@ -322,6 +349,9 @@ export function makeKiosk(G) {
       case 'rock': return Math.min(30, Math.round(n * 0.3) + 1);
       case 'snowman': return Math.min(12, homes + 1);
       case 'lantern': return Math.min(16, Math.ceil(homes * 1.2));
+      case 'hill': return homes < 2 ? 0 : Math.min(G.cap('hill'), Math.ceil(homes / 5));
+      case 'well': return homes < 2 ? 0 : Math.min(G.cap('well'), Math.ceil(homes / 5));
+      case 'feeder': return Math.min(G.cap('feeder'), Math.ceil(homes * 0.6));
       default: return G.cap(t);
     }
   }
@@ -331,7 +361,7 @@ export function makeKiosk(G) {
   function choose() {
     mine = plots();
     const flakes = G.flakes(), next = ORDER.find(t => !G.has(t)), land = G.landCost();
-    const gap = ['pine', 'oak', 'rock', 'snowman', 'lantern', 'cabin', 'pond'].reduce((n, t) => n + short(t), 0);
+    const gap = ['pine', 'oak', 'rock', 'snowman', 'lantern', 'cabin', 'pond', 'well', 'feeder', 'hill'].reduce((n, t) => n + short(t), 0);
     const open = G.has('cabin') && G.signs().length > 0 && gap <= 3;      // the land is as good as full
     if (next && flakes >= G.cost(next) && (!open || G.cost(next) <= land)) return ['unlock ' + next, function* () { G.unlock(next); did.unlock = (did.unlock || 0) + 1; yield* pause(2); return true; }];
     if (open && flakes >= land && (!next || land < G.cost(next))) return ['land', buy];
@@ -343,6 +373,9 @@ export function makeKiosk(G) {
     if (short('rock')) add(1.5, 'rock', null);
     if (short('snowman')) add(2, 'snowman', null);
     if (short('lantern')) add(2, 'lantern', null);
+    if (short('well')) add(3, 'well', null);
+    if (short('hill')) add(3, 'hill', null);
+    if (short('feeder')) add(2, 'feeder', null);
     if (G.has('path') && !(stuck.path > now) && wantedLink()) add(4, 'path', lane);
     const s = now - dugAt > 240 && !(stuck.dig > now) && G.lead();
     if (s && (!s.spring || G.canPlace('spring', s.x, s.y))) add(1.2, 'dig', () => digUp(s));
@@ -411,13 +444,19 @@ export function makeKiosk(G) {
       const f = it.form, up = (it.h || 12) * 0.4;
       if (it.type === 'fire' && f === 'lit') add(6 + Math.min(3, around(folk, it.x, it.y, 40)), 'fire', it, 8);
       else if (it.type === 'cabin') add(dark ? 2.2 : 1.6, 'cabin', it, 18);
+      else if (it.type === 'bakery' || it.type === 'smithy' || it.type === 'store' || it.type === 'inn') add(f !== 'built' ? 3.2 : it.inside ? 4.2 + Math.min(2, it.inside * 0.5) : 2.4, 'work', it, 16);
+      else if (it.type === 'square') add(f !== 'built' ? 3 : G.market() ? 5.5 : 2.6, 'work', it, 6);
       else if (it.type === 'belfry' || it.type === 'hall' || it.type === 'sauna' || it.type === 'barn') add(f !== 'built' ? 3 : it.inside ? 5.5 : it.hay ? 5 : it.out ? 2.5 + Math.min(1.5, it.out * 0.25) : 2.5, 'work', it, it.out ? 4 : 16);      // a barn's yard, when its animals are out in it
       else if (it.type === 'pond') add(f === 'fresh' || f === 'drifted' ? 1.4 : 2, 'pond', it, 0);
       else if (it.type === 'spring') add(2.5, 'spring', it, 0);
+      else if (it.type === 'hill') add(f === 'lit' && dark ? 2.6 : 1.8, 'hill', it, 4);
       else if (f === 'festive') add(dark ? 2.6 : 1.6, 'tree', it, up);
       else if (f === 'ancient' || f === 'swing' || f === 'nest' || (f === 'owl' && dark)) add(1.8, 'tree', it, up);
       else if (it.type === 'snowman' && (f === 'dapper' || f === 'family') && !it.away) add(1.6, 'snowman', it, 6);
-      else if (it.type === 'lantern' && dark && !it.out) add(1.5, 'lantern', it, 6);
+      else if (it.type === 'lantern' && dark && !it.out) add(f === 'post' ? 1.9 : 1.5, 'lantern', it, 6);
+      else if (it.type === 'feeder' && (f === 'stocked' || f === 'busy') && !dark) add(2.4, 'thing', it, 6);
+      else if (it.type === 'well') add(f === 'frozen' ? 1.2 : 1.8, 'thing', it, 8);
+      else if (f === 'treehouse' || (f === 'watchman' && dark)) add(2, 'thing', it, up);
       else if (it.type === 'fort' || f === 'den' || f === 'cairn') add(1.6, 'thing', it, 4);
     }
     return out;

@@ -12,10 +12,14 @@
 //   w.path(it, r)         is a laid path within r pixels (for a cabin: of its door)?
 //   w.birds()             how many birds are about
 //   w.hour()              the time of day, 0 to 24
+//   w.has(key)            is this in the field notes yet ('find:coin', 'moment:toll', 'pine:ancient')?
 // kind is a type ('cabin', 'pond'...), 'tree' for any standing pine or oak, or 'type:form' for one exact form.
 // it.luck is a number from 0 to 1 fixed when the item is placed, so two things in the same spot can still fare differently.
 //
 // name is what the field notes call a form once found; clue is all they say before then.
+
+// The shops a village puts up along a lit path (src/works.js has the buildings, src/folk.js who builds and keeps them).
+export const SHOPS = ['bakery', 'smithy', 'store', 'inn'];
 
 export const LIFE = {
   pine: {
@@ -53,7 +57,11 @@ export const LIFE = {
         ]
       },
       carved: { name: 'Carved oak', clue: 'Two people, one walk, and a pocket knife.' },
-      swing: { name: 'Oak with a swing', clue: 'A sturdy branch near a home is too good to waste.' },
+      swing: {
+        name: 'Oak with a swing', clue: 'A sturdy branch near a home is too good to waste.',
+        next: [{ to: 'treehouse', after: 220, when: (it, w) => w.near(it, 'cabin:homestead', 110) && !w.near(it, 'oak:treehouse', 260) }]
+      },
+      treehouse: { name: 'Treehouse oak', clue: 'A swing, a family close by, and some planks left over.' },
       nest: { name: 'Nesting oak', clue: 'Birds settle in an oak that people leave alone.' },
       owl: { name: 'Owl oak', clue: 'Something roosts where it is quiet and dark. Look at night.' }
     }
@@ -64,14 +72,18 @@ export const LIFE = {
       rock: {
         name: 'Boulder',
         next: [
+          { to: 'mossy', after: 100, when: (it, w) => w.near(it, 'spring', 84) },
           { to: 'cairn', after: 90, when: (it, w) => w.path(it, 14) && w.near(it, 'cabin', 200) },
+          { to: 'seat', after: 120, when: (it, w) => w.near(it, 'pond', 66) && w.near(it, 'cabin', 220) },
           { to: 'den', after: 150, when: (it, w) => w.count(it, 'tree', 36) >= 3 && !w.near(it, 'cabin', 80) && !w.near(it, 'rock:den', 400) },
           { to: 'mound', after: 420, when: (it, w) => !w.near(it, 'tree', 30) && !w.near(it, 'cabin', 60) && !w.path(it, 30) }
         ]
       },
       cairn: { name: 'Cairn', clue: 'Walkers stack stones beside a path.' },
       den: { name: 'Fox den', clue: 'A boulder among trees, away from people, makes a good front door.' },
-      mound: { name: 'Buried boulder', clue: 'Out in the open with nothing near it, a rock just collects snow.' }
+      mound: { name: 'Buried boulder', clue: 'Out in the open with nothing near it, a rock just collects snow.' },
+      seat: { name: "Skaters' rock", clue: 'A boulder on the bank of a pond is somewhere to sit and lace up.' },
+      mossy: { name: 'Mossy boulder', clue: 'Close to warm water, a rock keeps its green all winter.' }
     }
   },
   snowman: {
@@ -84,7 +96,14 @@ export const LIFE = {
           { to: 'slumped', after: 200, when: (it, w) => !w.near(it, 'cabin', 100) }
         ]
       },
-      dapper: { name: 'Dapper snowman', clue: 'Neighbours look after a snowman.', next: [{ to: 'family', after: 240, when: (it, w) => w.count(it, 'cabin', 140) >= 2 }] },
+      dapper: {
+        name: 'Dapper snowman', clue: 'Neighbours look after a snowman.',
+        next: [
+          { to: 'watchman', after: 150, when: (it, w) => w.near(it, 'lantern', 40) },
+          { to: 'family', after: 240, when: (it, w) => w.count(it, 'cabin', 140) >= 2 }
+        ]
+      },
+      watchman: { name: 'Night watchman', clue: 'Stood beside a lantern long enough, he is given one of his own.' },
       family: { name: 'Snow family', clue: 'Two households can do better than one.' },
       slumped: {
         name: 'Slumped snowman', clue: 'Nobody near to look after it.',
@@ -117,11 +136,13 @@ export const LIFE = {
       new: {
         name: 'Lantern',
         next: [
+          { to: 'post', after: 200, when: (it, w) => it.luck < 0.62 && w.path(it, 9) && w.count(it, 'cabin', 180) >= 2 },
           { to: 'twin', after: 300, when: (it, w) => w.near(it, 'cabin', 130) },
           { to: 'dim', after: 200, when: (it, w) => !w.near(it, 'cabin', 130) }
         ]
       },
       twin: { name: 'Twin lantern', clue: 'A lantern someone keeps tending.' },
+      post: { name: 'Street lamp', clue: 'A lantern beside a path between two houses becomes the village\'s business. Watch at dusk.' },
       dim: { name: 'Guttering lantern', clue: 'A lantern nobody tends.', next: [{ to: 'new', after: 20, when: (it, w) => w.near(it, 'cabin', 130) }] }
     }
   },
@@ -135,9 +156,67 @@ export const LIFE = {
           { to: 'drifted', after: 240, when: it => it.idle > 240 }
         ]
       },
-      rink: { name: 'Skating rink', clue: 'Skated often enough, a pond gets looked after.', next: [{ to: 'fishing', after: 200, when: (it, w) => w.near(it, 'cabin', 160) }] },
+      rink: {
+        name: 'Skating rink', clue: 'Skated often enough, a pond gets looked after.',
+        next: [
+          { to: 'hockey', after: 160, when: (it, w) => it.luck < 0.5 && w.near(it, 'cabin:homestead', 190) },
+          { to: 'fishing', after: 200, when: (it, w) => w.near(it, 'cabin', 160) }
+        ]
+      },
+      hockey: { name: 'Hockey pond', clue: 'A rink with a family living by it: two goals, and a great deal of noise.' },
       fishing: { name: 'Fishing hole', clue: 'A well-used rink, later on.' },
       drifted: { name: 'Snowed-over pond', clue: 'Ice nobody skates on.', next: [{ to: 'fresh', when: it => it.idle < 10 }] }
+    }
+  },
+  well: {
+    title: 'Wells', start: 'new',
+    forms: {
+      new: {
+        name: 'Well',
+        next: [
+          { to: 'roofed', when: it => it.uses >= 4 },
+          { to: 'frozen', after: 220, when: it => it.idle > 220 }
+        ]
+      },
+      roofed: { name: 'Village well', clue: 'Drawn from often enough, a well gets a roof and a windlass.', next: [{ to: 'wishing', after: 120, when: (it, w) => w.has('find:coin') }] },
+      wishing: { name: 'Wishing well', clue: 'A well everybody uses, and an old coin to start it off.' },
+      frozen: { name: 'Frozen well', clue: 'A well nobody draws from.', next: [{ to: 'new', when: it => it.idle < 10 }] }
+    }
+  },
+  feeder: {
+    title: 'Bird tables', start: 'bare',
+    forms: {
+      bare: {
+        name: 'Bird table',
+        next: [
+          { to: 'stocked', when: it => it.uses >= 1 },
+          { to: 'capped', after: 240, when: (it, w) => !w.near(it, 'cabin', 190) }
+        ]
+      },
+      stocked: {
+        name: 'Bird table, with seed', clue: 'Somebody from a house nearby remembers the birds.',
+        next: [
+          { to: 'busy', when: it => it.uses >= 4 },
+          { to: 'capped', after: 300, when: (it, w) => !w.near(it, 'cabin', 190) }
+        ]
+      },
+      busy: { name: 'Busy bird table', clue: 'Filled morning after morning, until word gets round.', next: [{ to: 'capped', after: 300, when: (it, w) => !w.near(it, 'cabin', 190) }] },
+      capped: { name: 'Snowed-up bird table', clue: 'A bird table with nobody to fill it.', next: [{ to: 'bare', after: 20, when: (it, w) => w.near(it, 'cabin', 190) }] }
+    }
+  },
+  hill: {
+    title: 'Hills', start: 'fresh',
+    forms: {
+      fresh: { name: 'Snowy hill', next: [{ to: 'run', when: it => it.uses >= 3 }] },
+      run: {
+        name: 'Sledding hill', clue: 'A hill, children, and a few goes down it.',
+        next: [
+          { to: 'lit', after: 60, when: (it, w) => it.uses >= 7 && w.near(it, 'lantern', 76) },
+          { to: 'jump', after: 60, when: it => it.uses >= 12 }
+        ]
+      },
+      jump: { name: 'Sled jump', clue: 'Down the same hill often enough, and somebody builds a bump at the bottom.' },
+      lit: { name: 'Torchlit run', clue: 'A sledding hill with a lantern beside it does not have to stop at dusk.' }
     }
   },
   // the rest are never placed by you: the people who live here make them
@@ -207,6 +286,49 @@ export const LIFE = {
       built: { name: 'Sauna', clue: 'A stove, a bench, and a bucket of snow.' }
     }
   },
+  // Shops: one for every three households, once there is a path with a lamp on it for them to stand along. Which comes
+  // first depends on what the village has: a well for the bakery, boulders for the smithy, four households for the inn,
+  // and the store goes up beside a shop that is already there.
+  bakery: {
+    title: 'Bakery', start: 'site',
+    forms: {
+      site: { name: 'A plot on the street', clue: 'Three households, a path with a lamp on it, and a well to draw from.' },
+      rising: { name: 'A bakery going up', clue: 'Walls first, and the oven chimney last.' },
+      built: { name: 'Bakery', clue: 'The oven lit before anyone else is up.' }
+    }
+  },
+  smithy: {
+    title: 'Smithy', start: 'site',
+    forms: {
+      site: { name: 'A plot, and a heap of stone', clue: 'Three households, a path with a lamp on it, and boulders to build a forge of.' },
+      rising: { name: 'A forge going up', clue: 'Stone on stone, round an arch.' },
+      built: { name: 'Smithy', clue: 'A fire at the back of the arch, and an anvil out in front.' }
+    }
+  },
+  store: {
+    title: 'Village store', start: 'site',
+    forms: {
+      site: { name: 'A plot beside a shop', clue: 'One shop brings another.' },
+      rising: { name: 'A shopfront going up', clue: 'Tall, and all at the front.' },
+      built: { name: 'Village store', clue: 'An awning, two windows full of things, and a name over the door.' }
+    }
+  },
+  inn: {
+    title: 'Inn', start: 'site',
+    forms: {
+      site: { name: 'A big plot on the street', clue: 'Four households, and a path with a lamp on it.' },
+      rising: { name: 'An inn going up', clue: 'Stone below, timber and plaster above.' },
+      built: { name: 'Inn', clue: 'A sign out on an iron arm, and a lamp either side of the door.' }
+    }
+  },
+  square: {
+    title: 'Village square', start: 'site',
+    forms: {
+      site: { name: 'A plot in the middle of things', clue: 'Two shops, and a boulder to break up for cobbles.' },
+      rising: { name: 'Cobbles going down', clue: 'A barrowful of stone at a time.' },
+      built: { name: 'Village square', clue: 'The last cobble, a fountain, and somewhere to sit. Look in on a market day.' }
+    }
+  },
   barn: {
     title: 'Barn', start: 'site',
     forms: {
@@ -257,7 +379,22 @@ export const MOMENTS = {
   ride: { name: 'A sleigh ride', clue: 'Two people at home, a fine afternoon, and bells.' },
   stock: { name: 'Company for the barn', clue: 'An empty barn, and a day or two.' },
   feed: { name: 'Feeding time', clue: 'First thing, and again before dark.' },
-  perch: { name: 'King of the castle', clue: 'A goat, and a boulder not far from the barn.' }
+  perch: { name: 'King of the castle', clue: 'A goat, and a boulder not far from the barn.' },
+  water: { name: 'Drawing water', clue: 'A well, and a household that is up.' },
+  wish: { name: 'A wish', clue: 'Children know what a wishing well is for.' },
+  tits: { name: 'Small birds', clue: 'Seed on a table, and somewhere close by to perch.' },
+  stalk: { name: 'Under the bird table', clue: 'A cat has all day.' },
+  loft: { name: 'Up in the treehouse', clue: 'A ladder, and somebody small enough to want to climb it.' },
+  lamps: { name: 'The lamplighter', clue: 'Street lamps do not light themselves. Dusk.' },
+  hockey: { name: 'A goal', clue: 'Two goals on the ice, and children with sticks.' },
+  inn: { name: 'A full house', clue: 'An inn, and an evening with nothing else on.' },
+  open: { name: 'Open for business', clue: 'A shop is only a building until somebody unlocks the door.' },
+  ski: { name: 'Ski tracks', clue: 'A fine day, and no reason to keep to the paths.' },
+  bread: { name: 'Fresh bread', clue: 'A bakery, and somebody in it, first thing in the morning.' },
+  forge: { name: 'At the forge', clue: 'A smith at work is worth stopping to watch.' },
+  market: { name: 'Market day', clue: 'A square, and every third day.' },
+  sledding: { name: 'Down the hill', clue: 'A hill, and somebody to drag a sled up it.' },
+  spill: { name: 'A spill', clue: 'Not every run ends the right way up.' }
 };
 
 // Things lost under the snow. Each is somewhere on the map, and gives itself away with a glint once the land is yours.

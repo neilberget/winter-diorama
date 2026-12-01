@@ -13,9 +13,10 @@
 //
 // W is the game's side of things, passed in by main.js (see "what the villagers can see and do" there).
 import { hash2 } from './util.js';
-import { person, dog as dogSprite, cat as catSprite, NAMES, treeLights } from './sprites.js';
+import { person, dog as dogSprite, cat as catSprite, NAMES, treeLights, pondD, HH as HILL_H } from './sprites.js';
 import { Snd } from './audio.js';
-import { WORKS } from './works.js';
+import { WORKS, SEATS, STALLS } from './works.js';
+import { SHOPS } from './life.js';
 
 const BASE = { z: 0, imgF: null, small: true, sh: true, box: null, born: -9 };
 const PILE_MAX = 12, FIRE_LOAD = 3;
@@ -56,6 +57,7 @@ export function makeFolk(W) {
     let carry = v.carry;
     if (!carry && !v.kid && v.walking && W.dark() > 0.3) carry = 'lantern';
     v.held = carry;
+    if (v.ski && (name === 'side' || name === 'front' || name === 'back')) { name = 'ski' + name; carry = null; }
     v.img = person(v.who, v.kid, name, f || 0, v.dir, carry);
   }
   function walkPose(v, dx, dy) {
@@ -92,7 +94,7 @@ export function makeFolk(W) {
           if (toward(v, px, py, left)) v.route.shift();
           left -= d;
         }
-        W.tread(v, ox, oy);
+        if (v.ski) { W.tread(v, ox, oy, 0.99); W.skiTrack(v, ox, oy); } else W.tread(v, ox, oy);      // skis pack the snow, and leave their own marks
         const l = v.crumbs[v.crumbs.length - 1];
         if (!l || Math.hypot(l[0] - v.x, l[1] - v.y) > 4) { v.crumbs.push([v.x, v.y]); if (v.crumbs.length > 4) v.crumbs.shift(); }
         walkPose(v, hx, hy);
@@ -188,8 +190,28 @@ export function makeFolk(W) {
       if (p.form === 'fishing' && !v.kid) add(1.5, 'ice fishing', () => fish(v, p));
       if (h < 20.3) add((busy ? 1.2 : 3) * (eve ? 0.5 : 1), 'out skating', () => skate(v, p));
     }
-    for (const o of W.trees()) if (o.form === 'swing' && near(o) && !o.by && h < 20) add(v.kid ? 5 : 1.2, 'on the swing', () => swingRide(v, o));
+    for (const p of W.ponds()) if (p.form === 'hockey' && near(p) && h > 7.5 && h < 17.2) {
+      const on = W.people().filter(o => o.at === p && o.doing === 'playing hockey').length;
+      if (on < 4) add((v.kid ? 6 : 1.1) * (on ? 2 : 1), 'playing hockey', () => hockey(v, p));
+    }
+    for (const o of W.trees()) if ((o.form === 'swing' || o.form === 'treehouse') && near(o) && h < 20) {
+      if (!o.by) add(v.kid ? 5 : 1.2, 'on the swing', () => swingRide(v, o));
+      if (v.kid && o.form === 'treehouse' && !o.loft && day) add(6, 'up in the treehouse', () => loft(v, o));
+    }
     const built = t => W.works().find(w => w.type === t && w.form === 'built' && near(w, 420));
+    // the shops: bread first thing, once the baker is in (a child may be sent); the store some time in the day; and the smith for anyone with time to stand and watch
+    const bakery = built('bakery'), store = built('store'), smithy = built('smithy'), inn = built('inn'), open = w => w && w.keeper && w.keeper.guest === w;
+    if (open(bakery) && h > 6.4 && h < 11 && c.bread !== W.day()) add(v.kid ? 5 : 10, 'off to the bakery', () => errand(v, bakery, 'loaf'));
+    if (open(store) && h > 9.4 && h < 16.7 && c.stores !== W.day()) add(v.kid ? 2 : 6, 'off to the store', () => errand(v, store, 'parcel'));
+    if (open(smithy) && h > 8.8 && h < 16.5) add(v.kid ? 3 : 1, 'off to watch the smith', () => gawp(v, smithy));
+    const sq = built('square');
+    if (sq && W.market() && v.shopped !== W.day()) add(v.kid ? 5 : 11, 'off to the market', () => marketing(v, sq));
+    const hill = items.filter(i => i.type === 'hill' && near(i, 280)).sort((a, b) => dist(a, c) - dist(b, c))[0];
+    if (hill && h > 7.5 && h < (hill.form === 'lit' ? 19.6 : 17.4) && W.people().filter(o => o.at === hill).length < 5) add(v.kid ? 8 : 0.8, 'off to the hill', () => sledding(v, hill));
+    const table = (h > 7.3 && h < 11 || h > 13 && h < 15.6) && items.filter(i => i.type === 'feeder' && i.form !== 'capped' && !i.by && i.fedAt !== feedTime() && near(i, 190)).sort((a, b) => dist(a, c) - dist(b, c))[0];
+    if (table) add(v.kid ? 5 : 7, 'off to fill the bird table', () => fillTable(v, table));
+    const well = items.filter(i => i.type === 'well' && near(i, 250)).sort((a, b) => dist(a, c) - dist(b, c))[0];
+    const skis = Math.floor(hash2(c.seed, 23) * 4) === 0;      // the house with a pair leaning by the door (see `kit` in src/cabins.js)
     const hall = built('hall');
     if (hall && danceNight() && h > 17.9 && h < 20.2) add(v.kid ? 30 : 50, 'off to the dance', () => dance(v, hall));
     const barn = built('barn'), pals = barn && h > 8.6 && h < 16 ? W.stockOut(barn) : [];
@@ -210,6 +232,8 @@ export function makeFolk(W) {
       }
       const grown = c.toys && c.toys.sled && h > 7.5 && h < 18.5 && c.vils.find(o => !o.kid && o.hide && !o.guest && !o.asked && !asleep(o));
       if (grown) add(8, 'off for a sled ride', () => sledRide(v, grown));
+      if (well && well.form === 'wishing' && day) add(2.5, 'making a wish', () => wish(v, well));
+      if (skis && h > 9 && h < 15 && W.snowing() < 0.7) add(2.5, 'out skiing', () => ski(v));
       return out;
     }
 
@@ -228,9 +252,9 @@ export function makeFolk(W) {
       if (t) add(strung ? 3 : 9, 'hanging lights on a pine', () => hangLights(v, t));
     }
     // the village's own work: carry on with what is going up, or pace out the next thing; and the sauna, once there is one
-    const site = W.works().find(w => w.form !== 'built' && near(w, 420));
+    const sites = W.works().filter(w => w.form !== 'built' && near(w, 420)), site = sites[sites.length > 1 && rand() < 0.5 ? 1 : 0];
     if (site && day && h < 16.6 && supply(v, site)) add(12, WORDS[site.type][0], () => build(v, site));
-    else if (!site && day && h < 16) { const kind = nextWork(); if (kind) add(6, 'pacing out a plot', () => stakeOut(v, kind)); }
+    if (sites.length < 2 && day && h < 16) { const kind = nextWork(); if (kind) add(site ? 3 : 6, 'pacing out a plot', () => stakeOut(v, kind)); }
     const sauna = built('sauna');
     if (sauna && h > 13.5 && h < 21 && W.people().filter(o => o.guest === sauna).length < 3) add(eve ? 6 : 2.5, 'off to the sauna', () => steamBath(v, sauna));
     if (barn && !barn.by && !barn.hay && barn.fedAt !== feedTime() && ((h > 7.9 && h < 10.8) || (h > 13.4 && h < 15.5)) && W.stockCount(barn)) add(18, 'off to feed the animals', () => feed(v, barn));
@@ -243,8 +267,16 @@ export function makeFolk(W) {
     }
     const mate = h > 8 && h < 20.5 && c.vils.find(o => o !== v && !o.kid && o.hide && !o.guest && !o.asked && !asleep(o));
     if (mate) add(eve ? 3 : 1.6, 'out for a walk together', () => together(v, mate));
-    const dark = W.lanterns().find(l => l.out && near(l, 300) && !l.by);
+    // street lamps are the lamplighter's until well after dark; then anyone who sees one out will see to it
+    const dark = W.lanterns().find(l => l.out && near(l, 300) && !l.by && (l.form !== 'post' || h > 18 || h < 6));
     if (dark && W.dark() > 0.4) add(14, 'relighting a lantern', () => relight(v, dark));
+    if (h > 16.1 && h < 20.5 && !lighter && W.lanterns().some(l => l.form === 'post' && l.out && !l.by && near(l, 420))) add(45, 'lighting the lamps', () => lampRound(v));
+    if (well && !well.by && c.drew !== drawTime() && h > 6.9 && h < 17.3) add(h < 10.5 || h > 14.5 ? 10 : 3, 'off to the well', () => fetchWater(v, well));
+    if (inn && h > 17.2 && h < 20.6 && W.people().filter(o => o.guest === inn).length < 7) add(danceNight() ? 3 : open(inn) ? 10 : 4, 'off to the inn', () => tavern(v, inn));
+    if (h > 8.5 && h < 15.5 && W.snowing() < 0.7) add(skis ? 4 : 0.8, 'out skiing', () => ski(v));
+    // somebody has to open up: whoever is free takes a turn behind the counter (or at the anvil)
+    for (const w of [bakery, smithy, store, inn]) if (w && !w.keeper && h > HOURS[w.type][0] && h < HOURS[w.type][1] - 0.6 && W.storm() < 0.5) add(22, KEEPING[w.type][0], () => tend(v, w));
+    if (sq && h > 9 && h < 20.8 && W.snowing() < 0.5 && seatAt(sq) >= 0) add(eve ? 4 : 2, 'off to sit in the square', () => sitOut(v, sq));
 
     if (h > 20.6) { add(1, 'out for some air', () => stroll(v)); return out; }
     for (const s of W.snowmen()) if (near(s)) add(1, 'admiring a snowman', () => visit(v, s, 8, s.form === 'dapper' || s.form === 'family' ? 3 : 2));
@@ -354,7 +386,8 @@ export function makeFolk(W) {
   }
 
   /* the village's own work: a bell tower, a hall, a sauna, a barn. One at a time, a load at a time, and anyone near may help */
-  const WORDS = { belfry: ['fetching stone for the tower', 'laying stone'], hall: ['fetching timber for the hall', 'raising the hall'], sauna: ['fetching logs for the sauna', 'building the sauna'], barn: ['fetching timber for the barn', 'raising the barn'] };
+  const WORDS = { belfry: ['fetching stone for the tower', 'laying stone'], hall: ['fetching timber for the hall', 'raising the hall'], sauna: ['fetching logs for the sauna', 'building the sauna'], barn: ['fetching timber for the barn', 'raising the barn'],
+    bakery: ['fetching timber for the bakery', 'building the bakery'], smithy: ['fetching stone for the smithy', 'building the forge'], store: ['fetching timber for the store', 'building the store'], inn: ['fetching timber for the inn', 'raising the inn'], square: ['fetching cobbles for the square', 'laying cobbles in the square'] };
   // What to build next, if anything: one thing for every three households, and whichever there is most call for.
   // Boulders make a tower, a wood makes a hall, water makes a sauna, and homesteads (families, with mouths to feed)
   // make a barn; the world's own number settles a close call (TIE: what it is mixed with for each, which for the
@@ -362,17 +395,29 @@ export function makeFolk(W) {
   const TIE = { belfry: 6, hall: 4, sauna: 5, barn: 9 };
   function nextWork() {
     const items = W.items(), have = W.works();
-    if (have.some(w => w.form !== 'built') || have.length >= Math.floor(W.cabins().length / 3)) return null;
+    // Two things may be going up at once: one for the street (a shop, or the square) and one of the rest.
+    const homes = W.cabins().length, shops = have.filter(w => SHOPS.includes(w.type)), rest = have.filter(w => !SHOPS.includes(w.type) && w.type !== 'square');
+    const street = have.some(w => w.form !== 'built' && !rest.includes(w)), other = rest.some(w => w.form !== 'built');
+    if (street && other) return null;
     const rocks = items.filter(i => i.type === 'rock').length, trees = W.trees().length, water = W.ponds().length + 2 * items.filter(i => i.type === 'spring').length;
+    // a square comes of having shops, and is over and above the rest: two of them, and stone to pave it with
+    if (!street && !have.some(w => w.type === 'square') && shops.filter(w => w.form === 'built').length >= 2 && rocks) return 'square';
+    const most = (can, want, tie) => {
+      let best = null, bs = -1;
+      for (const k in can) {
+        if (!can[k] || have.some(w => w.type === k)) continue;
+        const s = want[k] + hash2(W.world(), tie[k]) * 0.4;
+        if (s > bs) { bs = s; best = k; }
+      }
+      return best;
+    };
     const farms = W.cabins().filter(c => c.form === 'homestead').length;
-    const can = { belfry: rocks >= 3, hall: trees >= 12, sauna: water >= 1, barn: farms >= 1 && trees >= 6 }, want = { belfry: rocks / 4, hall: trees / 25, sauna: water / 1.2, barn: farms / 1.5 };
-    let best = null, bs = -1;
-    for (const k in WORKS) {
-      if (!can[k] || have.some(w => w.type === k)) continue;
-      const s = want[k] + hash2(W.world(), TIE[k]) * 0.4;
-      if (s > bs) { bs = s; best = k; }
-    }
-    return best;
+    const work = !other && rest.length < Math.floor(homes / 3) && most({ belfry: rocks >= 3, hall: trees >= 12, sauna: water >= 1, barn: farms >= 1 && trees >= 6 }, { belfry: rocks / 4, hall: trees / 25, sauna: water / 1.2, barn: farms / 1.5 }, TIE);
+    // A shop for every three households as well, once there is a street for one to stand on (a path with a lamp on it).
+    // A well makes a bakery, boulders a smithy, four households an inn, and a store goes up beside whichever came first.
+    const wells = items.filter(i => i.type === 'well').length;
+    const shop = !street && shops.length < Math.floor(homes / 3) && W.street() && most({ bakery: wells >= 1 && trees >= 5, smithy: rocks >= 2, inn: homes >= 4 && trees >= 5, store: shops.length >= 1 && trees >= 5 }, { bakery: 1.1, smithy: rocks / 4, inn: homes / 5, store: 0.9 }, { bakery: 8, smithy: 7, inn: 3, store: 2 });
+    return work && shop ? (shops.length < rest.length ? shop : work) : work || shop || null;      // turn and turn about
   }
   // Where it would go: the middle of the village, or for a sauna the bank of the nearest water on the village's side.
   // A barn goes out at the edge of the houses, on whichever side has the most open snow in front of it for a yard.
@@ -386,6 +431,22 @@ export function makeFolk(W) {
         if (open > bs) { bs = open; best = s; }
       }
       return best;
+    }
+    const shops = W.works().filter(w => SHOPS.includes(w.type));
+    if (kind === 'square') return W.siteSpot(kind, shops.reduce((s, w) => s + w.x, 0) / shops.length, shops.reduce((s, w) => s + w.y, 0) / shops.length + 44);      // out in front of the shops, between them
+    if (SHOPS.includes(kind)) {
+      // On the street: beside a laid path, near a lamp, and a door or two along from the last shop, which is what makes
+      // a row of them. It stands on the far side of the path for choice, so that its door faces it.
+      const lamps = W.lanterns(), nearest = (list, p) => list.reduce((d, o) => Math.min(d, dist(o, p)), 1e9);
+      let best = null, bs = -1e9;
+      for (let k = 0; k < 60; k++) {
+        const p = W.pathSpot();
+        if (!p) return null;
+        const s = -Math.min(nearest(lamps, p), 140) / 35 - (shops.length ? Math.abs(nearest(shops, p) - 62) / 26 : dist(mid, p) / 70) - (nearest(cs, p) < 46 ? 2.5 : 0) + rand() * 0.3;
+        if (s > bs) { bs = s; best = p; }
+      }
+      for (const [dx, dy] of [[0, -16], [-12, -16], [12, -16], [-24, -17], [24, -17], [0, -22], [-36, -18], [36, -18]]) { const at = W.siteSpot(kind, best.x + dx, best.y + dy, 0); if (at) return at; }
+      return W.siteSpot(kind, best.x, best.y - 18, 70);
     }
     if (kind !== 'sauna') return W.siteSpot(kind, mid.x, mid.y);
     const p = W.ponds().concat(W.items().filter(i => i.type === 'spring')).sort((a, b) => dist(a, mid) - dist(b, mid))[0];
@@ -404,7 +465,8 @@ export function makeFolk(W) {
     if (nextWork() !== kind) return;                      // somebody else got there first
     const site = W.make(kind, s.x, s.y);
     if (!site) return;
-    W.say({ belfry: v.name + ' is pacing out a plot. The village means to build a tower.', hall: v.name + ' is pacing out a plot. The village means to build a hall.', sauna: v.name + ' is pacing out a plot by the water.', barn: v.name + ' is pacing out a plot. The village means to build a barn.' }[kind], 7000);
+    W.say({ belfry: v.name + ' is pacing out a plot. The village means to build a tower.', hall: v.name + ' is pacing out a plot. The village means to build a hall.', sauna: v.name + ' is pacing out a plot by the water.', barn: v.name + ' is pacing out a plot. The village means to build a barn.', square: v.name + ' is pacing out a plot. The village means to have a square.',
+      bakery: v.name + ' is pacing out a plot on the street. The village means to have a bakery.', smithy: v.name + ' is pacing out a plot on the street, for a smithy.', store: v.name + ' is pacing out a plot beside the shop, for a store.', inn: v.name + ' is pacing out a plot on the street. The village means to have an inn.' }[kind], 7000);
     W.earn(5, site.x, site.y - 12);
     yield* rest(v, 1.5, 'side', 2);
   }
@@ -643,9 +705,10 @@ export function makeFolk(W) {
 
   /* on the ice */
   function* skate(v, p) {
-    const d = doorOf(v.c), b = W.bank(p, v.x, v.y);
     v.at = p;
     try {
+      yield* laceUp(v, p);
+      const b = W.bank(p, v.x, v.y);
       if (!(yield* walk(v, b.x, b.y, p))) return;
       W.firstSkate(v);
       const fx = v.x, fy = v.y;
@@ -666,8 +729,73 @@ export function makeFolk(W) {
         const e = k * k * (3 - 2 * k); v.x = cx + (fx - cx) * e; v.y = cy + (fy - cy) * e; glide(v); yield;
       }
       p.uses++; p.idle = 0;
-      W.earn(p.form === 'rink' || p.form === 'fishing' ? 7 : 5, v.x, v.y - 12);
+      W.earn(p.form === 'fresh' || p.form === 'drifted' ? 5 : 7, v.x, v.y - 12);
     } finally { v.at = null; v.ice = false; }
+  }
+  // If there is a boulder on the bank that people have taken to sitting on, that is where skates go on.
+  function* laceUp(v, p) {
+    const seat = W.items().find(i => i.type === 'rock' && i.form === 'seat' && !i.sat && dist(i, p) < 84);
+    if (!seat) return;
+    seat.sat = v;
+    try {
+      if (!(yield* walk(v, seat.x, seat.y + 2, seat))) return;
+      const was = v.doing;
+      v.doing = 'lacing up'; v.dir = p.x < v.x ? -1 : 1;
+      for (let t = 0; t < 2.4 && !seat.dead; t += v.dt) { pose(v, t % 0.8 < 0.4 ? 'sit' : 'bend', 0); v.z = t % 0.8 < 0.4 ? 3 : 0; yield; }
+      v.z = 0; v.doing = was;
+    } finally { seat.sat = null; v.z = 0; }
+  }
+  /* hockey: whoever turns up, a puck, and a goal at either end. The puck belongs to the pond, and whoever reaches it
+     first in a frame moves it on. */
+  function* hockey(v, p) {
+    v.at = p;
+    try {
+      yield* laceUp(v, p);
+      const b = W.bank(p, v.x, v.y), side = v.who % 2 ? 1 : -1;      // the goal they are shooting at
+      v.carry = 'hockey';
+      if (!(yield* walk(v, b.x, b.y, p)) || p.form !== 'hockey') return;
+      v.puck = true;
+      const fx = v.x, fy = v.y, sx = p.x - side * (6 + rand() * 8), sy = p.y + 1 + (rand() - 0.5) * 8, skating = () => { v.ice = true; pose(v, 'skate', Math.floor(W.clock() * 3) % 2); W.scratch(v.x, v.y); };
+      for (let k = 0; k < 1; k = Math.min(1, k + v.dt / 1.4)) { if (p.dead) return; const e = k * k * (3 - 2 * k); v.x = fx + (sx - fx) * e; v.y = fy + (sy - fy) * e; skating(); yield; }
+      for (let t = 0, len = 22 + rand() * 14, hold = 0; t < len && W.hour() < 18.3 && !asleep(v); t += v.dt) {
+        if (p.dead || p.form !== 'hockey') return;
+        const k = p.puck || (p.puck = { x: p.x, y: p.y + 1, vx: 0, vy: 0, at: 0, by: null });
+        if (k.at !== W.clock()) {
+          k.at = W.clock();
+          k.x += k.vx * v.dt; k.y += k.vy * v.dt;
+          const f = Math.pow(0.3, v.dt); k.vx *= f; k.vy *= f;
+          if (Math.abs(k.x - p.x) > 26 && Math.abs(k.y - p.y - 1) < 4) {      // between the posts
+            const who = k.by;
+            if (who && Math.sign(k.x - p.x) === (who.who % 2 ? 1 : -1)) { who.scored = 1.4; W.moment('hockey', k.x, k.y - 14, who.name + ' has scored.'); Snd.clack(W.pan(k.x)); W.burst(k.x, k.y, 4); }
+            k.x = p.x; k.y = p.y + 1; k.vx = k.vy = 0; k.by = null;
+          } else if (pondD(p, k.x, k.y) > 0.8 || Math.abs(k.x - p.x) > 27) {    // off the bank, and back toward the middle
+            const a = Math.atan2(p.y - k.y, p.x - k.x) + (rand() - 0.5) * 1.2, sp = Math.max(10, Math.hypot(k.vx, k.vy) * 0.6);
+            k.vx = Math.cos(a) * sp; k.vy = Math.sin(a) * sp * 0.6;
+            k.x += k.vx * 0.05; k.y += k.vy * 0.05;
+          }
+        }
+        if (v.scored > 0) { v.scored -= v.dt; pose(v, 'up', 0); yield; continue; }
+        const tx = k.x - side * 3, ty = k.y, dx = tx - v.x, dy = ty - v.y, l = Math.hypot(dx, dy);
+        if (hold > 0) hold -= v.dt;
+        else if (l < 2.5) {                                // a swing at it, more or less toward the far goal
+          const a = Math.atan2(p.y + 1 + (rand() - 0.5) * 12 - k.y, p.x + side * 29 - k.x) + (rand() - 0.5) * 0.7, sp = 30 + rand() * 22;
+          k.vx = Math.cos(a) * sp; k.vy = Math.sin(a) * sp; k.by = v; hold = 0.45 + rand() * 0.4;
+          Snd.clack(W.pan(v.x));
+        } else {
+          const d = Math.min(l, (v.kid ? 25 : 23) * v.dt), nx = v.x + dx / l * d, ny = v.y + dy / l * d;
+          if (pondD(p, nx, ny) < 0.92) { v.x = nx; v.y = ny; }
+          if (Math.abs(dx) > 1.5) v.dir = dx < 0 ? -1 : 1;
+        }
+        skating(); yield;
+      }
+      const cx = v.x, cy = v.y;
+      for (let k = 0; k < 1; k = Math.min(1, k + v.dt / 1.6)) { if (p.dead) return; const e = k * k * (3 - 2 * k); v.x = cx + (fx - cx) * e; v.y = cy + (fy - cy) * e; skating(); yield; }
+      p.uses++; p.idle = 0;
+      W.earn(6, v.x, v.y - 12);
+    } finally {
+      v.at = null; v.ice = false; v.carry = null; v.puck = false; v.scored = 0;
+      if (p.puck && !W.people().some(o => o.puck && o.at === p)) p.puck = null;
+    }
   }
   function glide(v) { v.ice = true; pose(v, 'skate', Math.floor(W.clock() * 2.2) % 2); W.scratch(v.x, v.y); }
   function* fish(v, p) {
@@ -732,6 +860,257 @@ export function makeFolk(W) {
       l.out = false; W.relit(); Snd.place('lantern', W.pan(l.x));
       W.earn(2, l.x, l.y - 14);
     } finally { l.by = null; }
+  }
+  /* street lamps: one person goes round at dusk with a light on a pole, from each lamp to the nearest still dark */
+  let lighter = null;
+  function* lampRound(v) {
+    if (lighter) return;
+    lighter = v; v.carry = 'pole';
+    try {
+      for (let n = 0, lit = 0; n < 14; n++) {
+        const l = W.lanterns().filter(o => o.form === 'post' && o.out && !o.by && !o.dead).sort((a, b) => dist(a, v) - dist(b, v))[0];
+        if (!l || asleep(v) || W.storm() > 0.5) break;
+        l.by = v;
+        try {
+          if (!(yield* walk(v, l.x - 5, l.y + 1, l))) continue;
+          v.dir = 1;
+          yield* rest(v, 1, 'side', 2);
+          if (l.dead) continue;
+          l.out = false; W.relit(); Snd.place('lantern', W.pan(l.x));
+          if (++lit === 2) W.moment('lamps', l.x, l.y - 22, v.name + ' is going round lighting the lamps.');
+          W.earn(1, l.x, l.y - 22);
+          yield* rest(v, 0.5, 'side', 2);
+        } finally { l.by = null; }
+      }
+    } finally { lighter = null; v.carry = null; }
+  }
+  /* the well: a bucket down, a bucket up, and home with it. A well left alone freezes over, and has to be broken open. */
+  const drawTime = () => W.day() * 2 + (W.hour() > 12.5 ? 1 : 0);
+  function* fetchWater(v, w) {
+    if (w.by || w.dead) return;
+    w.by = v; v.carry = 'pail';
+    try {
+      if (!(yield* walk(v, w.x - 12, w.y, w))) return;
+      v.dir = 1;
+      if (w.form === 'frozen') {
+        v.doing = 'breaking the ice on the well';
+        if (!(yield* swing(v, 3, w, () => { Snd.ice(W.pan(w.x)); W.grit(w.x, w.y - 6); }))) return;
+        w.idle = 0;
+      }
+      v.carry = null; v.doing = 'drawing water';
+      for (let k = 0; k < 4; k++) {                       // hand over hand
+        if (w.dead) return;
+        yield* rest(v, 0.42, 'bend', 0); Snd.winch(W.pan(w.x));
+        yield* rest(v, 0.38, 'side', 2);
+      }
+      if (w.dead) return;
+      w.uses++; w.idle = 0; v.c.drew = drawTime();
+      Snd.splash(W.pan(w.x)); W.burst(w.x - 5, w.y - 6, 3, [150, 180, 215]);
+      W.moment('water', w.x, w.y - 24, v.name + ' is drawing water.');
+      v.carry = 'pail'; v.doing = 'carrying water home';
+    } finally { w.by = null; }
+    const d = doorOf(v.c);
+    if (yield* walk(v, d.x, d.y)) W.earn(2, v.x, v.y - 12);
+  }
+  function* wish(v, w) {
+    if (!(yield* walk(v, w.x + (v.x < w.x ? -12 : 12), w.y + 1, w))) return;
+    lookAt(v, w);
+    yield* rest(v, 1.2, 'side', 2);
+    yield* rest(v, 0.5, 'throw', 0);
+    if (w.dead) return;
+    W.gold(w.x, w.y - 15); Snd.toss(W.pan(v.x));
+    yield* rest(v, 0.9, 'throw', 1);
+    Snd.drip(W.pan(w.x));
+    W.moment('wish', w.x, w.y - 24, v.name + ' has made a wish.');
+    yield* rest(v, 2.4, 'up', 0);
+    W.earn(2, v.x, v.y - 10);
+  }
+  /* the bird table: seed put out morning and afternoon, and a moment to see who comes for it */
+  function* fillTable(v, f) {
+    if (f.by || f.dead) return;
+    f.by = v; v.carry = 'seed';
+    try {
+      if (!(yield* walk(v, f.x - 6, f.y + 1, f))) return;
+      v.dir = 1; v.carry = null; v.doing = 'filling the bird table';
+      yield* rest(v, 1.5, v.kid ? 'up' : 'side', v.kid ? 0 : 2);
+      if (f.dead || f.form === 'capped') return;
+      f.uses++; f.idle = 0; f.fedAt = feedTime();
+      W.burst(f.x, f.y - 9, 3, [217, 184, 96]); Snd.tap(W.pan(f.x));
+      W.earn(2, v.x, v.y - 12);
+    } finally { f.by = null; }
+    if (yield* walk(v, W.fitX(f.x - 24), W.fitY(f.y + 8), f)) { v.dir = 1; v.doing = 'watching the birds'; yield* rest(v, 5 + rand() * 5, 'side', 2); }
+  }
+  /* the shops. Somebody has to open up: whoever is free takes a turn inside, and while they are there the lamps are lit,
+     the chimney smokes, and (at the smithy) the hammer goes. Nobody is the baker: it is whoever went in this morning. */
+  const HOURS = { bakery: [6.1, 10.6], smithy: [8.7, 16.4], store: [9.2, 16.6], inn: [16.8, 21] };
+  const KEEPING = { bakery: ['off to light the oven', 'baking'], smithy: ['off to the forge', 'at the anvil'], store: ['off to open the store', 'keeping shop'], inn: ['off to open the inn', 'keeping the inn'] };
+  function* tend(v, w) {
+    if (w.keeper || w.dead) return;
+    w.keeper = v;
+    try {
+      const [from, till] = HOURS[w.type], stint = 55 + rand() * 35;
+      if (!(yield* goIn(v, w, t => { v.doing = KEEPING[w.type][1]; if (t > 1) W.moment('open', w.x, w.y - w.ay * 0.6, 'The ' + (w.type === 'store' ? 'store' : w.type) + ' is open.'); return t < stint && W.hour() > from - 0.5 && W.hour() < till && !asleep(v); }))) return;
+      W.earn(4, v.x, v.y - 12);
+    } finally { if (w.keeper === v) w.keeper = null; }
+  }
+  // An errand: in at the door, a moment inside, and out with whatever it was.
+  function* errand(v, shop, what) {
+    const stay = 4 + rand() * 5;
+    if (!(yield* goIn(v, shop, t => t < stay))) return;
+    v.carry = what;
+    if (what === 'loaf') { v.c.bread = W.day(); v.doing = 'bringing the bread home'; W.moment('bread', v.x, v.y - 16, v.name + ' has been to the bakery.'); }
+    else { v.c.stores = W.day(); v.doing = 'carrying the shopping home'; }
+    const d = doorOf(v.c);
+    if (yield* walk(v, d.x, d.y)) W.earn(3, v.x, v.y - 12);
+  }
+  // somebody with nothing better to do, stopped in front of the forge to see the sparks fly
+  function* gawp(v, shop) {
+    const x = shop.x + shop.stand[0], y = shop.y + shop.stand[1];
+    if (!(yield* walk(v, W.fitX(x + (rand() - 0.5) * 22), W.fitY(y + 3 + rand() * 5), shop))) return;
+    if (shop.inside) W.moment('forge', shop.x, shop.y - 30, 'The smith is at work, and has an audience.');
+    for (let t = 6 + rand() * 6; t > 0 && !shop.dead; t -= v.dt) { pose(v, 'back', 2); yield; }
+    W.earn(2, v.x, v.y - 12);
+  }
+  /* the square: a market in it every third day, and a bench by the fountain the rest of the time */
+  function* marketing(v, sq) {
+    const [dx, dy] = STALLS[Math.floor(rand() * STALLS.length)];
+    v.at = sq;
+    try {
+      if (!(yield* walk(v, W.fitX(sq.x + dx + (rand() - 0.5) * 12), sq.y + dy + 3 + rand() * 3, sq)) || !W.market()) return;
+      v.doing = 'at the market';
+      for (let t = 5 + rand() * 6, c = 1 + rand() * 4; t > 0 && !sq.dead && W.market(); t -= v.dt) {
+        pose(v, 'back', 2);
+        if ((c -= v.dt) < 0) { c = 4 + rand() * 6; v.bubble = 1.4; Snd.murmur(W.pan(v.x), v.who); }
+        if (W.people().filter(o => o.at === sq && o.doing === 'at the market').length >= 3) W.moment('market', sq.x, sq.y - 26, 'Market day in the square.');
+        yield;
+      }
+      v.shopped = W.day();
+      v.carry = v.kid ? null : rand() < 0.5 ? 'parcel' : rand() < 0.5 ? 'loaf' : 'fish';
+      v.doing = 'coming home from the market';
+    } finally { v.at = null; }
+    const d = doorOf(v.c);
+    if (yield* walk(v, d.x, d.y)) W.earn(3, v.x, v.y - 12);
+  }
+  const seatAt = sq => { const taken = new Set(W.people().filter(o => o.at === sq && o.seat).map(o => o.spot)); return SEATS.findIndex((s, k) => !taken.has(k)); };
+  function* sitOut(v, sq) {
+    const k = seatAt(sq);
+    if (k < 0) return;
+    v.at = sq; v.spot = k; v.seat = true;
+    try {
+      const [dx, dy] = SEATS[k];
+      if (!(yield* walk(v, sq.x + dx, sq.y + dy, sq))) return;
+      v.doing = 'sitting in the square';
+      for (let t = 9 + rand() * 9, c = 3 + rand() * 5; t > 0 && !sq.dead && !asleep(v); t -= v.dt) {
+        pose(v, 'back', 2); v.z = 2;                       // seen from behind, over the back of the bench
+        if ((c -= v.dt) < 0) { c = 6 + rand() * 8; if (W.people().some(o => o !== v && o.at === sq && o.seat && Math.abs(o.spot - k) === 1)) { v.bubble = 1.6; Snd.murmur(W.pan(v.x), v.who); } }
+        yield;
+      }
+      v.z = 0;
+      W.earn(2, v.x, v.y - 12);
+    } finally { v.at = null; v.seat = false; v.z = 0; }
+  }
+  /* the inn: an evening in company */
+  function* tavern(v, inn) {
+    const stay = 26 + rand() * 30;
+    let c = 3 + rand() * 5;
+    const ok = yield* goIn(v, inn, t => {
+      if (inn.inside >= 3) W.moment('inn', inn.x, inn.y - 44, 'A full house at the inn tonight.');
+      if ((c -= v.dt) < 0) { c = 5 + rand() * 9; if (inn.inside > 1) Snd.murmur(W.pan(inn.x), v.who); }
+      return t < stay && !asleep(v);
+    });
+    if (ok) W.earn(4, v.x, v.y - 12);
+  }
+  /* skis: a loop out from the door, away from the middle of the clearing and often past the stakes, and home again */
+  function* ski(v) {
+    const d = doorOf(v.c), b = W.bounds();
+    let ox = d.x - (b.x0 + b.x1) / 2, oy = (d.y - (b.y0 + b.y1) / 2) * 1.6;
+    const ol = Math.hypot(ox, oy), wild = rand() * 6.283;
+    if (ol < 30) { ox = Math.cos(wild); oy = Math.sin(wild); } else { ox /= ol; oy /= ol; }
+    const rx = 60 + rand() * 50, ry = rx * 0.55, cx = d.x + ox * rx * 0.9, cy = d.y + 10 + oy * ry * 0.9, turn = rand() < 0.5 ? 1 : -1, a0 = Math.atan2(-oy, -ox);
+    v.ski = true; v.haste = 1.5;
+    try {
+      yield* rest(v, 1.2, 'front', 2);                   // stepping into the bindings
+      for (let k = 1; k <= 9; k++) {                      // round by short legs, none of them quite on the circle, so the track wanders
+        const a = a0 + turn * k * 6.283 / 10, r = 0.86 + rand() * 0.28, x = W.fitX(cx + Math.cos(a) * rx * r), y = W.fitY(cy + Math.sin(a) * ry * r);
+        if (W.blocked(x, y) || W.onIce(x, y)) continue;
+        if (!(yield* walk(v, x, y))) return;
+        if (rand() < 0.4) Snd.swish(W.pan(v.x));
+        if (k === 5) { W.moment('ski', v.x, v.y - 14, v.name + ' is out on skis.'); yield* rest(v, 1.5 + rand() * 2, 'front', 2); }
+      }
+      if (yield* walk(v, d.x, d.y + 3)) W.earn(4, v.x, v.y - 12);
+    } finally { v.ski = false; v.haste = 0; }
+  }
+  /* the hill: up the side with the sled dragging behind, down the middle with it underneath, and again */
+  function* sledding(v, hl) {
+    v.at = hl;
+    try {
+      for (let n = 0, runs = 2 + Math.floor(rand() * 2); n < runs && !hl.dead && W.hour() < (hl.form === 'lit' ? 20 : 18) && !asleep(v); n++) {
+        const side = rand() < 0.5 ? -1 : 1, tx = hl.x + side * 2, ty = hl.y - HILL_H + 2;
+        const drag = () => { const s = v.tow, l = Math.hypot(s.x - v.x, s.y - v.y); if (l > 7) { s.x += (v.x - s.x) * (l - 7) / l; s.y += (v.y - s.y) * (l - 7) / l; if (Math.abs(v.x - s.x) > 2) s.dir = v.x > s.x ? 1 : -1; } };
+        v.doing = 'off to the hill';
+        v.tow = v.tow || { x: v.x, y: v.y, dir: 1 };      // the sled comes too, on its rope
+        const there = walk(v, hl.x + side * 34, hl.y + 7, hl);
+        let step;
+        try { while (!(step = there.next()).done) { drag(); yield; } } finally { there.return(); }      // (stepped by hand, so that the sled keeps up)
+        if (!step.value) return;
+        v.doing = 'climbing the hill';
+        while (!toward(v, tx, ty, 7.5 * v.dt)) {
+          if (hl.dead) return;
+          v.walking = true; walkPose(v, tx - v.x, 0); drag();
+          yield;
+        }
+        v.walking = false; v.tow = null;
+        while (W.clock() < (hl.gate || 0)) { if (hl.dead) return; pose(v, 'front', 2); yield; }      // one at a time down the run
+        hl.gate = W.clock() + 1.2;
+        const dir = rand() < 0.5 ? -1 : 1, x0 = hl.x, y0 = ty, y1 = hl.y + 20, ex = hl.x + dir * (9 + rand() * 13), ey = hl.y + 30 + rand() * 5, jump = hl.form === 'jump';
+        v.doing = 'sledding'; v.dir = dir; v.x = x0; v.y = y0; v.sled = { dir, to: null };
+        Snd.swish(W.pan(v.x));
+        W.moment('sledding', hl.x, hl.y - 24, v.name + ' is off down the hill.');
+        for (let t = 0; t < 1; t += v.dt / 1.8) {         // faster and faster down the face, then out across the flat until it stops
+          if (hl.dead) return;
+          const e = t < 0.62 ? (t / 0.62) ** 2 * 0.68 : 0.68 + (1 - (1 - (t - 0.62) / 0.38) ** 2) * 0.32, u = Math.max(0, (e - 0.68) / 0.32);
+          v.x = x0 + (ex - x0) * u; v.y = e < 0.68 ? y0 + (y1 - y0) * e / 0.68 : y1 + (ey - y1) * u;
+          const air = jump && e > 0.64 && e < 0.9 ? Math.sin(Math.PI * (e - 0.64) / 0.26) * 6 : 0;
+          v.z = 2 + air;
+          pose(v, air > 2 ? 'up' : 'sit', 0);
+          if (!air && rand() < v.dt * 22) W.burst(v.x - dir * 3, v.y, 1);
+          yield;
+        }
+        v.sled = null; v.z = 0;
+        hl.uses++; hl.idle = 0;
+        if (rand() < (jump ? 0.45 : 0.25)) {              // over it goes
+          W.burst(v.x, v.y, 7); Snd.plop(W.pan(v.x));
+          W.moment('spill', v.x, v.y - 10, v.name + ' has come off at the bottom.');
+          yield* rest(v, 1.1, 'lie', 0);
+          v.y += 3;
+        }
+        yield* rest(v, 0.9, 'up', 0);
+        v.tow = { x: v.x, y: v.y, dir };
+      }
+      W.earn(3, v.x, v.y - 10);
+    } finally { v.at = null; v.sled = null; v.tow = null; v.z = 0; v.walking = false; }
+  }
+  /* the treehouse: up the ladder, a look round from the top, and a snowball for anyone who walks underneath */
+  function* loft(v, o) {
+    if (o.loft || o.dead) return;
+    o.loft = v;
+    try {
+      if (!(yield* walk(v, o.x - 4, o.y + 2, o))) return;
+      for (let t = 0; t < 1.4; t += v.dt) { if (o.dead) return; v.z = 17 * t / 1.4; pose(v, 'upback', 0); yield; }
+      W.moment('loft', o.x, o.y - 30, v.name + ' is up in the treehouse.');
+      for (let t = 0, len = 11 + rand() * 7, wave = 0, cool = 2; t < len; t += v.dt) {
+        if (o.dead || o.form !== 'treehouse') return;
+        v.x = o.x + 2; v.y = o.y + 2; v.z = 17;
+        const mark = (cool -= v.dt) < 0 && W.people().find(p => p !== v && !p.hide && !p.kid && p.walking && dist(p, o) < 44 && dist(p, o) > 12);
+        if (mark) { cool = 5; lookAt(v, mark); toss(v, mark); balls[balls.length - 1].y0 -= 17; wave = -0.5; }
+        if (wave > 0) wave -= v.dt; else if (wave < 0) wave = Math.min(0, wave + v.dt); else if (rand() < v.dt * 0.25) wave = 0.9;
+        pose(v, wave > 0 ? 'up' : wave < 0 ? 'throw' : 'front', wave < 0 ? 1 : wave > 0 ? 0 : 2); yield;
+      }
+      v.x = o.x - 4;
+      for (let t = 0; t < 1.2; t += v.dt) { if (o.dead) return; v.z = 17 * (1 - t / 1.2); pose(v, 'upback', 0); yield; }
+      v.z = 0;
+      W.earn(3, v.x, v.y - 10);
+    } finally { o.loft = null; v.z = 0; }
   }
   function* skywatch(v) {
     const d = doorOf(v.c);
@@ -1186,7 +1565,10 @@ export function makeFolk(W) {
       if (Math.hypot(door.x - k.x, door.y - k.y) > 200 || go(door.x, door.y - 1, k.state === 'bolt' ? 46 : 13)) { k.state = 'in'; k.t = 15 + rand() * 25; c.door = 1; k.hide = true; }
       return;
     }
-    if (!k.goal) k.goal = k.state === 'pile' && p ? [p.x + 4, p.y + 1] : k.state === 'step' ? [door.x - 13, door.y + 1] : [W.fitX(door.x + (rand() - 0.5) * 130), W.fitY(door.y + 12 + rand() * 40)];
+    if (!k.goal) {
+      const tb = k.state === 'prowl' && rand() < 0.5 ? W.tables().find(f => Math.hypot(f.x - door.x, f.y - door.y) < 150) : null;      // the bird table, for choice
+      k.goal = k.state === 'pile' && p ? [p.x + 4, p.y + 1] : k.state === 'step' ? [door.x - 13, door.y + 1] : tb ? [tb.x + (door.x < tb.x ? -6 : 6), tb.y + 2] : [W.fitX(door.x + (rand() - 0.5) * 130), W.fitY(door.y + 12 + rand() * 40)];
+    }
     if (Math.hypot(k.goal[0] - k.x, k.goal[1] - k.y) > 1 && !k.sat) { if (W.blocked(k.x, k.y + 1) || go(k.goal[0], k.goal[1], 12)) k.sat = 6 + rand() * 9; return; }
     k.sat = (k.sat || 5) - dt;
     if (k.state === 'pile' && p) { k.z = Math.ceil(p.uses / 4) * 3 + 1; k.img = catSprite(k.kind, 'loaf', k.dir); k.ay = 4; k.ax = 4; }
@@ -1261,6 +1643,24 @@ export function makeFolk(W) {
     }
   }
 
+  // For the test drivers: have somebody who is indoors and awake go out and do one particular thing, if there is the
+  // thing to do it with. Says who went, or null.
+  function send(what) {
+    const items = W.items(), of = (t, f) => items.find(i => i.type === t && (!f || f.includes(i.form))), pond = W.ponds().find(p => p.form === 'hockey'), inn = of('inn', ['built']);
+    const JOBS = {
+      bread: [0, 'off to the bakery', v => errand(v, of('bakery'), 'loaf')], store: [0, 'off to the store', v => errand(v, of('store'), 'parcel')], smith: [1, 'off to watch the smith', v => gawp(v, of('smithy'))],
+      open: [0, 'off to open up', v => tend(v, W.works().find(w => SHOPS.includes(w.type) && w.form === 'built' && !w.keeper && W.hour() > HOURS[w.type][0] && W.hour() < HOURS[w.type][1] - 0.6))], market: [0, 'off to the market', v => marketing(v, of('square'))], sit: [0, 'off to sit in the square', v => sitOut(v, of('square'))],
+      ski: [0, 'out skiing', v => ski(v)], hill: [1, 'off to the hill', v => sledding(v, of('hill'))], lamps: [0, 'lighting the lamps', v => lampRound(v)],
+      water: [0, 'off to the well', v => fetchWater(v, of('well'))], table: [0, 'off to fill the bird table', v => fillTable(v, of('feeder', ['bare', 'stocked', 'busy']))],
+      inn: [0, 'off to the inn', v => tavern(v, inn)], hockey: [1, 'playing hockey', v => hockey(v, pond)], loft: [1, 'up in the treehouse', v => loft(v, of('oak', ['treehouse']))],
+      wish: [1, 'making a wish', v => wish(v, of('well', ['wishing']))], skate: [0, 'out skating', v => skate(v, W.ponds()[0])]
+    }[what];
+    const v = JOBS && W.people().find(o => o.hide && !o.guest && !o.asked && !asleep(o) && !!o.kid === !!JOBS[0]);
+    if (!v) return null;
+    v.asked = { off: false, doing: JOBS[1], run: () => JOBS[2](v) };
+    return v.name;
+  }
+
   // the evening waits for carol singers, and for a dance
-  return { update, settle, leave, balls, doorOf, asleep, knock, sleighCall, slow: () => carol && W.hour() > 17 ? 0.035 : dancing && W.hour() > 17 ? 0.022 : 0 };
+  return { update, settle, leave, balls, doorOf, asleep, knock, sleighCall, send, slow: () => carol && W.hour() > 17 ? 0.035 : dancing && W.hour() > 17 ? 0.022 : 0 };
 }

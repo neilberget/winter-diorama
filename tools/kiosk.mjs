@@ -33,7 +33,7 @@ try {
       if (m === 30) check('half an hour in there is a cabin, and somebody in it', i.villagers > 0, tally(i.items));
       if (m === 120) {
         check('two hours in the land has grown', i.plots > 6, i.plots + ' plots');
-        check('everything is unlocked', i.unlocked.length === 8, i.unlocked.join(' '));
+        check('everything is unlocked', i.unlocked.length === 11, i.unlocked.join(' '));
         check('paths have been laid', i.pathCells > 40);
         console.log('forms:', tally(i.items));
         console.log('earned:', JSON.stringify(i.earned));

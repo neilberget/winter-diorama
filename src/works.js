@@ -14,7 +14,13 @@ export const WORKS = {
   belfry: { loads: 16, site: 4, needs: 'stone' },
   hall: { loads: 22, site: 5, needs: 'log' },
   sauna: { loads: 12, site: 3, needs: 'log' },
-  barn: { loads: 18, site: 4, needs: 'log' }
+  barn: { loads: 18, site: 4, needs: 'log' },
+  square: { loads: 12, site: 3, needs: 'stone' },     // not a building: cobbles laid flat (`ground`), and a fountain in the middle of them
+  // the shops (SHOPS in src/life.js)
+  bakery: { loads: 9, site: 3, needs: 'log' },
+  smithy: { loads: 10, site: 3, needs: 'stone' },
+  store: { loads: 9, site: 3, needs: 'log' },
+  inn: { loads: 14, site: 4, needs: 'log' }
 };
 export const workForm = (type, n) => n >= WORKS[type].loads ? 'built' : n >= WORKS[type].site ? 'rising' : 'site';
 
@@ -245,8 +251,215 @@ function barn(form, n) {
   return c;
 }
 
+/* ---------- the shops ---------- */
+// Four buildings that are nothing like the houses, so that a street of them reads as a street: a plastered bakery
+// with a great brick oven chimney, a low stone smithy with its forge open to the weather, a tall false-fronted store
+// under a striped awning, and a two-storey inn, stone below and timber and plaster above.
+const CREAM = ['#eadfc6', '#d9ccae', '#bfb293'], TRIM_W = '#e9e4da', TRIM_D = '#c4bfb6', IRON = '#2b2f3f', LAMP = '#ffd98a';
+const footSnow = (g, x0, x1, y, gap0 = 0, gap1 = -1) => { for (let x = x0; x < x1; x++) { if (x >= gap0 && x <= gap1) continue; const n = Math.sin(x * 0.7) + Math.sin(x * 0.23 + 2); if (n > 0.1) R(g, x, y, 1, 1, SN); if (n > 0.9) R(g, x, y - 1, 1, 1, SN); } };
+
+// The bakery. Its foot is row 50.
+const BK_PANES = [[11, 36, 12, 8]], BK_DOOR = [30, 36, 8, 15];
+function bakeryWalls(g) {
+  R(g, 8, 30, 38, 21, CREAM[0]);
+  for (let y = 33; y < 50; y += 4) for (let x = 10 + (y & 4); x < 45; x += 8) R(g, x, y, 2, 1, CREAM[1]);      // the trowel shows in the plaster
+  R(g, 36, 30, 10, 21, 'rgba(70,48,30,0.16)');
+  R(g, 8, 30, 38, 1, W3); R(g, 8, 49, 38, 2, W4); R(g, 8, 49, 38, 1, W2);
+  for (const x of [8, 26, 44]) { R(g, x, 30, 2, 21, W2); R(g, x, 30, 1, 21, W1); }
+  windowAt(g, BK_PANES[0], W3, false); panes(g, 0, 0, BK_PANES, false);
+  R(g, 9, 46, 16, 1, W1); R(g, 9, 47, 16, 1, W3);                                                              // a shelf under the window, and the morning's loaves on it
+  for (let i = 0; i < 4; i++) { R(g, 10 + i * 4, 44, 3, 2, '#d99a48'); R(g, 10 + i * 4, 44, 3, 1, '#f0cf96'); R(g, 12 + i * 4, 45, 1, 1, '#b9762e'); }
+  doorAt(g, BK_DOOR, '#4d7a5a', W4, '#3b6047'); R(g, 32, 38, 4, 3, '#394861'); R(g, 32, 38, 2, 1, '#8ea3c4');   // a green door with a pane in it
+}
+function bakeryDone() {
+  const c = mk(54, 54), g = c.getContext('2d');
+  bakeryWalls(g);
+  R(g, 8, 13, 38, 1, SS); R(g, 6, 14, 42, 2, S3); R(g, 6, 16, 42, 1, '#ffffff');
+  slope(g, 6, 17, 42, 11, 6); R(g, 6, 17, 1, 11, S2); R(g, 47, 17, 1, 11, S3);
+  eaves(g, 6, 28, 42);
+  const chim = chimney(g, 35, 6, 13, true, 9);                                                                  // the oven's chimney: broad, brick, and always going
+  R(g, 2, 31, 7, 1, IRON); R(g, 4, 32, 1, 2, IRON);                                                             // a gilt pretzel, out on an iron arm
+  R(g, 3, 34, 3, 1, '#d99a48'); R(g, 2, 35, 1, 3, '#d99a48'); R(g, 6, 35, 1, 3, '#b9762e'); R(g, 3, 38, 3, 1, '#b9762e'); R(g, 4, 36, 1, 1, '#f0cf96'); R(g, 3, 35, 1, 1, '#f0cf96');
+  R(g, 33, 32, 3, 1, IRON); R(g, 34, 33, 1, 2, LAMP);                                                           // and a lamp over the door
+  footSnow(g, 9, 45, 50, 28, 39);
+  R(g, 28, 51, 12, 1, '#9a9aa6'); R(g, 28, 52, 12, 1, '#6f6f7a');
+  return { img: c, chim };
+}
+
+// The smithy. Its foot is row 44. The forge is an open arch: there is no door to hang.
+const SM_PANES = [[39, 31, 4, 5]], SM_ARCH = [13, 28, 18, 17];
+export const FORGE = [24, 35];                           // where the fire is, on its sheet
+function smithyWalls(g, cold) {
+  const [x, y, w, h] = SM_ARCH;
+  stones(g, 8, 24, 40, 21, 9);
+  R(g, 8, 24, 1, 21, '#aaa6a8'); R(g, 38, 24, 10, 21, 'rgba(28,26,44,0.25)');
+  R(g, x, y + 2, w, h - 2, '#221a20'); R(g, x + 1, y + 1, w - 2, 1, '#221a20'); R(g, x + 3, y, w - 6, 1, '#221a20');
+  R(g, x - 1, y + 2, 1, h - 2, '#aaa6a8'); R(g, x + w, y + 2, 1, h - 2, '#4a4852');
+  for (let i = 0; i < w; i += 3) R(g, x + i, y - 1 + (i < 3 || i > w - 4 ? 2 : i < 6 || i > w - 7 ? 1 : 0), 2, 1, '#b3afb2');      // the stones of the arch
+  R(g, x + 8, y + 9, 8, 8, '#3d3640'); R(g, x + 8, y + 8, 8, 1, '#5a5460'); if (!cold) { R(g, x + 9, y + 7, 6, 1, '#e2602e'); R(g, x + 10, y + 6, 4, 1, '#f7913c'); R(g, x + 11, y + 7, 2, 1, '#ffd46e'); }      // the hearth, banked
+  R(g, x + 2, y + 11, 4, 3, '#6f5340'); R(g, x + 2, y + 11, 4, 1, '#8a6a52'); R(g, x + 6, y + 12, 2, 1, '#3a3640');                                                                             // and the bellows
+  windowAt(g, SM_PANES[0], '#4a4852', true); panes(g, 0, 0, SM_PANES, false);
+}
+function smithyDone() {
+  const c = mk(58, 48), g = c.getContext('2d');
+  smithyWalls(g);
+  R(g, 8, 9, 40, 1, SS); R(g, 6, 10, 44, 2, S3); R(g, 6, 12, 44, 1, '#ffffff');
+  slope(g, 6, 13, 44, 9, 8); R(g, 6, 13, 1, 9, S2); R(g, 49, 13, 1, 9, S3);
+  eaves(g, 6, 22, 44, '#33313a', '#55525e');
+  stones(g, 36, 2, 10, 14, 3); R(g, 44, 2, 2, 14, 'rgba(28,26,44,0.3)'); R(g, 35, 1, 12, 1, '#5f5e68'); R(g, 35, 0, 12, 1, SN); R(g, 35, 16, 12, 1, SS);      // the stack: square, stone, and tall
+  R(g, 20, 24, 1, 3, '#d7dae2'); R(g, 24, 24, 1, 3, '#b7bac6'); R(g, 21, 26, 3, 1, '#b7bac6');                                                                   // a horseshoe over the arch, for luck
+  R(g, 33, 39, 7, 1, '#3a3640'); R(g, 32, 39, 1, 1, '#5a5866'); R(g, 35, 40, 3, 1, IRON); R(g, 34, 41, 5, 4, '#5a4636'); R(g, 38, 41, 1, 4, '#453833'); R(g, 34, 38, 5, 1, SN);      // the anvil on its block
+  R(g, 50, 39, 6, 6, '#8d6743'); R(g, 50, 41, 6, 1, '#4f4f5b'); R(g, 55, 39, 1, 6, '#6a4a30'); R(g, 50, 38, 6, 1, '#bfe0e2');                                                           // and the quenching tub
+  footSnow(g, 9, 47, 44, 12, 40);
+  return { img: c, chim: [41, -1] };
+}
+
+// The store. Its foot is row 60. All front: the roof is somewhere behind the cornice.
+const ST_PANES = [[10, 46, 8, 9], [28, 46, 8, 9], [14, 30, 4, 6], [28, 30, 4, 6]], ST_DOOR = [20, 46, 6, 15];
+const TEAL = ['#6f9d9a', '#598683', '#446b6a'];
+function storeWalls(g) {
+  R(g, 8, 16, 30, 45, TEAL[1]);
+  for (let y = 16; y < 61; y += 3) { R(g, 8, y, 30, 1, TEAL[0]); R(g, 8, y + 2, 30, 1, TEAL[2]); }
+  R(g, 31, 16, 7, 45, 'rgba(20,30,44,0.18)');
+  for (const x of [8, 36]) { R(g, x, 16, 2, 45, TRIM_W); R(g, x + 1, 16, 1, 45, TRIM_D); }
+  R(g, 11, 20, 24, 7, '#3a4a66'); R(g, 12, 21, 22, 5, '#e5dcc8'); for (const [x, w] of [[14, 3], [18, 2], [21, 4], [26, 2], [29, 3]]) R(g, x, 23, w, 1, '#3a4a66');      // the name, over the door
+  for (const p of ST_PANES.slice(2)) windowAt(g, p, TRIM_W, true);
+  for (const p of ST_PANES.slice(0, 2)) windowAt(g, p, TRIM_W, false);
+  panes(g, 0, 0, ST_PANES, false);
+  doorAt(g, ST_DOOR, '#8a4038', TRIM_W, '#6c2f2a'); R(g, 21, 48, 4, 4, '#394861'); R(g, 21, 48, 2, 1, '#8ea3c4');
+  for (const [x, col] of [[10, '#c2483c'], [13, '#d4a94e'], [16, '#e5dcc8'], [28, '#4d7a5a'], [31, '#d99a48'], [34, '#c2483c']]) R(g, x, 55, 2, 2, col);      // things on the sills, for sale
+  R(g, 9, 57, 10, 1, TRIM_W); R(g, 27, 57, 10, 1, TRIM_D);
+}
+function storeDone() {
+  const c = mk(48, 64), g = c.getContext('2d');
+  slope(g, 10, 6, 26, 8, 13); R(g, 10, 5, 26, 1, SS); R(g, 35, 6, 1, 8, S3);                                    // what can be seen of the roof
+  R(g, 31, 0, 2, 8, '#3a3a44'); R(g, 31, 0, 1, 8, '#5c5c68'); R(g, 30, 0, 4, 1, SN);                             // and of the stovepipe
+  storeWalls(g);
+  R(g, 6, 12, 34, 2, SN); R(g, 30, 12, 10, 2, SS); R(g, 6, 11, 30, 1, '#f8fbff'); R(g, 6, 14, 34, 1, TRIM_W); R(g, 7, 15, 32, 1, TRIM_D); R(g, 6, 16, 34, 1, '#35504f');      // the cornice, with snow along it
+  R(g, 6, 39, 34, 1, SN);                                                                                       // the awning
+  for (let x = 6; x < 40; x++) { const on = ((x - 6) >> 1) & 1; R(g, x, 40, 1, 3, on ? '#e5dcc8' : '#a8443f'); R(g, x, 43, 1, 1, on ? '#bfb49c' : '#86343a'); if (x % 4 === 2) R(g, x, 44, 1, 1, on ? '#bfb49c' : '#86343a'); }
+  R(g, 6, 44, 1, 17, TRIM_W); R(g, 39, 44, 1, 17, TRIM_D);
+  R(g, 23, 44, 1, 1, IRON); R(g, 23, 45, 1, 1, LAMP);                                                           // a lamp hung under it
+  R(g, 4, 61, 38, 1, '#9a7a58'); R(g, 4, 62, 38, 1, '#6f5340');                                                 // the boardwalk
+  R(g, 41, 53, 5, 8, '#8d6743'); R(g, 41, 55, 5, 1, '#4f4f5b'); R(g, 41, 59, 5, 1, '#4f4f5b'); R(g, 45, 53, 1, 8, '#6a4a30'); R(g, 41, 52, 5, 1, SN);      // a barrel, and a couple of crates
+  R(g, 0, 56, 5, 5, '#b89870'); R(g, 0, 56, 5, 1, '#cfb28a'); R(g, 4, 56, 1, 5, '#8a6a52'); R(g, 1, 52, 4, 4, '#a58a6c'); R(g, 1, 52, 4, 1, SN);
+  return { img: c, chim: [32, -2] };
+}
+
+// The inn. Its foot is row 62.
+const INN_PANES = [[12, 51, 7, 6], [22, 51, 7, 6], [45, 51, 7, 6], [55, 51, 7, 6], [11, 34, 4, 7], [22, 34, 4, 7], [33, 34, 4, 7], [44, 34, 4, 7], [55, 34, 4, 7]], INN_DOOR = [33, 48, 8, 15];
+function innWalls(g) {
+  stones(g, 8, 46, 56, 17, 12); R(g, 8, 46, 1, 17, '#aaa6a8'); R(g, 52, 46, 12, 17, 'rgba(28,26,44,0.25)');
+  R(g, 6, 30, 60, 15, CREAM[0]); R(g, 52, 30, 14, 15, 'rgba(70,48,30,0.16)');
+  for (let x = 6; x <= 61; x += 11) { R(g, x, 30, 2, 15, W2); R(g, x, 30, 1, 15, W1); }
+  R(g, 64, 30, 2, 15, W3);
+  for (let k = 0; k < 5; k++) { R(g, 8 + k, 42 - k * 2, 1, 2, W2); R(g, 63 - k, 42 - k * 2, 1, 2, W3); }        // braces in the end bays
+  R(g, 6, 30, 60, 1, W3); R(g, 6, 44, 60, 2, W4); R(g, 6, 44, 60, 1, W2);                                       // the upper floor oversails on a beam
+  for (let x = 9; x < 64; x += 5) R(g, x, 46, 2, 1, W4);
+  for (const p of INN_PANES.slice(4)) windowAt(g, p, W3, true);
+  for (const p of INN_PANES.slice(0, 4)) windowAt(g, p, '#4a4852', true);
+  panes(g, 0, 0, INN_PANES, false);
+  doorAt(g, INN_DOOR, '#7a4a34', W4, '#5a3424');
+}
+function innDone() {
+  const c = mk(74, 66), g = c.getContext('2d');
+  innWalls(g);
+  R(g, 6, 9, 60, 1, SS); R(g, 4, 10, 64, 2, S3); R(g, 4, 12, 64, 1, '#ffffff');
+  slope(g, 4, 13, 64, 15, 11); R(g, 4, 13, 1, 15, S2); R(g, 67, 13, 1, 15, S3);
+  eaves(g, 4, 28, 64);
+  chimney(g, 13, 4, 9, false);
+  const chim = chimney(g, 51, 3, 10, true);
+  R(g, 64, 33, 9, 1, IRON); R(g, 66, 34, 1, 1, IRON); R(g, 71, 34, 1, 1, IRON); R(g, 65, 32, 1, 1, IRON);          // the sign, out on its iron arm
+  R(g, 65, 35, 8, 8, '#c9a86a'); R(g, 65, 42, 8, 1, '#8f7a4a'); R(g, 72, 35, 1, 8, '#a88a52');
+  R(g, 67, 38, 3, 4, '#7a3a34'); R(g, 70, 39, 1, 2, '#7a3a34'); R(g, 67, 37, 3, 1, '#f4f8fd');                    // a tankard, with a head on it
+  for (const x of [30, 43]) { R(g, x, 50, 1, 1, IRON); R(g, x, 51, 1, 2, LAMP); R(g, x, 53, 1, 1, IRON); }        // a lamp either side of the door
+  R(g, 44, 59, 11, 1, SN); R(g, 44, 60, 11, 1, '#9a7a58'); R(g, 45, 61, 1, 2, W2); R(g, 53, 61, 1, 2, W2);        // a bench under the windows
+  R(g, 66, 55, 5, 8, '#8d6743'); R(g, 66, 57, 5, 1, '#4f4f5b'); R(g, 66, 61, 5, 1, '#4f4f5b'); R(g, 70, 55, 1, 8, '#6a4a30'); R(g, 66, 54, 5, 1, SN);
+  footSnow(g, 9, 63, 62, 30, 44);
+  R(g, 31, 63, 12, 1, '#9a9aa6'); R(g, 31, 64, 12, 1, '#6f6f7a');
+  return { img: c, chim };
+}
+
+// What main.js and the builders need to know about each: its sheet, where its wall stands on it ([left, right, top row]),
+// the roof (for the boards that go on before the snow does), and the rest as for any building (see workLook).
+const SHOP = {
+  bakery: { w: 54, h: 54, foot: 50, wall: [8, 45, 30], roof: [6, 15, 42, 14], walls: bakeryWalls, done: bakeryDone, door: BK_DOOR, panes: BK_PANES, ax: 27, block: [19, 8, 5], at: [7, 4],
+    box: { dx: -19, dy: -14, w: 38, d: 14, h: 20 }, glow: [[34, 33, '#ffe9a8', 0], [34, 34, LAMP, 0]] },
+  smithy: { w: 58, h: 48, foot: 44, wall: [8, 47, 24], roof: [6, 11, 44, 12], walls: smithyWalls, done: smithyDone, door: null, panes: SM_PANES, ax: 28, block: [20, 8, 5], at: [-6, 4], stone: true,
+    box: { dx: -20, dy: -14, w: 40, d: 14, h: 20 }, glow: [[FORGE[0] - 1, FORGE[1], '#f7913c', 0, 1], [FORGE[0], FORGE[1] - 1, '#ffd46e', 0, 2], [FORGE[0] + 1, FORGE[1], '#e2602e', 0, 0]] },
+  store: { w: 48, h: 64, foot: 60, wall: [8, 37, 16], roof: [8, 12, 30, 4], walls: storeWalls, done: storeDone, door: ST_DOOR, panes: ST_PANES, ax: 23, block: [15, 8, 5], at: [0, 5],
+    box: { dx: -15, dy: -14, w: 30, d: 14, h: 44 }, glow: [[23, 45, '#ffe9a8', 0]] },
+  inn: { w: 74, h: 66, foot: 62, wall: [6, 65, 30], roof: [4, 11, 64, 18], walls: innWalls, done: innDone, door: INN_DOOR, panes: INN_PANES, ax: 36, block: [29, 9, 6], at: [1, 5],
+    box: { dx: -28, dy: -16, w: 56, d: 16, h: 34 }, glow: [[30, 51, '#ffe9a8', 0], [30, 52, LAMP, 0], [43, 51, '#ffe9a8', 0], [43, 52, LAMP, 0]] }
+};
+function shop(type, form, n) {
+  const A = SHOP[type], K = WORKS[type];
+  if (form === 'built') return A.done();
+  const c = mk(A.w, A.h), g = c.getContext('2d'), [x0, x1, top] = A.wall;
+  if (form === 'site') { stakes(g, x0 - 1, x1 + 1, A.foot - 13, A.foot + 1); (A.stone ? stonePile : logPile)(g, x0 + 5, A.foot, Math.min(A.stone ? 6 : 5, 1 + n)); return { img: c }; }
+  const p = (n - K.site) / (K.loads - K.site), all = A.foot - top + 1, rows = Math.max(4, Math.round(Math.min(1, p / 0.78) * all)), walls = mk(A.w, A.h);
+  A.walls(walls.getContext('2d'), true);               // (no fire in the forge until there is a roof over it)
+  scaffold(g, x0 - 3, x1 + 3, A.foot - rows, A.foot + 1);
+  if (p > 0.8) { planks(g, ...A.roof); R(g, A.roof[0], A.roof[1] + A.roof[3], A.roof[2], 1, W4); }      // the roof boarded, and bare until it snows
+  raise(g, walls, x0, x1 - x0 + 1, A.foot, rows);
+  if (rows < all) {
+    for (let x = x0; x <= x1; x++) if (hash2(x, rows) < 0.4) g.clearRect(x, A.foot - rows + 1, 1, hash2(x, 7) < 0.4 ? 2 : 1);      // the top course is never even
+    if (A.door) g.clearRect(A.door[0] - 1, 0, A.door[2] + 2, A.foot + 1);                                                              // and no door is hung yet
+  }
+  (A.stone ? stonePile : logPile)(g, A.stone ? x1 - 12 : x1 - 14, A.foot + 2, 3);
+  return { img: c };
+}
+
 /* ---------- what main.js needs to know about each ---------- */
 // wall: the part of the ground it stands on, as [rx, ry, how far above its foot], which nobody can walk through.
+/* ---------- the square: cobbles under trodden snow, a fountain with a lamp on it, a bench either side ---------- */
+export const SQW = 86, SQH = 40, SEATS = [[-25, 14], [-20, 14], [20, 14], [25, 14]], STALLS = [[-27, -6], [27, -6]], BENCHES = [[-22, 16], [22, 16]];
+// How much of the oblong is laid follows the loads: p from 0 to 1, from the middle outward.
+function cobbles(p) {
+  const c = mk(SQW, SQH), g = c.getContext('2d');
+  for (let y = 0; y < SQH; y++) for (let x = 0; x < SQW; x++) {
+    const dx = (x - SQW / 2 + 0.5) / (SQW / 2), dy = (y - SQH / 2 + 0.5) / (SQH / 2), d = Math.pow(Math.abs(dx), 2.8) + Math.pow(Math.abs(dy), 2.8);      // a rounded oblong
+    if (d > 1 || Math.hypot(dx, dy) > p * 1.5 + hash2(x >> 2, y >> 1) * 0.12) continue;
+    const row = y >> 1, joint = (y & 1) === 1 || ((x + (row & 1) * 2) & 3) === 3, n = hash2(x >> 2, row * 7 + (row & 1)), edge = d > 0.8 + hash2(x, y) * 0.25, snow = hash2(x * 3, y * 5) < 0.1;
+    R(g, x, y, 1, 1, edge || snow ? '#dfe7f2' : joint ? '#939cb2' : n < 0.3 ? '#a9b2c6' : n < 0.7 ? '#b6bed0' : '#c4cbda');
+  }
+  return c;
+}
+function squareMid(form, n) {
+  if (form !== 'built') {                                // stakes at the corners and a heap of setts, bigger as the work goes on
+    const c = mk(27, 12), g = c.getContext('2d'), k = Math.min(6, 1 + (n >> 1));
+    for (const x of [0, 26]) { R(g, x, 6, 1, 6, '#6f5340'); R(g, x, 6, 1, 1, '#a58a6c'); }
+    for (let i = 0; i < k; i++) { const x = 9 + (i % 3) * 3 + (i > 2 ? 1 : 0), y = 9 - (i > 2 ? 3 : 0); R(g, x, y, 3, 3, i & 1 ? '#7f7f8a' : '#696974'); R(g, x, y, 3, 1, '#b7bac6'); }
+    if (form === 'rising') { R(g, 20, 3, 1, 8, '#8a6a52'); R(g, 19, 10, 3, 2, '#5f5e68'); }      // and a rammer stood in it
+    return { img: c, ax: 13, ay: 12, hw: 12 };
+  }
+  const c = mk(23, 27), g = c.getContext('2d'), S = '#8f8f9a', D = '#5f5f6b', L = '#b7bac6', cx = 11;
+  for (let y = -4; y <= 4; y++) { const hw = Math.floor(10.5 * Math.sqrt(1 - y * y / 20.25)); R(g, cx - hw, 22 + y, hw * 2 + 1, 1, y < -2 ? L : y > 1 ? D : S); }      // the basin
+  for (let y = -3; y <= 0; y++) { const hw = Math.floor(8.5 * Math.sqrt(1 - y * y / 12.25)); R(g, cx - hw, 21 + y, hw * 2 + 1, 1, y < -1 ? '#e6f1fa' : '#c2d8ea'); }      // frozen over
+  R(g, cx - 1, 10, 3, 11, S); R(g, cx + 1, 10, 1, 11, D); R(g, cx - 1, 10, 1, 11, L);                                                                                    // the column
+  R(g, cx - 5, 8, 11, 1, '#f4f8fd'); R(g, cx - 5, 9, 11, 1, L); R(g, cx - 4, 10, 9, 1, D); for (const x of [cx - 5, cx - 2, cx + 3, cx + 5]) R(g, x, 10, 1, 2 + (x & 1), '#dcebf7');      // its bowl, snow in it and icicles under it
+  R(g, cx, 6, 1, 2, D); R(g, cx - 1, 1, 3, 1, '#2b2f3f'); R(g, cx - 1, 2, 1, 3, '#2b2f3f'); R(g, cx + 1, 2, 1, 3, '#2b2f3f'); R(g, cx, 2, 1, 3, '#aeb9cc'); R(g, cx - 1, 5, 3, 1, '#2b2f3f'); R(g, cx - 1, 0, 3, 1, '#f4f8fd');      // and the lamp on top
+  return { img: c, ax: cx, ay: 27, hw: 11, glow: [[cx, 2, '#ffe9a8', 0], [cx, 3, '#ffd98a', 0]] };
+}
+// A bench at the near edge of the square, seen from behind: whoever sits on it is looking at the fountain.
+export const bench = () => {
+  if (!kept.has('bench')) kept.set('bench', sprite(['sssssssssssss', 'bbbbbbbbbbbbB', 'p...........P', 'bbbbbbbbbbbbB', 'wwwwwwwwwwwwW', 'p...........P', 'p...........P'], { s: '#f4f8fd', b: '#9a7a58', B: '#6f5340', w: '#8a6a52', W: '#5e4636', p: '#553d2e', P: '#453833' }));
+  return kept.get('bench');
+};
+// A market stall, for the days there is one: an awning in one of two colours, and a board of things to buy.
+export const stall = k => {
+  const key = 'stall' + k;
+  if (!kept.has(key)) {
+    const a = k ? ['#3d6f78', '#2f565d'] : ['#a8443f', '#86343a'], c = mk(19, 17), g = c.getContext('2d');
+    for (let x = 0; x < 19; x++) { const on = (x >> 1) & 1; R(g, x, 1, 1, 4, on ? '#e5dcc8' : a[0]); R(g, x, 5, 1, 1, on ? '#bfb49c' : a[1]); }
+    R(g, 0, 0, 19, 1, '#f4f8fd'); R(g, 1, 6, 1, 11, '#6f5340'); R(g, 17, 6, 1, 11, '#553d2e');
+    R(g, 1, 11, 17, 2, '#9a7a58'); R(g, 1, 13, 17, 3, '#6f5340'); R(g, 1, 13, 17, 1, '#553d2e');
+    [['#d99a48', 3], ['#c2483c', 6], ['#e5dcc8', 9], ['#4d7a5a', 12], ['#d4a94e', 15]].forEach(([col, x], i) => R(g, x - (k ? 1 : 0), 10 - (i & 1), 2, 1 + (i & 1), col));
+    kept.set(key, c);
+  }
+  return kept.get(key);
+};
+
 // at: where to stand to work on it or go in, from its foot. panes: windows that can be lit. chim: where smoke leaves.
 // glow: pixels that shine after dark, as [x, y, colour] (with two more numbers, as on the barn's lamp, they have a halo).
 const kept = new Map();
@@ -261,6 +474,12 @@ export function workLook(type, form, n = 0) {
   } else if (type === 'hall') {
     L = { img: hall(form, k), ax: 42, ay: 60, hw: 36, wall: [37, 11, 8], at: [0, 5] };
     if (form === 'built') Object.assign(L, { box: { dx: -36, dy: -18, w: 72, d: 18, h: 22 }, panes: HALL_PANES, doorAt: HALL_DOOR, chim: [hallDone().chim[0] - 42, hallDone().chim[1] - 60] });
+  } else if (SHOP[type]) {
+    const A = SHOP[type], D = shop(type, form, k);
+    L = { img: D.img, ax: A.ax, ay: A.foot + 1, hw: A.block[0] - 2, wall: A.block, at: A.at };
+    if (form === 'built') Object.assign(L, { box: A.box, panes: A.panes, doorAt: A.door, chim: [D.chim[0] - A.ax, D.chim[1] - A.foot - 1], glow: A.glow });
+  } else if (type === 'square') {
+    L = { ...squareMid(form, k), wall: null, at: [0, 6], small: true, ground: cobbles(form === 'built' ? 1 : form === 'rising' ? 0.12 + 0.8 * (k - K.site) / (K.loads - K.site) : 0) };
   } else if (type === 'barn') {
     L = { img: barn(form, k), ax: 32, ay: 59, hw: 25, wall: [25, 10, 7], at: [0, 4] };
     if (form === 'built') Object.assign(L, { box: { dx: -24, dy: -16, w: 48, d: 16, h: 30 }, panes: BARN_PANES, doorAt: BARN_DOOR,
@@ -270,7 +489,7 @@ export function workLook(type, form, n = 0) {
     if (form === 'built') Object.assign(L, { box: { dx: -17, dy: -12, w: 32, d: 12, h: 15 }, panes: SAUNA_PANES, doorAt: SAUNA_DOOR, chim: [31 - 23, 1 - 39] });
   }
   L.h = L.ay;
-  if (form === 'site') { L.small = true; L.wall = null; }
+  if (form === 'site' || type === 'square') { L.small = true; L.wall = null; }
   kept.set(key, L);
   return L;
 }

@@ -211,6 +211,18 @@ export const Snd = {
         tone('sine', mtof(m), t, 0.02, 0.14, 0.7, sfxG, sfxWet, pan, mtof(m + 12));
         bell(m + 12, t + 0.14, 0.5, sfxG, sfxWet, pan);
         break;
+      case 'hill':                                        // a great deal of snow, settling
+        noise(t, 0.05, 0.5, 0.16, 'lowpass', 700, 180, 0.6, sfxG, pan);
+        tone('sine', mtof(m - 12), t + 0.05, 0.03, 0.14, 0.5, sfxG, sfxWet, pan, mtof(m - 5));
+        break;
+      case 'well':                                        // stone set down, and a drop a long way below
+        tone('sine', 130, t, 0.003, 0.32, 0.22, sfxG, null, pan, 60);
+        tone('sine', mtof(m + 12), t + 0.34, 0.004, 0.12, 0.3, sfxG, sfxWet, pan, mtof(m + 5));
+        break;
+      case 'feeder':                                      // a post knocked in, and an early caller
+        for (const d of [0, 0.11]) tone('triangle', 520, t + d, 0.002, 0.12, 0.05, sfxG, null, pan, 300);
+        for (let i = 0; i < 2; i++) tone('sine', 4200 - i * 500, t + 0.3 + i * 0.09, 0.005, 0.04, 0.06, sfxG, sfxWet, pan);
+        break;
     }
   },
   remove(x) {
@@ -417,6 +429,38 @@ export const Snd = {
     if (!live()) return;
     const t = ac.currentTime + 0.01, pan = pos(x);
     for (const [d, f, f2, len] of [[0, 620, 760, 0.1], [0.16, 820, 860, 0.09], [0.3, 800, 840, 0.12], [0.48, 980, 640, 0.55]]) { tone('sawtooth', f, t + d, 0.02, 0.016 * v, len, sfxG, sfxWet, pan, f2); tone('triangle', f, t + d, 0.02, 0.045 * v, len, sfxG, sfxWet, pan, f2); }
+  },
+  /* the well, the bird table, and the ice */
+  cheep(x) {                                              // a small bird: two thin notes, the second lower
+    if (!live() || ac.currentTime - lastChirp < 0.35) return;
+    lastChirp = ac.currentTime;
+    const t = ac.currentTime + 0.01, pan = pos(x), f = 4300 + Math.random() * 600;
+    tone('sine', f, t, 0.004, 0.03, 0.05, sfxG, sfxWet, pan); tone('sine', f * 0.8, t + 0.08, 0.004, 0.03, 0.07, sfxG, sfxWet, pan);
+  },
+  winch(x) {                                              // a windlass turning: a dry creak, up and back
+    if (!live()) return;
+    const t = ac.currentTime + 0.01, pan = pos(x);
+    tone('sawtooth', 190, t, 0.03, 0.014, 0.16, sfxG, null, pan, 240); tone('sawtooth', 235, t + 0.2, 0.03, 0.012, 0.14, sfxG, null, pan, 185);
+  },
+  drip(x) {                                               // water, a long way down
+    if (!live()) return;
+    const t = ac.currentTime + 0.01, pan = pos(x);
+    tone('sine', 880, t, 0.003, 0.1, 0.09, sfxG, sfxWet, pan, 1500); tone('sine', 620, t + 0.13, 0.003, 0.06, 0.12, sfxG, sfxWet, pan, 1100);
+  },
+  splash(x) {                                             // a bucket coming up full
+    if (!live()) return;
+    const t = ac.currentTime + 0.01, pan = pos(x);
+    noise(t, 0.01, 0.22, 0.07, 'bandpass', 1300, 500, 0.9, sfxG, pan); tone('sine', 700, t + 0.05, 0.004, 0.06, 0.1, sfxG, sfxWet, pan, 1200);
+  },
+  clack(x) {                                              // a stick on the puck
+    if (!live()) return;
+    const t = ac.currentTime + 0.01, pan = pos(x);
+    tone('triangle', 900 + Math.random() * 200, t, 0.001, 0.11, 0.035, sfxG, sfxWet, pan, 500); noise(t, 0.001, 0.03, 0.05, 'bandpass', 2400, 0, 2, sfxG, pan);
+  },
+  anvil(x, first) {                                       // a hammer on iron: bright, short, and a little different every time
+    if (!live()) return;
+    const t = ac.currentTime + 0.01, pan = pos(x), f = (first ? 1560 : 1480) + Math.random() * 60;
+    tone('sine', f, t, 0.001, first ? 0.07 : 0.05, 0.22, sfxG, sfxWet, pan); tone('sine', f * 2.76, t, 0.001, 0.025, 0.09, sfxG, null, pan); tone('triangle', 260, t, 0.001, 0.05, 0.03, sfxG, null, pan, 140);
   },
   bark(x) {
     if (!live()) return;

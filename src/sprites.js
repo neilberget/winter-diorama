@@ -60,14 +60,14 @@ function makeBare(seed, len = 10, depth = 3, { pal = BARK, birch = false, berrie
   return c;
 }
 
-export function makeRock(seed) {
+export function makeRock(seed, top = ['#f1f6fc', '#bccbe3']) {
   const rnd = rng(seed), rx = 3 + Math.floor(rnd() * 3), ry = 2 + Math.floor(rnd() * 2);
   const w = rx * 2 + 1, h = ry * 2 + 2, c = mk(w, h), g = c.getContext('2d');
   for (let y = -ry; y <= ry; y++) {
     const hw = Math.floor(rx * Math.sqrt(1 - (y * y) / ((ry + 0.5) * (ry + 0.5))));
     for (let x = -hw; x <= hw; x++) {
       let col;
-      if (y < 0 || (y === 0 && rnd() < 0.5)) col = x > hw * 0.3 ? '#bccbe3' : '#f1f6fc';
+      if (y < 0 || (y === 0 && rnd() < 0.5)) col = x > hw * 0.3 ? top[1] : top[0];
       else col = x > hw * 0.2 ? '#4f4f5b' : (rnd() < 0.3 ? '#7f7f8a' : '#696974');
       R(g, rx + x, ry + 1 + y, 1, 1, col);
     }
@@ -148,6 +148,25 @@ export function person(who, kid, pose, f, dir, carry) {
   const key = who + (kid ? 'k' : '') + pose + f + dir + (carry || '');
   let c = poses.get(key);
   if (c) return c;
+  if (pose.startsWith('ski')) {                          // on skis: the same figure, with a pair of them under it and a pole in each hand
+    const base = pose.slice(3), o = OUTFITS[who % OUTFITS.length], sh = kid ? 10 : 9, ski = ['#a8443f', '#3d6f78', '#c99a45'][who % 3], pole = '#3a3640';
+    c = mk(17, 17);
+    const g = c.getContext('2d');
+    if (base === 'side') {
+      R(g, 4, 15, 10, 1, ski); R(g, 14, 14, 1, 1, ski);
+      g.drawImage(person(who, kid, 'side', f, 1, null), 0, 0);
+      const lean = f ? 1 : 0;                              // one pole planted ahead, then behind
+      R(g, 10, sh + 1, 1, 1, o.J);
+      for (let k = 0; k < 5; k++) R(g, lean ? 11 + (k >> 1) : 10 - (k >> 1), sh + 2 + k, 1, 1, pole);
+    } else {
+      g.drawImage(person(who, kid, base, 2, 1, null), 0, 0);
+      R(g, 7, f === 0 ? 13 : 14, 1, 3, ski); R(g, 9, f === 1 ? 13 : 14, 1, 3, ski);
+      R(g, 5, sh + 1, 1, 6, pole); R(g, 11, sh + 1, 1, 6, pole);
+    }
+    if (dir < 0) c = flip(c);
+    poses.set(key, c);
+    return c;
+  }
   const o = OUTFITS[who % OUTFITS.length], s = SKIN[(who * 7 + 3) % 4], pal = { ...o, F: s[0], f: s[1], h: HAIR[(who * 3 + 1) % 5], N: '#2b3148', T: who % 3 ? HAIR[(who * 3 + 1) % 5] : '#f4f8fd' };
   const base = pose === 'chop' || pose === 'throw' || pose === 'scoop' ? 'side' : pose === 'skate' ? 'front' : pose;
   let rows = ROWS[base].slice();
@@ -182,6 +201,12 @@ export function person(who, kid, pose, f, dir, carry) {
   if (carry === 'book') { if (base === 'back') R(g, 5, sh, 1, 2, '#efe6da'); else { R(g, 7, sh, 3, 2, '#efe6da'); R(g, 8, sh, 1, 2, '#a8443f'); } }
   if (carry === 'fish') { R(g, 11, sh + 1, 1, 3, '#8fa6bd'); R(g, 12, sh + 2, 1, 1, '#c9d7e4'); R(g, 11, sh + 4, 2, 1, '#8fa6bd'); }
   if (carry === 'pike') { R(g, 3, sh, 11, 2, '#6f8a6a'); R(g, 3, sh + 1, 11, 1, '#c5d0b4'); R(g, 14, sh - 1, 2, 4, '#587054'); R(g, 2, sh, 1, 1, '#587054'); R(g, 4, sh, 1, 1, '#1c1a20'); R(g, 9, sh - 1, 2, 1, '#587054'); }
+  if (carry === 'loaf' && base !== 'back') { const x = side ? 8 : 6; R(g, x, sh + 1, 6, 1, '#d99a48'); R(g, x + 1, sh + 1, 1, 1, '#f0cf96'); R(g, x + 3, sh + 1, 1, 1, '#f0cf96'); R(g, x, sh + 2, 5, 1, '#b9762e'); }
+  if (carry === 'parcel' && base !== 'back') { const x = side ? 9 : 7; R(g, x, sh + 1, 4, 3, '#b89870'); R(g, x, sh + 1, 4, 1, '#cfb28a'); R(g, x + 1, sh + 1, 1, 3, '#efe6da'); R(g, x, sh + 2, 4, 1, '#efe6da'); }
+  if (carry === 'pail' && base !== 'bend') { const x = base === 'back' ? 4 : 11; R(g, x, sh + 2, 1, 1, '#3a3640'); R(g, x, sh + 3, 2, 2, '#8f9bb0'); R(g, x, sh + 3, 2, 1, '#c3ccd9'); }
+  if (carry === 'seed' && base !== 'back') { const x = side ? 10 : 8; R(g, x, sh + 1, 3, 3, '#cdb88a'); R(g, x, sh + 1, 3, 1, '#e6d6ae'); R(g, x + 1, sh, 1, 1, '#8a6a52'); }
+  if (carry === 'pole' && base !== 'bend') { R(g, 11, sh - 6, 1, 10, '#6f5340'); R(g, 11, sh - 8, 1, 2, '#ffd98a'); R(g, 10, sh - 7, 1, 1, '#f2913a'); }
+  if (carry === 'hockey') { for (let k = 0; k < 5; k++) R(g, 10 + (k >> 1), sh + 1 + k, 1, 1, '#8a6a52'); R(g, 12, sh + 6, 3, 1, '#553d2e'); }
   if (carry === 'lantern' && (front || side || base === 'back')) { R(g, 11, sh + 1, 1, 1, '#2b2f3f'); R(g, 11, sh + 2, 2, 2, '#ffd98a'); R(g, 11, sh + 4, 2, 1, '#2b2f3f'); }
   if (dir < 0) c = flip(c);
   poses.set(key, c);
@@ -361,6 +386,11 @@ export const BIRD = {
   down: sprite(['.r.', 'r.r'], BP)
 };
 
+// The small birds that come to a bird table: a dark cap, a white cheek, a yellow front.
+const TP = { k: '#262a36', w: '#f1f4f8', y: '#e3c552', b: '#6c84a6' };
+const tsit = sprite(['.kk', 'bwy', 'by.'], TP), tpeck = sprite(['...', 'bb.', 'bykw'], TP);
+export const TIT = { sit: [tsit, flip(tsit)], peck: [tpeck, flip(tpeck)], up: sprite(['b.b', '.y.'], TP), down: sprite(['.k.', 'byb'], TP) };
+
 /* ---------- ponds: an uneven sheet of ice, drawn flat into the ground ---------- */
 export const PRX = 38, PRY = 19, PW = 100, PH = 52;
 export function pondR(ph, th) {
@@ -397,7 +427,7 @@ export function makePond(seed, form = 'fresh') {
       if (pondD(p, Math.round(x), Math.round(y)) < 0.86) R(g, Math.round(x), Math.round(y), 1, 1, '#cfe2f0');
     }
   }
-  if (form === 'rink' || form === 'fishing') {
+  if (form === 'rink' || form === 'fishing' || form === 'hockey') {
     // a cleared oval where the skaters go round, and a bench on the far bank
     for (let a = 0; a < 6.283; a += 0.03) {
       const x = Math.round(p.x + Math.cos(a) * 23), y = Math.round(p.y + 1 + Math.sin(a) * 9);
@@ -407,12 +437,59 @@ export function makePond(seed, form = 'fresh') {
     while (yb < p.y && pondD(p, p.x, yb) >= 1.07) yb++;
     R(g, p.x - 4, yb - 2, 9, 1, '#8a6a52'); R(g, p.x - 4, yb - 1, 1, 2, '#553d2e'); R(g, p.x + 4, yb - 1, 1, 2, '#553d2e');
   }
+  if (form === 'hockey') {                               // a goal at either end: two posts, a bar and a bit of net, and a line across the middle
+    for (const s of [-1, 1]) {
+      const x = p.x + s * 27, y = p.y + 1;
+      R(g, x, y - 4, 1, 8, '#b8483f'); R(g, x + s, y - 4, 2, 1, '#b8483f'); R(g, x + s, y + 3, 2, 1, '#b8483f');
+      for (let j = -3; j < 3; j++) R(g, x + s * (1 + ((j + 4) % 2)), y + j, 1, 1, '#eef4fb');
+    }
+    for (let y = p.y - 7; y < p.y + 10; y += 2) R(g, p.x, y, 1, 1, '#c96a62');
+  }
   if (form === 'fishing') {                              // a hole cut through the ice, with a tip-up flag beside it
     R(g, p.x + 11, p.y + 3, 4, 3, '#dbe7f5'); R(g, p.x + 12, p.y + 4, 2, 1, '#22324f');
     R(g, p.x + 15, p.y + 1, 1, 3, '#6f5340'); R(g, p.x + 16, p.y + 1, 1, 1, '#d2483e');
   }
   return { img: c, ph };
 }
+
+/* ---------- a hill: a mound of snow seen from the same angle as everything else, painted flat into the ground ---------- */
+// The picture is the hill: whoever walks up the screen across it is walking up it, and the top of the mound is HH pixels
+// above the middle of its footprint. (hx, hy) from the anchor is a point on the ground; hillAt says how high it stands there.
+export const HRX = 36, HRY = 20, HH = 18, HILL_AX = HRX + 2, HILL_AY = HH + HRY + 8;
+export const hillD = (p, x, y) => Math.hypot((x - p.x) / HRX, (y - p.y) / HRY);
+const hillAt = (gx, gy) => { const d = Math.hypot(gx / HRX, gy / HRY); return d >= 1 ? 0 : HH * (0.5 + 0.5 * Math.cos(Math.PI * d)); };
+// is this pixel part of the picture? (the footprint, and the crown that stands up behind it)
+export const onHill = (p, x, y) => hillD(p, x, y) < 1 || hillD(p, x, y + 11) < 0.76;
+function makeHill(seed, form) {
+  const W = HRX * 2 + 12, H = HILL_AY + HRY + 2, cx = HILL_AX, cy = HILL_AY, c = mk(W, H), g = c.getContext('2d');
+  const TONE = ['#ffffff', '#f6f9fe', '#eaf1f9', '#dbe6f4', '#cbd9ee', '#bbcde8', '#a9bedf'], top = new Int16Array(W).fill(H), far = new Int16Array(H).fill(-1);
+  // The sun is low in the south-west, as it is for the paths: the near side and the left are bright, the right falls away into shade.
+  for (let gy = -HRY; gy <= HRY; gy += 0.25) for (let gx = -HRX; gx <= HRX; gx++) {      // back to front, so the near side hides the far
+    const h = hillAt(gx, gy);
+    if (h <= 0.05) continue;
+    const nx = hillAt(gx - 1, gy) - hillAt(gx + 1, gy), ny = hillAt(gx, gy - 1) - hillAt(gx, gy + 1), l = Math.hypot(nx, ny, 2);
+    const lit = (nx * -0.6 + ny * 0.4 + 2 * 0.7) / l - 0.7 + (fbm((gx + seed * 31) / 11, gy / 6 + seed) - 0.5) * 0.06;      // against flat snow
+    const X = cx + gx, Y = Math.round(cy + gy - h), k = 2 - lit * (lit > 0 ? 9 : 6.5) + (bayer(X, Y) - 0.5) * 0.9;
+    R(g, X, Y, 1, 1, TONE[Math.max(0, Math.min(6, Math.round(k)))]);
+    if (Y < top[X]) top[X] = Y;
+    if (X > far[Y]) far[Y] = X;
+  }
+  // and its shadow lies behind it and to the right, which is what gives it an edge against the snow beyond
+  for (let x = 0; x < W; x++) if (top[x] < H) for (let d = 1; d <= 7; d++) { const y = top[x] - d; if (y >= 0 && bayer(x, y) < 1.15 - d / 6) R(g, x, y, 1, 1, d < 3 ? '#c4d4ea' : '#d3dfef'); }
+  for (let y = 0; y < H; y++) if (far[y] >= 0 && y < cy + HRY - 3) for (let d = 1; d <= 8; d++) { const x = far[y] + d; if (x < W && bayer(x, y) < 1.15 - d / 7) R(g, x, y, 1, 1, d < 3 ? '#c4d4ea' : '#d3dfef'); }
+  if (form !== 'fresh') {                                // the run: a groove worn straight down the near side, glazed where the runners go
+    for (let gy = -1; gy <= HRY - 1; gy += 0.25) {
+      const X = cx + Math.round(Math.sin(gy * 0.3 + seed) * 0.6), Y = Math.round(cy + gy - hillAt(0, gy));
+      R(g, X - 2, Y, 1, 1, '#ffffff'); R(g, X - 1, Y, 3, 1, '#c6d6ec'); R(g, X, Y, 1, 1, (Y & 3) === 0 ? '#eef3fa' : '#d6e2f2'); R(g, X + 2, Y, 1, 1, '#b3c6e2');
+    }
+    R(g, cx - 5, cy - HH - 5, 1, 6, '#6f5340'); R(g, cx - 4, cy - HH - 5, 3, 2, '#c2483c'); R(g, cx - 4, cy - HH - 3, 1, 1, '#9c3434');      // and a flag at the top
+  }
+  if (form === 'jump') { const y = cy + HRY - 5; R(g, cx - 4, y, 9, 1, '#ffffff'); R(g, cx - 5, y + 1, 11, 2, '#f6f9fe'); R(g, cx - 5, y + 3, 11, 1, '#a9bedf'); R(g, cx - 3, y + 4, 7, 1, '#c4d4ea'); }      // a bump of packed snow at the bottom
+  if (form === 'lit') for (const [gx, gy] of HILL_TORCH) { const X = cx + gx, Y = Math.round(cy + gy - hillAt(gx, gy)); R(g, X, Y - 4, 1, 5, '#4a3d38'); R(g, X, Y - 5, 1, 1, '#ffd98a'); R(g, X - 1, Y, 3, 1, '#b9cbe6'); }
+  return c;
+}
+export const HILL_TORCH = [[-6, 2], [7, 7], [-7, 13], [8, 18]];      // torches down a lit run, as ground points from the anchor
+export const hillTorch = k => { const [gx, gy] = HILL_TORCH[k]; return [gx, gy - Math.round(hillAt(gx, gy))]; };
 
 /* ---------- the hot spring ---------- */
 export const SRX = 23, SRY = 11;
@@ -594,6 +671,16 @@ export function look(type, form, seed, n, style) {
       glow.push([11, 14, '#ffd45e', true], [13, 14, '#ffd45e', true]);
     });
 
+    case 'oak:treehouse': return overlay('oth' + o, BARES[o][0], (g, glow) => {
+      const d = g.getImageData(16, 0, 1, 22).data;       // the swing stays where it was
+      let y = 21; while (y > 8 && !d[y * 4 + 3]) y--;
+      R(g, 16, y, 1, 26 - y, '#bfae93'); R(g, 15, 26, 3, 1, '#6f5340');
+      R(g, 5, 15, 12, 1, '#8a6a52'); R(g, 5, 16, 12, 1, '#4a372b');                      // the floor
+      R(g, 6, 10, 9, 5, '#9a7a58'); R(g, 13, 10, 2, 5, '#7d6248'); for (const x of [8, 11]) R(g, x, 10, 1, 5, '#7d6248');      // board walls
+      R(g, 5, 8, 11, 2, '#f4f8fd'); R(g, 12, 9, 4, 1, '#cbd9ec'); R(g, 7, 7, 7, 1, '#f4f8fd'); R(g, 5, 10, 11, 1, '#4e3a2e');   // a roof under snow
+      R(g, 9, 12, 2, 2, '#2e3b52'); glow.push([9, 12, '#ffdf8e', 0], [10, 12, '#ffdf8e', 0], [9, 13, '#f7b65c', 0], [10, 13, '#f7b65c', 0]);
+      R(g, 6, 17, 1, 13, '#8a6a52'); R(g, 8, 17, 1, 13, '#6f5340'); for (let ly = 18; ly < 30; ly += 3) R(g, 6, ly, 3, 1, '#bfae93');   // and the ladder
+    });
     case 'oak:carved': return overlay('oca' + o, BARES[o][0], g => { for (const [x, y] of [[10, 22], [12, 22], [10, 23], [11, 23], [12, 23], [11, 24]]) R(g, x, y, 1, 1, '#d9b48a'); });
     case 'gifts:wrapped': return { small: true, img: memo('gw', () => makeGifts(false)) };
     case 'gifts:opened': return { small: true, img: memo('go', () => makeGifts(true)) };
@@ -604,6 +691,19 @@ export function look(type, form, seed, n, style) {
       R(g, cx - 1, img.height - 2, 3, 2, '#231c22'); R(g, cx - 2, img.height - 1, 1, 1, '#8f8463'); R(g, cx + 2, img.height - 1, 1, 1, '#a89a72');
       return img;
     }) };
+    case 'rock:mossy': return { small: true, img: memo('rm' + seed, () => {
+      const img = makeRock(seed, ['#86a05c', '#5f7a48']), g = img.getContext('2d'), cx = img.width >> 1;
+      R(g, cx - 2, 1, 2, 1, '#a9bf78'); R(g, cx + 1, 2, 1, 1, '#f1f6fc');
+      return img;
+    }) };
+    case 'rock:seat': return { small: true, img: memo('rs' + seed, () => {       // swept off, with a pair of skates left against it
+      const base = makeRock(seed, ['#9a9aa6', '#7f7f8a']), img = mk(base.width + 4, base.height), g = img.getContext('2d');
+      g.drawImage(base, 0, 0);
+      R(g, 1, 1, 2, 1, '#f1f6fc');
+      const x = base.width, y = base.height - 3;
+      R(g, x, y, 2, 2, '#6f5340'); R(g, x + 2, y + 1, 1, 1, '#6f5340'); R(g, x, y + 2, 4, 1, '#c3ccd9');
+      return img;
+    }), ax: (makeRock(seed).width >> 1) };
     case 'rock:cairn': return { small: true, img: memo('cairn', () => sprite([
       '...s...', '..gG...', '..ggG..', '.sss...', '.gggG..', '.ggGG..', 'sssss..', 'ggggGG.', 'gggGGG.'
     ], STONE)) };
@@ -619,6 +719,9 @@ export function look(type, form, seed, n, style) {
       ...[['...kkk...', '...kkk...', '..kkkkk..'], ['....W....', '...ggg...', '..gggGG..'], ['...bBB...', '...bBB...', '..bbBBB..'], ['...kkk...', '..kkkkk..']][seed % 4],
       '...WWw..b', '...WWo..b', '..rrrrR.b', '.t.WWw.tb', '..tWWwt.b', '..WWWww.b', '.WWWWwww.', '.WWWWwwd.'
     ], snowPal)) };
+    case 'snowman:watchman': return { small: true, glow: [[9, 7, '#ffe9a8', 0], [9, 8, '#ffd98a', 0]], img: memo('sw' + sm, () => sprite([
+      '...kkk....', '...kkk....', '..kkkkk...', '...WWw....', '...WWo....', '..rrrrR...', '.t.WWw.t.k.', '..tWWwt.kyk', '..WWWww.kyk', '.WWWWwww.kkk', '.WWWWwwd...'
+    ], { ...snowPal, y: '#ffd98a' })), ax: 4 };
     case 'snowman:family': return { small: true, img: memo('sf' + sm, () => sprite([
       '...kkk.........', '...kkk.........', '..kkkkk........', '...WWw..b......', '...WWo..b......', '..rrrrR.b..WWw.',
       '.t.WWw.tb..WWo.', '..tWWwt.b..ggG.', '..WWWww.b.WWWww', '.WWWWwww..WWWwd', '.WWWWwwd...WWd.'
@@ -639,6 +742,75 @@ export function look(type, form, seed, n, style) {
       '....k....', '....k....', '....k....', '....k....', '....k....', '....k....', '....k....', '...kkk...'
     ], { W: '#f4f8fd', k: '#2b2f3f', g: '#aeb9cc' })) };
 
+    case 'lantern:post': return { small: true, lamps: [[0, -14]], img: memo('lp', () => sprite([
+      '..k..', '.WWW.', 'kkkkk', '.kgk.', '.kgk.', '.kgk.', '..k..', '.kkk.', '..k..', '..k..', '..k..', '..k..', '..k..', '..k..', '..k..', '..k..', '.kkk.'
+    ], { W: '#f4f8fd', k: '#2b2f3f', g: '#aeb9cc' })) };
+
+    case 'well:new': case 'well:frozen': return { small: true, ax: 7, ay: 9, img: memo('well' + form, () => {
+      const ice = form === 'frozen', img = sprite([
+        '....sssssss....',
+        '..ssgkkkkkGss..',
+        '.sggkkkkkkkGGs.',
+        '.ggsssssssssGG.',
+        '.gGggGgggGgGGG.',
+        '.ggGgggGgggGGG.',
+        '.gGggGgggGgGGG.',
+        '..ggGgggGgGGG..',
+        '...sssssssss...'
+      ], { ...STONE, k: ice ? '#cfe2f0' : '#1b2438' }), g = img.getContext('2d');
+      if (ice) { R(g, 5, 1, 4, 1, '#eef6ff'); R(g, 4, 2, 3, 1, '#a9c6de'); for (const x of [3, 6, 10]) R(g, x, 4, 1, 2 + (x % 2), '#dcebf7'); R(g, 4, 0, 7, 1, '#f8fbff'); }      // iced over, and icicles down the stones
+      else { R(g, 6, 2, 2, 1, '#3f5a86'); R(g, 12, 6, 3, 3, '#8a6a52'); R(g, 12, 6, 3, 1, '#c9a57a'); R(g, 14, 7, 1, 2, '#6f5340'); }                                              // a glint of water, and a bucket
+      return img;
+    }) };
+    case 'well:roofed': case 'well:wishing': return { small: true, ax: 7, ay: 20, glow: form === 'wishing' ? [[7, 12, '#ffd98a', 0, 3], [4, 6, '#e2574c', 0, 0], [10, 6, '#ffd98a', 0, 1]] : null, img: memo('well' + form, () => {
+      const img = sprite([
+        '.....bsssB.....',
+        '...bsssssSSB...',
+        '.bsssssssSSSSB.',
+        'bsssSssssSSSSSB',
+        'bbbbbbbbbbbBBBB',
+        '..p.........P..',
+        '..pwwwwwwwwwPc.',
+        '..p....r....Pc.',
+        '..p....r....P..',
+        '..p....r....P..',
+        '..p....u....P..',
+        '..p.sssussss.P.',
+        '..ssgkkkkkGss..',
+        '.sggkkkkkkkGGs.',
+        '.ggsssssssssGG.',
+        '.gGggGgggGgGGG.',
+        '.ggGgggGgggGGG.',
+        '.gGggGgggGgGGG.',
+        '..ggGgggGgGGG..',
+        '...sssssssss...'
+      ], { ...STONE, k: '#1b2438', S: '#c4d4ea', b: '#6f5340', B: '#4a372b', p: '#8a6a52', P: '#5e4636', w: '#9a7a58', r: '#cdbfa4', u: '#8a6a52', c: '#3a3640' }), g = img.getContext('2d');
+      R(g, 2, 11, 1, 1, '#8a6a52'); R(g, 12, 11, 1, 1, '#5e4636'); R(g, 6, 13, 2, 1, '#3f5a86');
+      if (form === 'wishing') { for (let x = 1; x < 14; x += 2) R(g, x, 5 + (x % 4 === 1 ? 0 : 1), 1, 1, '#3a6650'); R(g, 4, 6, 1, 1, '#c2483c'); R(g, 10, 6, 1, 1, '#e0b85a'); R(g, 7, 12, 1, 1, '#e0b85a'); }
+      return img;
+    }) };
+    case 'feeder:bare': case 'feeder:stocked': case 'feeder:capped': return { small: true, ax: 3, ay: 10, roost: [[-2, -9], [2, -9]], img: memo('bt' + form, () => {
+      const img = sprite([
+        form === 'capped' ? '.sssss.' : '.......',
+        form === 'capped' ? 'sssssSS' : form === 'stocked' ? '.o.oo..' : 's.ss.s.',
+        'bbbbbbB',
+        '...p...', '...p...', '...p...', '...p...', '...p...', '...p...', '..sps..'
+      ], { s: '#f4f8fd', S: '#c4d4ea', b: '#9a7a58', B: '#6f5340', p: '#6f5340', o: '#d9b860' });
+      return img;
+    }) };
+    case 'feeder:busy': return { small: true, ax: 4, ay: 13, roost: [[-2, -8], [1, -8], [0, -12]], img: memo('btbusy', () => sprite([
+      '...sss...',
+      '.sssssSS.',
+      'rrrrrrrRR',
+      '.p.....P.',
+      '.p.o.oo.P',
+      'bbbbbbbBB',
+      '....p..n.',
+      '....p..f.',
+      '....p..f.',
+      '....p....', '....p....', '....p....', '...sps...'
+    ], { s: '#f4f8fd', S: '#c4d4ea', r: '#8a4a3a', R: '#6c3a2e', b: '#9a7a58', B: '#6f5340', p: '#6f5340', P: '#553d2e', o: '#d9b860', n: '#4a4650', f: '#e9e0cc' })) };
+
     case 'woodpile:block': case 'woodpile:few': case 'woodpile:stack': case 'woodpile:full': {
       const k = n ?? { block: 0, few: 3, stack: 7, full: 12 }[form];
       return { small: true, img: memo('wp' + k, () => makeWoodpile(k)), ax: 11, ay: 14 };
@@ -653,6 +825,10 @@ export function look(type, form, seed, n, style) {
   if (type === 'spring') {
     const p = memo('spring' + seed + form, () => makeSpring(seed, form));
     return { img: p.img, ph: p.ph, ax: 32, ay: 18, flat: true };
+  }
+  if (type === 'hill') {
+    const k = seed % 3;
+    return { img: memo('hill' + k + form, () => makeHill(k, form)), ax: HILL_AX, ay: HILL_AY, flat: true };
   }
   if (type === 'pond') {
     const p = memo('pond' + seed + form, () => makePond(seed, form));
@@ -720,6 +896,43 @@ export const ICONS = {
     'kkk'
   ], { W: '#f4f8fd', k: '#8f9bb8', y: '#ffdf8e' }),
   snowman: SNOWMAN,
+  well: sprite([
+    '....bsssB....',
+    '..bsssssSSB..',
+    'bsssssssSSSSB',
+    'bbbbbbbbbbBBB',
+    '.p.........P.',
+    '.pwwwwwwwwwP.',
+    '.p....r....P.',
+    '.p....u....P.',
+    '.ssgkkkkkGss.',
+    'sggkkkkkkkGGs',
+    'ggsssssssssGG',
+    'gGggGgggGgGGG',
+    'ggGgggGgggGGG',
+    '.ggGgggGgGGG.'
+  ], { s: '#eaf1f9', S: '#b4c7e2', g: '#8f8f9a', G: '#5f5f6b', k: '#1b2438', b: '#8a6a52', B: '#553d2e', p: '#a08060', P: '#6f5340', w: '#b89870', r: '#d9ccb0', u: '#a08060' }),
+  feeder: sprite([
+    '....sss....',
+    '..sssssSS..',
+    'rrrrrrrrRRR',
+    '..p.....P..',
+    '..p.k.y.P..',
+    '..p.bwy.P..',
+    '.bbbbbbbBB.',
+    '.....p.....', '.....p.....', '.....p.....', '.....p.....', '.....p.....', '.....p.....', '....sps....'
+  ], { s: '#eaf1f9', S: '#b4c7e2', r: '#a8584a', R: '#86443a', b: '#b89870', B: '#8a6a52', p: '#a08060', P: '#6f5340', k: '#3a4052', w: '#f1f4f8', y: '#e3c552' }),
+  hill: sprite([
+    '......wwww......',
+    '....wwwwWwss....',
+    '...wwwwwrWwsss..',
+    '..wwwwwwWrwwsss.',
+    '.wwwwwwwrWwwwsss',
+    'wwwwwwwwWrwwwwss',
+    'wwwwwwwwrWwwwwss',
+    '.swwwwwwWrwwwss.',
+    '..sssswwrWwsss..'
+  ], { w: '#f4f8fd', W: '#dbe6f4', r: '#b9cbe6', s: '#b4c7e2' }),
   pond: sprite([
     '....iiiiiii.....',
     '..iiiiIIiiiiii..',

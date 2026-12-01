@@ -2,11 +2,11 @@
 // Things you place bring the scene to life (a cabin brings a villager, pines bring birds, enough trees bring a fox),
 // that life earns snowflakes, and snowflakes buy new kinds of things and more land.
 import { mk, R, disc, hash2, fbm, bayer, css, mix, clamp, tag, text, textW } from './util.js';
-import { FOXI, BIRD, pondD, pondR, PRX, PRY, springD, SRX, SRY, ICONS, FLAKE_URL, SIGN, SIGN_ON, FIND_PIC, look, person, dog, deer, cat, hare, bear, squirrel, sled, horse, flames, stock as stockPic } from './sprites.js';
+import { FOXI, BIRD, TIT, hillD, onHill, hillTorch, HILL_TORCH, pondD, pondR, PRX, PRY, springD, SRX, SRY, ICONS, FLAKE_URL, SIGN, SIGN_ON, FIND_PIC, look, person, dog, deer, cat, hare, bear, squirrel, sled, horse, flames, stock as stockPic } from './sprites.js';
 import { STYLES, panes, openDoor } from './cabins.js';
-import { WORKS, workForm, BELL, BARN_LAMP } from './works.js';
+import { WORKS, workForm, BELL, BARN_LAMP, STALLS, BENCHES, FORGE, stall, bench } from './works.js';
 import { makeFolk } from './folk.js';
-import { LIFE, MOMENTS, FINDS, FORM_COUNT } from './life.js';
+import { LIFE, MOMENTS, FINDS, FORM_COUNT, SHOPS } from './life.js';
 import { Snd } from './audio.js';
 import { findRoute } from './route.js';
 import { makeSky, WEATHERS } from './sky.js';
@@ -44,6 +44,9 @@ const SPEC = {
   lantern: { rx: 3,  ry: 2,  cy: -1, max: 16 },
   snowman: { rx: 5,  ry: 3,  cy: -1, max: 16 },
   pond:    { rx: 42, ry: 21, cy: 0,  max: 6 },
+  hill:    { rx: 38, ry: 27, cy: -7, max: 3 },
+  well:    { rx: 9,  ry: 4,  cy: -2, max: 3 },
+  feeder:  { rx: 4,  ry: 2,  cy: -1, max: 8 },
   // made by the people who live here, never placed by you
   woodpile: { rx: 11, ry: 3, cy: -2, max: 12 },
   fire:     { rx: 18, ry: 10, cy: -1, max: 12 },
@@ -54,11 +57,16 @@ const SPEC = {
   belfry:   { rx: 16, ry: 8,  cy: -3, max: 1 },
   hall:     { rx: 42, ry: 14, cy: -8, max: 1 },
   sauna:    { rx: 24, ry: 10, cy: -5, max: 1 },
-  barn:     { rx: 34, ry: 16, cy: 0,  max: 1 }                // and, in front of the doors, the start of a yard
+  barn:     { rx: 34, ry: 16, cy: 0,  max: 1 },               // and, in front of the doors, the start of a yard
+  bakery:   { rx: 25, ry: 10, cy: -5, max: 1 },               // the shops: each stands beside a path, with its door to it
+  smithy:   { rx: 26, ry: 10, cy: -5, max: 1 },
+  store:    { rx: 21, ry: 10, cy: -5, max: 1 },
+  inn:      { rx: 35, ry: 12, cy: -6, max: 1 },
+  square:   { rx: 45, ry: 21, cy: 0,  max: 1 }                // cobbles, with a fountain in the middle: open ground, and nothing else goes on it
 };
 // What each kind costs to unlock, in snowflakes. Placing is free once it is unlocked.
-const COST = { pine: 0, oak: 8, rock: 12, snowman: 20, cabin: 30, path: 35, lantern: 40, pond: 60 };
-const NAME = { pine: 'Pine', oak: 'Oak', rock: 'Rock', snowman: 'Snowman', cabin: 'Cabin', path: 'Path', lantern: 'Lantern', pond: 'Pond', move: 'Move', shovel: 'Shovel' };
+const COST = { pine: 0, oak: 8, rock: 12, snowman: 20, cabin: 30, path: 35, lantern: 40, feeder: 45, well: 50, pond: 60, hill: 70 };
+const NAME = { pine: 'Pine', oak: 'Oak', rock: 'Rock', snowman: 'Snowman', cabin: 'Cabin', path: 'Path', lantern: 'Lantern', feeder: 'Bird table', well: 'Well', pond: 'Pond', hill: 'Hill', move: 'Move', shovel: 'Shovel' };
 const landCost = () => 15 + 5 * (nClaimed - START.length);
 // How many of a type the clearing will hold. Cabins and ponds go by how much land is yours, so that more land means
 // more village: [how many the starting plots hold, further plots for each one more], up to the type's `max`.
@@ -75,10 +83,10 @@ function applyLook(it) {
   it.ax = L.ax ?? (L.img.width >> 1); it.ay = L.ay ?? L.img.height;
   it.h = L.h ?? L.img.height; it.hw = L.hw ?? 4;
   it.small = !!L.small; it.box = L.box || null; it.flat = !!L.flat;
-  it.glow = L.glow && L.glow.length ? L.glow : null; it.lamps = L.lamps || null;
+  it.glow = L.glow && L.glow.length ? L.glow : null; it.lamps = L.lamps || null; it.roost = L.roost || null;
   if (L.ph) it.ph = L.ph;
   if (it.type === 'cabin') { it.panes = L.panes; it.doorAt = L.doorAt; it.dx = L.dx; it.chim = L.chim; it.win = null; }
-  else if (WORKS[it.type]) { it.wall = L.wall || null; it.stand = L.at; it.panes = L.panes || null; it.doorAt = L.doorAt || null; it.chim = L.chim || null; }
+  else if (WORKS[it.type]) { it.wall = L.wall || null; it.stand = L.at; it.panes = L.panes || null; it.doorAt = L.doorAt || null; it.chim = L.chim || null; it.ground = L.ground || null; }
 }
 
 /* ---------- state ---------- */
@@ -86,7 +94,7 @@ let LW = 480, LH = 320, PX = 2.5;                       // viewport in art pixel
 const cam = { x: 0, y: 0 };                             // top-left of the view, in world art pixels
 let camX = 0, camY = 0, camSet = false;
 const items = [];
-let works = [], trees = [], conifers = [], cabins = [], ponds = [], springs = [], cats = [], lanterns = [], snowmen = [], LIGHTS = [], birdRoom = 0;
+let works = [], trees = [], conifers = [], cabins = [], ponds = [], springs = [], cats = [], lanterns = [], snowmen = [], feeders = [], hills = [], LIGHTS = [], birdRoom = 0;
 const counts = {};
 let seedN = 1, tool = 'pine', ghost = null, housed = 0, stumps = 0;
 let clock = 0, time = 9.5, playing = true;
@@ -102,7 +110,7 @@ const LIFE_SPEED = location.hash === '#fast' ? 20 : 1;    // #fast runs every li
 
 let birds = [], fox = null, foxT = 3, birdT = 2;
 let herd = [], herdT = 12, sparks = [], notes = [], splats = [];
-let puffs = [], plops = [], bits = [], prints = [], trail = [], flakesFx = [], sparkles = [], pops = [];
+let puffs = [], plops = [], bits = [], prints = [], trail = [], tracks = [], flakesFx = [], sparkles = [], pops = [];
 let plopT = 3;
 
 const snowC = mk(WW, WH), gndC = mk(WW, WH);
@@ -451,13 +459,16 @@ function hint() {
   if (cabins.length && trees.length < 6 && !items.some(i => i.type === 'woodpile')) return 'People cut firewood once there are trees to spare. Five or six will do.';
   if (unlocked.has('path') && cabins.length && !pathN) return 'Lay a path from the cabin door. People walk faster on one.';
   if (unlocked.has('pond') && !ponds.length) return 'Add a pond. People here like to skate.';
+  if (unlocked.has('hill') && people.some(v => v.kid) && !counts.hill) return 'Children want a hill. Put one where they can find it.';
+  if (unlocked.has('well') && cabins.length > 1 && !counts.well) return 'A well gives the village somewhere to meet of a morning.';
+  if (unlocked.has('feeder') && cabins.length && !counts.feeder) return 'Put a bird table near a house. Somebody will keep it filled.';
   if (trees.length < 6) return 'Six standing trees is enough cover for a fox.';
   if (locked.length) return 'Birds, foxes and villagers earn snowflakes. The ' + NAME[locked[0]].toLowerCase() + ' costs ' + COST[locked[0]] + '.';
   if (signs.length && flakes >= landCost()) return 'You can afford more land. Tap a gold signpost past the stakes.';
   if (signs.length && counts.cabin >= cap('cabin') && cap('cabin') < SPEC.cabin.max) return 'A bigger clearing has room for another cabin. The next plot costs ' + landCost() + ' snowflakes.';
   const site = works.find(w => w.form !== 'built');
-  if (site && site.type === 'belfry' && !items.some(i => i.type === 'rock')) return 'The tower wants stone, and there is no boulder to take it from.';
-  if (site && site.type !== 'belfry' && (trees.length < 5 || stumps * 4 >= trees.length) && !items.some(i => i.form === 'felled' || i.form === 'log')) return 'The builders are short of timber. They only cut where there are trees to spare.';
+  if (site && WORKS[site.type].needs === 'stone' && !items.some(i => i.type === 'rock')) return site.type === 'square' ? 'The square wants cobbles, and there is no boulder to break them from.' : 'The tower wants stone, and there is no boulder to take it from.';
+  if (site && WORKS[site.type].needs !== 'stone' && (trees.length < 5 || stumps * 4 >= trees.length) && !items.some(i => i.form === 'felled' || i.form === 'log')) return 'The builders are short of timber. They only cut where there are trees to spare.';
   if (found.size < FORM_COUNT) return 'Things change with time and company. The field notes keep track: ' + found.size + ' of ' + FORM_COUNT + ' found.';
   if (signs.length) return 'More land costs ' + landCost() + ' snowflakes.';
   return '';
@@ -520,14 +531,15 @@ function composeGround() {
   const g = gndC.getContext('2d');
   g.drawImage(snowC, 0, 0);
   g.drawImage(pathC, 0, 0);
-  for (const p of [...ponds, ...springs]) g.drawImage(p.img, p.x - p.ax, p.y - p.ay);
+  for (const p of [...hills, ...ponds, ...springs]) g.drawImage(p.img, p.x - p.ax, p.y - p.ay);
+  for (const w of works) if (w.ground) g.drawImage(w.ground, w.x - (w.ground.width >> 1), w.y - (w.ground.height >> 1));      // the square's cobbles
   for (const it of items) {                             // contact shade where things meet the snow
     if (it.flat) continue;
     if (it.type === 'cabin') R(g, it.x + it.box.dx, it.y, it.box.w + 1, 1, SHADE);
     else if (WORKS[it.type]) { if (it.wall) R(g, it.x - it.wall[0] + 1, it.y, it.wall[0] * 2 - 1, 1, SHADE); }
     else if (it.type === 'fire') { R(g, it.x - 18, it.y - 1, 7, 1, SHADE); R(g, it.x + 12, it.y - 1, 7, 1, SHADE); }
     else if (it.type === 'woodpile') R(g, it.x - 10, it.y, 21, 1, SHADE);
-    else disc(g, it.x, it.y - 1, it.type === 'oak' || it.type === 'lantern' ? 2 : 4, 1, SHADE);
+    else disc(g, it.x, it.y - 1, it.type === 'oak' || it.type === 'lantern' || it.type === 'feeder' ? 2 : it.type === 'well' ? 7 : 4, 1, SHADE);
   }
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (!own(c, r)) g.drawImage(hazeTile, c * CW, r * CH);
   // stakes and twine along every edge of your land that faces unclaimed snow
@@ -554,7 +566,7 @@ function changed() {
   for (const it of items) counts[it.type]++;
   const of = t => items.filter(i => i.type === t);
   works = items.filter(i => WORKS[i.type]);
-  cabins = of('cabin'); ponds = of('pond'); springs = of('spring'); lanterns = of('lantern'); snowmen = of('snowman');
+  cabins = of('cabin'); ponds = of('pond'); springs = of('spring'); lanterns = of('lantern'); snowmen = of('snowman'); feeders = of('feeder'); hills = of('hill');
   for (const c of cabins) folk.settle(c);
   people = cabins.flatMap(c => c.vils);
   dogs = cabins.filter(c => c.dog).map(c => c.dog);
@@ -576,11 +588,15 @@ function changed() {
   for (const l of lanterns) {
     if (l.out) continue;
     if (l.form === 'twin') LIGHTS.push({ x: l.x, y: l.y + 1, rx: 46, ry: 23, c: [218, 148, 40] });
+    else if (l.form === 'post') LIGHTS.push({ x: l.x, y: l.y + 1, rx: 48, ry: 24, c: [214, 150, 46] });
     else if (l.form === 'dim') LIGHTS.push({ x: l.x, y: l.y + 1, rx: 22, ry: 11, c: [110, 76, 34] });
     else LIGHTS.push({ x: l.x, y: l.y + 1, rx: 36, ry: 18, c: [206, 138, 34] });
   }
+  for (const it of hills) if (it.form === 'lit') HILL_TORCH.forEach((_, k) => { const [dx, dy] = hillTorch(k); LIGHTS.push({ x: it.x + dx, y: it.y + dy, rx: 24, ry: 12, c: [150, 96, 28] }); });
   for (const it of items) if (it.form === 'festive') LIGHTS.push({ x: it.x, y: it.y, rx: 20, ry: 10, c: [104, 66, 22] });
   for (const it of works) if (it.type === 'belfry' && it.form === 'built') LIGHTS.push({ x: it.x, y: it.y + 2, rx: 26, ry: 13, c: [120, 82, 26] });      // the lamp in the belfry
+  for (const it of works) if (it.type === 'square' && it.form === 'built') LIGHTS.push({ x: it.x, y: it.y + 1, rx: 54, ry: 27, c: [200, 138, 40] });      // the lamp on the fountain
+  for (const it of works) if (it.form === 'built' && SHOPS.includes(it.type) && it.type !== 'smithy') LIGHTS.push({ x: it.x + it.stand[0], y: it.y + 5, rx: it.type === 'inn' ? 34 : 24, ry: it.type === 'inn' ? 15 : 12, c: [136, 90, 26] });      // the lamp at a shop's door
   for (const it of works) if (it.type === 'barn' && it.form === 'built') LIGHTS.push({ x: it.x - it.ax + BARN_LAMP[0] + 1, y: it.y + 4, rx: 28, ry: 14, c: [132, 88, 26] });      // and the one by the barn doors
   // cabins wall off the routing grid, ponds mark it as ice, and neither keeps a path underneath
   blockG.fill(0);
@@ -594,11 +610,12 @@ function changed() {
   softG.fill(0);
   for (const it of items) {
     if (it.flat || it.type === 'cabin' || it.wall || it.form === 'sapling' || it.form === 'stump') continue;
-    const w = it.type === 'fire' || it.type === 'woodpile' ? 9 : it.type === 'fort' ? 11 : WORKS[it.type] ? SPEC[it.type].rx - 6 : 1;
+    const w = it.type === 'fire' || it.type === 'woodpile' ? 9 : it.type === 'fort' ? 11 : it.type === 'square' ? (it.form === 'built' ? 7 : 3) : WORKS[it.type] ? SPEC[it.type].rx - 6 : it.type === 'well' ? 7 : 1;
     for (let dx = -w; dx <= w; dx += 2) softG[cellOf(it.x + dx, it.y - 1)] = 1;
   }
   for (const p of ponds) mark(p.x - 50, p.y - 26, p.x + 50, p.y + 26, 2, (x, y) => pondD(p, x, y) < 1);
   for (const p of springs) mark(p.x - 30, p.y - 16, p.x + 30, p.y + 16, 3, (x, y) => springD(p, x, y) < 1.05);
+  for (const p of hills) mark(p.x - 40, p.y - 42, p.x + 40, p.y + 22, 4, (x, y) => onHill(p, x, y));      // 4: a hill. Anyone may walk on it, but nothing is laid, worn or built there
   let lost = 0;
   for (let r = 0; r < PGH; r++) for (let c = 0; c < PGW; c++) if (pathF[r * PGW + c] && blockG[(r >> 1) * GW + (c >> 1)]) { pathF[r * PGW + c] = 0; lost++; }
   if (lost) { syncPathGrid(); redrawPaths(0, 0, WW - 1, WH - 1); }
@@ -665,7 +682,8 @@ const world = {
     return false;
   },
   birds: () => birds.length,
-  hour: () => time
+  hour: () => time,
+  has: key => found.has(key)
 };
 // Note a form in the field notes the first time it turns up. Finding one that grew on its own is worth a few snowflakes.
 function discover(it, quiet) {
@@ -692,6 +710,7 @@ function setForm(it, form) {
   it.form = form; it.age = 0;
   if (it.type === 'pine' && form !== 'felled') it.uses = 0;
   if (it.type === 'fire' && form === 'ring') it.uses = 0;
+  if (form === 'post') it.out = !lampsDue(time);
   applyLook(it);
   if (!still) it.born = clock;                            // a little pop as it changes
   burst(it.x, it.y, it.flat ? 0 : 5);
@@ -777,6 +796,7 @@ function pick(x, y) {
   if (hit) return hit;
   for (const p of ponds) if (pondD(p, x, y) < 1.07) return p;
   for (const p of springs) if (springD(p, x, y) < 1.1) return p;
+  for (const p of hills) if (onHill(p, x, y)) return p;
   return null;
 }
 function removeItem(it) {
@@ -894,6 +914,18 @@ function tread(m, ox, oy, k = 1) {
   if (wearAt(m.x, m.y) > 1.25) moment('trail', m.x, m.y - 12, 'A trail is wearing in where people keep walking.');
 }
 const onPath = (x, y, r) => world.path({ x, y, type: '' }, r);
+// Skis leave a pair of lines, one either side of where the skier went. They last longer than footprints.
+function skiTrack(m, ox, oy) {
+  const dx = m.x - ox, dy = m.y - oy, x = Math.round(m.x), y = Math.round(m.y), gi = cellOf(x, y);
+  if ((!dx && !dy) || (m.tkx === x && m.tky === y)) return;
+  m.tkx = x; m.tky = y;
+  if (blockG[gi] || (pathG[gi] && drift[gi] < 0.35)) return;
+  const px = Math.abs(dx) > Math.abs(dy) ? 0 : 1, py = 1 - px;      // the pair lies across the way they are going
+  m.tks = (m.tks || 0) + Math.hypot(dx, dy);
+  const w = Math.round(Math.sin(m.tks / 8 + m.who) * 1.2 + Math.sin(m.tks / 23) * 1.3);      // and nobody skis a ruled line
+  tracks.push({ x: x - px + px * w, y: y - py + py * w, age: 0 }, { x: x + px + px * w, y: y + py + py * w, age: 0 });
+  if (tracks.length > 3000) tracks.splice(0, tracks.length - 3000);
+}
 // Somewhere in a cabin's yard for something its people want to make; null if there is no room.
 function yardSpot(c, type) {
   if (counts[type] >= cap(type)) return null;
@@ -932,7 +964,9 @@ function bankOf(p, x, y) {
 function addMark(kind, x, y) { marks.push({ kind, x: Math.round(x), y: Math.round(y), age: 0 }); if (marks.length > 24) marks.shift(); }
 const folk = makeFolk({
   items: () => items, people: () => people, cabins: () => cabins, ponds: () => ponds, trees: () => trees, snowmen: () => snowmen, lanterns: () => lanterns,
-  works: () => works, day: () => sky.day, world: () => worldN,
+  works: () => works, day: () => sky.day, world: () => worldN, pathSpot, street: () => pathN > 0 && lanterns.some(l => onPath(l.x, l.y, 13)), market: () => marketOn(), tables: () => feeders.filter(tableOpen), bounds: () => bb,
+  skiTrack, scatter: f => scatter(f, 4), tits: f => tits.filter(b => b.f === f && !b.exit).length,
+  gold(x, y) { if (!still) sparks.push({ x, y, vx: (rand() - 0.5) * 4, vy: 10 + rand() * 8, age: 0, life: 0.7 + rand() * 0.5 }); },
   hour: () => time, dark: () => lightNow().L, clock: () => clock, count: t => counts[t], near: (it, kind, r) => world.count(it, kind, r),
   nextPerson: () => housed++, later: fn => setTimeout(fn, 0),
   routeTo, pace, tread, earn: (n, x, y) => earn(n, x, y, 'people'), say, moment, burst, pan, blocked, onPath, yardSpot, setWood, relook: applyLook,
@@ -975,12 +1009,12 @@ const folk = makeFolk({
   steam: (x, y) => puffs.push({ x, y, age: 1.5, vx: 1 + rand() * 2, ph: rand() * 6 }),
   // Somewhere for the village to build a `type`, as near (x, y) as there is room: on your land, clear of paths and of
   // everybody's front door, with ground to stand on in front of it. The rings go outward, so the first fit is the nearest.
-  siteSpot(type, x, y) {
+  siteSpot(type, x, y, reach = 180) {
     if (counts[type] >= cap(type)) return null;
     const s = SPEC[type];
-    for (let r = 0; r <= 180; r += 8) for (let a = 0.4; a < 6.68; a += Math.max(0.25, 10 / (r + 1))) {
+    for (let r = 0; r <= reach; r += 8) for (let a = 0.4; a < 6.68; a += Math.max(0.25, 10 / (r + 1))) {
       const px = Math.round(x + Math.cos(a) * r), py = Math.round(y + Math.sin(a) * r * 0.7);
-      if (!canPlace(type, px, py) || blocked(px, py) || blockG[cellOf(px, py + 5)] || onPath(px, py - 3, s.ry + 3)) continue;
+      if (!canPlace(type, px, py) || blocked(px, py) || blockG[cellOf(px, py + 5)] || (type !== 'square' && onPath(px, py - 3, s.ry + 3))) continue;      // (a square may lie across the paths: that is what makes it one)
       if (blockG[cellOf(px - s.rx + 2, py + 2)] || blockG[cellOf(px + s.rx - 2, py + 2)]) continue;
       if (cabins.some(c => Math.abs(c.x + c.dx - px) < s.rx + 12 && py > c.y && py - c.y < s.ry * 2 + 26)) continue;
       if (cabins.concat(works).some(c => Math.abs(c.x - px) < s.rx + 30 && c.y > py && c.y - py < c.ay + 6)) continue;      // not tucked behind a roof
@@ -995,7 +1029,7 @@ const folk = makeFolk({
     if (form === w.form) { applyLook(w); return; }
     setForm(w, form); changed();
     if (form === 'built') {
-      say({ belfry: 'The bell tower is finished. Listen at noon.', hall: 'The village hall is finished.', sauna: 'The sauna is finished, and the stove is lit.', barn: 'The barn is finished. It will not stand empty long.' }[w.type], 8000);
+      say({ belfry: 'The bell tower is finished. Listen at noon.', hall: 'The village hall is finished.', bakery: 'The bakery is finished. There will be bread in the morning.', smithy: 'The smithy is finished, and the forge is lit.', store: 'The village store is finished.', inn: 'The inn is finished. Look in of an evening.', square: 'The square is finished. There will be a market in it every third day.', sauna: 'The sauna is finished, and the stove is lit.', barn: 'The barn is finished. It will not stand empty long.' }[w.type], 8000);
       for (let i = 0; i < 24; i++) burst(w.x + (rand() - 0.5) * w.hw * 2, w.y - rand() * w.ay * 0.6, 1);
       earn(10, w.x, w.y - w.ay - 2, 'people');
     }
@@ -1058,8 +1092,8 @@ const sleigh = makeSleigh({
 const kiosk = makeKiosk({
   COLS, ROWS, CW, CH, still,
   world: () => worldN, hour: () => time, dark: () => lightNow().L, storm: () => sky.storm,
-  items: () => items, cabins: () => cabins, ponds: () => ponds, works: () => works, lanterns: () => lanterns, snowmen: () => snowmen, people: () => people,
-  herd: () => herd, fox: () => fox, visitors: () => wonders.entities(), night: () => wonders.act() === 'walk' || wonders.act() === 'bear', sleigh: () => sleigh.entities()[0] || null,
+  items: () => items, cabins: () => cabins, ponds: () => ponds, works: () => works, lanterns: () => lanterns, snowmen: () => snowmen, people: () => people, feeders: () => feeders,
+  market: () => marketOn(), herd: () => herd, fox: () => fox, visitors: () => wonders.entities(), night: () => wonders.act() === 'walk' || wonders.act() === 'bear', sleigh: () => sleigh.entities()[0] || null,
   bounds: () => bb, view: () => ({ x: cam.x, y: cam.y, w: LW, h: LH }),
   // put the middle of the view on a spot; says where it ended up, since the world has edges
   look(x, y) { cam.x = x - LW / 2; cam.y = y - LH / 2; clampCam(); return { x: cam.x + LW / 2, y: cam.y + LH / 2 }; },
@@ -1078,6 +1112,16 @@ const stock = makeStock({
   routeTo, addWear, say, moment, burst, pan, cue: (x, y, s) => kiosk.note(x, y, s),
   print(x, y) { prints.push({ x: Math.round(x), y: Math.round(y), age: 0 }); }
 });
+// Every third day there is a market in the square, from mid-morning to mid-afternoon, weather allowing: two stalls,
+// which are simply there while it is on (src/folk.js sends people to them).
+const marketOn = () => sky.day % 3 === 2 && time > 8.7 && time < 15.3 && sky.storm < 0.5;
+function stalls() {
+  const sq = works.find(w => w.type === 'square' && w.form === 'built');
+  if (!sq) return [];
+  const thing = (dx, dy, img) => ({ x: sq.x + dx, y: sq.y + dy, z: 0, img, imgF: null, ax: img.width >> 1, ay: img.height, small: true, sh: true, box: null, born: -9 });
+  if (!sq.seats) { sq.seats = BENCHES.map(([dx, dy]) => thing(dx, dy, bench())); sq.stalls = STALLS.map(([dx, dy], k) => thing(dx, dy, stall(k))); }
+  return marketOn() ? sq.seats.concat(sq.stalls) : sq.seats;      // the benches are always there
+}
 // who the pointer is over, if anyone
 const personAt = (x, y) => people.find(v => !v.hide && Math.abs(v.x - x) <= 5 && y >= v.y - 12 && y <= v.y + 2) || null;
 
@@ -1252,7 +1296,83 @@ function updateBirds(dt, t) {
   if (birds.some(b => b.gone)) birds = birds.filter(b => !b.gone);
 }
 
+/* ---------- small birds: they come to a bird table with seed on it, and to the branches round it ---------- */
+// Restless: a peck at the table, down to the snow under it for what was spilled, up into a tree, back again. Anything
+// that comes close (a cat, whoever is filling the table, your hand) sends them all up at once, and they keep off for a while.
+let tits = [], titT = 3, titPay = 40;
+const tableOpen = f => (f.form === 'stocked' || f.form === 'busy') && !f.dead;
+function titSpot(f, b, up) {
+  const taken = (x, y) => tits.some(o => o !== b && !o.exit && Math.abs(o.tx - x) < 3 && Math.abs(o.ty - y) < 2), r = rand();
+  if (!up && clock > (f.shy || 0)) {
+    if (r < 0.5) for (const [dx, dy] of f.roost) if (!taken(f.x + dx, f.y + dy)) return { x: f.x + dx, y: f.y + dy, on: f, peck: true };
+    if (r < 0.72) { const x = f.x + Math.round((rand() - 0.5) * 18), y = f.y + 2 + Math.round(rand() * 3); if (!taken(x, y) && Math.abs(x - f.x) > 1) return { x, y, on: f, peck: true }; }
+  }
+  const near = trees.filter(t => Math.hypot(t.x - f.x, t.y - f.y) < 100);
+  if (!near.length) return up ? null : { x: f.x + f.roost[0][0], y: f.y + f.roost[0][1], on: f, peck: true };
+  const t = near[Math.floor(rand() * near.length)], k = 0.45 + rand() * 0.4;
+  return { x: t.x + Math.round((rand() - 0.5) * t.hw * (t.type === 'pine' ? 1.6 * k : 1.3)), y: t.y - Math.round(t.h * (t.type === 'pine' ? 1 - k : k)), on: t };
+}
+function titTo(b, s) {
+  const d = Math.hypot(s.x - b.x, s.y - b.y);
+  b.fx = b.x; b.fy = b.y; b.tx = s.x; b.ty = s.y; b.s = s; b.exit = false; b.p = 0;
+  b.dur = Math.max(0.22, d / 78); b.arc = Math.min(7, d * 0.12);
+  if (Math.abs(s.x - b.x) > 0.5) b.dir = s.x > b.x ? 1 : -1;
+  if (rand() < 0.25) Snd.cheep(pan(b.x));
+}
+function titAway(b) { titTo(b, { x: b.x + (rand() - 0.5) * 180, y: b.y - 220 }); b.exit = true; b.dur = 2.2; }
+function scatter(f, secs) {
+  f.shy = clock + secs;
+  let n = 0;
+  for (const b of tits) if (b.f === f && !b.exit && b.s.on === f) { const s = titSpot(f, b, true); if (s) titTo(b, s); else titAway(b); n++; }
+  if (n) Snd.cheep(pan(f.x));
+  return n;
+}
+function updateTits(dt, t) {
+  const open = feeders.filter(tableOpen);
+  if ((titT -= dt) <= 0) {
+    titT = 1.6;
+    const want = time > 7.4 && time < 17.1 && sky.storm < 0.5 ? Math.min(9, open.reduce((n, f) => n + (f.form === 'busy' ? 4 : 2), 0)) : 0;
+    if (tits.length < want) {
+      const f = open[Math.floor(rand() * open.length)], s = titSpot(f, null);
+      const b = { x: s.x + (rand() - 0.5) * 260, y: s.y - 210, tx: 0, ty: 0, p: 1, f, pause: 0, dir: 1, img: TIT.up, gone: false, exit: false };
+      tits.push(b); titTo(b, s); b.dur = 2;
+    } else if (tits.length > want) { const b = tits.find(o => o.p >= 1); if (b) titAway(b); }
+  }
+  for (const f of open) {
+    if (clock < (f.shy || 0) - 1) continue;
+    const puss = cats.find(c => !c.hide && Math.hypot(c.x - f.x, c.y - f.y) < 15), who = puss || people.find(v => !v.hide && Math.hypot(v.x - f.x, v.y - f.y) < 10) || dogs.find(d => !d.hide && Math.hypot(d.x - f.x, d.y - f.y) < 14);
+    if (who && scatter(f, 3) && puss) moment('stalk', f.x, f.y - 14, 'The cat is under the bird table. The birds have noticed.');
+  }
+  for (const b of tits) {
+    if (b.p < 1) {
+      b.p = Math.min(1, b.p + dt / b.dur);
+      const e = b.p * b.p * (3 - 2 * b.p);
+      b.x = b.fx + (b.tx - b.fx) * e; b.y = b.fy + (b.ty - b.fy) * e - Math.sin(Math.PI * b.p) * b.arc;
+      b.img = Math.floor(t * 14) % 2 ? TIT.up : TIT.down;
+      if (b.p < 1) continue;
+      if (b.exit) { b.gone = true; continue; }
+      b.pause = (b.s.peck ? 1 : 2.2) + rand() * 3;
+      if (b.s.on === b.f) { moment('tits', b.f.x, b.f.y - 16, 'Small birds have found the bird table.'); b.f.idle = 0; if (clock >= titPay) { titPay = clock + 60 + rand() * 40; earn(1, b.x, b.y - 8, 'birds'); } }
+    } else if (b.f.dead || !tableOpen(b.f) || (b.s.on.dead || b.s.on.fall)) {
+      const f = open[Math.floor(rand() * open.length)];
+      if (f) { b.f = f; titTo(b, titSpot(f, b)); } else titAway(b);
+    } else {
+      b.img = (b.s.peck && Math.sin(t * 10 + b.tx * 3) > 0.25 ? TIT.peck : TIT.sit)[b.dir > 0 ? 0 : 1];
+      if ((b.pause -= dt) <= 0) titTo(b, titSpot(b.f, b));
+    }
+  }
+  if (tits.some(b => b.gone)) tits = tits.filter(b => !b.gone);
+}
+
 /* ---------- everything else that moves ---------- */
+// Street lamps are put out in the morning and lit again at dusk, by hand (the lamplighter, in src/folk.js). When the
+// clock is moved by hand, or a scene has just been opened, they are simply as they would be at that hour.
+const lampsDue = h => h >= 17.6 || h < 7.6;
+function setPosts(lit) {
+  let any = false;
+  for (const l of lanterns) if (l.form === 'post' && !l.out !== lit) { l.out = !lit; any = true; }
+  if (any) changed();
+}
 // The bell rings at seven, at noon and at five: three strokes, and at the first of them every bird in the trees goes up.
 const TOLLS = [7, 12, 17];
 let wasHour = 99;
@@ -1279,11 +1399,19 @@ function update(dt) {
     w.inside = 0;
     for (const v of people) if (v.guest === w) w.inside++;
     w.lit = (w.lit || 0) + ((w.inside ? 1 : 0) - (w.lit || 0)) * Math.min(1, dt * 2.5);
-    if (w.chim && w.inside && (w.smokeT = (w.smokeT || 0) - dt) <= 0) { w.smokeT = w.type === 'sauna' ? 0.35 : 0.5; puffs.push({ x: w.x + w.chim[0], y: w.y + w.chim[1] - 1, age: 0, vx: 2 + rand() * 3, ph: rand() * 6 }); }
+    // the smith at work: a hammer on the anvil, in threes, and sparks up the stack
+    if (w.type === 'smithy' && w.keeper && w.keeper.guest === w && (w.clang = (w.clang ?? 2) - dt) <= 0) {
+      w.blows = (w.blows || 0) + 1; w.clang = w.blows % 3 ? 0.5 : 2.5 + rand() * 4;
+      if (w.x > camX - 40 && w.x < camX + LW + 40 && w.y > camY && w.y < camY + LH + 60) Snd.anvil(pan(w.x), w.blows % 3 === 1);
+      if (!still) for (let k = 0; k < 2; k++) sparks.push({ x: w.x + w.chim[0] + (rand() - 0.5) * 4, y: w.y + w.chim[1] - 1, vx: (rand() - 0.5) * 8, vy: -10 - rand() * 12, age: 0, life: 0.6 + rand() * 0.7 });
+    }
+    if (w.chim && w.inside && (w.smokeT = (w.smokeT || 0) - dt) <= 0) { w.smokeT = w.type === 'sauna' ? 0.35 : w.type === 'bakery' ? 0.3 : 0.5; puffs.push({ x: w.x + w.chim[0], y: w.y + w.chim[1] - 1, age: 0, vx: 2 + rand() * 3, ph: rand() * 6 }); }
     if (w.type !== 'belfry') continue;
     if (playing && TOLLS.some(h => wasHour < h && time >= h && time - wasHour < 0.5)) w.toll = { n: 3, t: 0 };
     if (w.toll && (w.toll.t -= dt) <= 0) { ring(w); if (--w.toll.n > 0) w.toll.t = 1.9; else w.toll = null; }
   }
+  if (wasHour === 99 || (Math.abs(time - wasHour) > 0.5 && Math.abs(time - wasHour) < 23)) setPosts(lampsDue(time));
+  else if (wasHour < 7.6 && time >= 7.6) setPosts(false);
   wasHour = time;
   sky.update(dt);
   if (sky.star && sky.star.t < 0.1) { const p = ponds.find(p => p.form !== 'drifted' && p.x > camX && p.x < camX + LW && p.y > camY && p.y < camY + LH); if (p) moment('star', p.x, p.y - 10, 'Something fell, in the ice.'); }
@@ -1301,6 +1429,7 @@ function update(dt) {
   if (splats.length && splats[0].t > 5) splats.shift();
   updateDeer(dt);
   updateBirds(dt, t);
+  updateTits(dt, t);
   for (const f of falling) {                             // a cut tree comes down, slowly and then all at once
     f.fall.t += dt / 1.3;
     if (f.fall.t < 1 || f.dead) continue;
@@ -1328,6 +1457,8 @@ function update(dt) {
   for (const p of trail) p.age += dt;
   while (trail.length && trail[0].age > 9) trail.shift();
   for (const p of prints) p.age += dt;
+  for (const p of tracks) p.age += dt;
+  while (tracks.length && tracks[0].age > 170) tracks.shift();
   if (prints.length && (prints[0].age > 45 || prints.length > 600)) prints = prints.filter((p, i) => p.age <= 45 && i >= prints.length - 600);
   wearT -= dt;
   if (wearT <= 0) {                                      // fresh snow slowly fills trails nobody is using
@@ -1340,7 +1471,7 @@ function update(dt) {
     driftT = 4;
     if (sky.settling()) { settle(sky.settling() * 4); dirty = true; }
     const old = sky.settling() * 3 * 4;                   // and snow blurs footprints early
-    if (old) for (const p of prints) p.age += old * 5;
+    if (old) { for (const p of prints) p.age += old * 5; for (const p of tracks) p.age += old * 14; }
   }
   for (const p of pops) p.age += dt;
   if (pops.length && pops[0].age > 1.3) pops = pops.filter(p => p.age <= 1.3);
@@ -1409,7 +1540,9 @@ function gatherLights(t) {
     if (it.form === 'lit') lightsNow.push({ x: it.x, y: it.y - 1, rx: 74 + 2 * Math.sin(t * 8), ry: 37 + Math.sin(t * 8), c: [215 * f, 120 * f, 14 * f], n: 11 });
     else if (it.form === 'embers') lightsNow.push({ x: it.x, y: it.y - 1, rx: 26, ry: 13, c: [120 * f, 44 * f, 8] });
   }
-  for (const v of people) if (!v.hide && v.held === 'lantern') lightsNow.push({ x: v.x + v.dir * 4, y: v.y, rx: 22, ry: 11, c: [140, 90, 26] });
+  for (const v of people) if (!v.hide && (v.held === 'lantern' || v.held === 'pole')) lightsNow.push({ x: v.x + v.dir * 4, y: v.y, rx: 22, ry: 11, c: [140, 90, 26] });
+  for (const m of snowmen) if (m.form === 'watchman' && !m.away) lightsNow.push({ x: m.x + 5, y: m.y + 1, rx: 22, ry: 11, c: [128, 86, 26] });      // the lantern he was given
+  for (const w of works) if (w.type === 'smithy' && w.form === 'built') { const k = 0.3 + 0.7 * (w.lit || 0); lightsNow.push({ x: w.x - w.ax + FORGE[0], y: w.y + 5, rx: 26, ry: 13, c: [170 * k, 84 * k, 18 * k] }); }      // the forge: banked low, until the smith comes in
   const lamp = sleigh.lamp();
   if (lamp) lightsNow.push({ x: lamp.x, y: lamp.y + 10, rx: 26, ry: 13, c: [150, 96, 26] });
 }
@@ -1556,6 +1689,7 @@ function render() {
   for (const e of sleigh.entities()) if (vis(e)) list.push(e);
   const yard = stock.entities();
   for (const e of yard) if (vis(e)) list.push(e);
+  for (const e of stalls()) if (vis(e)) list.push(e);
   for (const o of cats) if (!o.hide && vis(o)) list.push(o);
   for (const v of people) if (!v.hide && vis(v)) list.push(v);
   for (const o of dogs) if (!o.hide && vis(o)) list.push(o);
@@ -1611,10 +1745,18 @@ function render() {
     ctx.fillRect(p.x, p.y, p.size || 1, 1);
     if (p.size > 1) ctx.fillRect(p.x - 1, p.y + 1, 3, 1);
   }
+  let faint = -1;                                        // ski tracks: oldest first, so the colour only changes twice
+  for (const p of tracks) {
+    if (p.x < camX || p.x >= camX + LW || p.y < camY || p.y >= camY + LH) continue;
+    const f = p.age < 100 ? 0 : p.age < 140 ? 1 : 2;
+    if (f !== faint) { faint = f; ctx.fillStyle = ['rgba(160,182,218,0.8)', 'rgba(160,182,218,0.45)', 'rgba(160,182,218,0.2)'][f]; }
+    ctx.fillRect(p.x, p.y, 1, 1);
+  }
   for (const p of trail) {
     ctx.fillStyle = 'rgba(226,240,250,' + (p.age < 3 ? 0.85 : p.age < 6 ? 0.5 : 0.22) + ')';
     ctx.fillRect(p.x, p.y, 1, 1);
   }
+  for (const p of ponds) if (p.puck) R(ctx, Math.round(p.puck.x), Math.round(p.puck.y), 2, 1, '#1c1a20');
   for (const v of people) if (!v.hide && !v.bath) disc(ctx, Math.round(v.x), Math.round(v.y) - 1, 2, 1, v.ice ? '#7895b8' : SHADE);
   for (const o of dogs) if (!o.hide) disc(ctx, Math.round(o.x), Math.round(o.y) - 1, 3, 1, SHADE);
   for (const o of herd) if (o.lag <= 0) disc(ctx, Math.round(o.x), Math.round(o.y) - 1, 4, 1, SHADE);
@@ -1667,6 +1809,12 @@ function render() {
       const gl = e.lightsAll || [], from = img.height * (1 - e.deco);
       for (const [gx, gy, c] of gl) if (gy >= from) R(ctx, e.x - e.ax + gx, e.y - e.ay + gy, 1, 1, c);
     }
+    if (e.tow) {                                         // a sled dragged along behind, up a hill
+      const s = e.tow, sx = Math.round(s.x), sy = Math.round(s.y);
+      drawTinted(ctx, sled(s.dir), sx - 5, sy - 3, col);
+      ctx.fillStyle = css([col[0] * 0.45, col[1] * 0.38, col[2] * 0.32]);
+      for (let k = 0; k <= 6; k++) ctx.fillRect(Math.round(sx + s.dir * 4 + (e.x - sx - s.dir * 4) * k / 6), Math.round(sy - 2 + (e.y - 5 - sy + 2) * k / 6), 1, 1);
+    }
     if (e.sled) {                                        // under the child, with a rope to whoever is pulling
       const o = e.sled.to;
       drawTinted(ctx, sled(e.sled.dir), Math.round(e.x) - 5, Math.round(e.y) - 3, col);
@@ -1690,6 +1838,7 @@ function render() {
   ctx.fillStyle = css(lit);
   for (const b of folk.balls) ctx.fillRect(Math.round(b.x0 + (b.x1 - b.x0) * b.t), Math.round(b.y0 + (b.y1 - b.y0) * b.t - Math.sin(b.t * Math.PI) * 9), 2, 2);
   for (const b of birds) drawTinted(ctx, b.img, Math.round(b.x) - 1, Math.round(b.y) - b.img.height + 1, lit);
+  for (const b of tits) drawTinted(ctx, b.img, Math.round(b.x) - 1, Math.round(b.y) - b.img.height + 1, lit);
   const smoke = css([lit[0] * 0.9 + 12, lit[1] * 0.9 + 12, lit[2] * 0.9 + 12]);
   for (const p of puffs) {
     const r = p.age < 0.5 ? 1 : p.age < 1.4 ? 2 : p.age < 3.2 ? 3 : 2;
@@ -1745,6 +1894,9 @@ function render() {
       R(ctx, l.x + dx, l.y + dy, 1, 2, '#ffe9a8');
       ctx.globalAlpha = 1;
     }
+    for (const p of hills) if (p.form === 'lit' && vis(p)) HILL_TORCH.forEach((_, k) => { const [dx, dy] = hillTorch(k); disc(ctx, p.x + dx, p.y + dy - 5, 4, 4, warm(0.14)); ctx.globalAlpha = Math.min(1, li.L * 1.4); R(ctx, p.x + dx, p.y + dy - 6, 1, 2, '#ffe9a8'); ctx.globalAlpha = 1; });
+    for (const m of snowmen) if (m.form === 'watchman' && !m.away && vis(m)) { disc(ctx, m.x + 5, m.y - 3, 5, 5, warm(0.13)); disc(ctx, m.x + 5, m.y - 3, 2, 2, warm(0.2)); }
+    for (const w of works) if (w.form === 'built' && w.glow && SHOPS.includes(w.type) && vis(w)) for (const [gx, gy] of w.glow) { disc(ctx, w.x - w.ax + gx, w.y - w.ay + gy, 4, 4, warm(0.11)); disc(ctx, w.x - w.ax + gx, w.y - w.ay + gy, 2, 2, warm(0.16)); }
   }
   // strings of lights and other small things that shine once the lamps are lit; an owl's eyes only show in full dark
   if (li.L > 0.01) for (const e of list) {
@@ -1940,9 +2092,11 @@ function poke(x, y, any) {
   if (deerHit) { for (const o of herd) { o.run = true; o.route = null; o.wait = 0; o.goal = o.gate; o.stops = 0; } return true; }
   const b = birds.find(o => o.at && Math.abs(o.x - x) < 4 && Math.abs(o.y - 1 - y) < 4);
   if (b) { const p = freePerch(b.at); fly(b, p, p ? null : away(b)); return true; }
+  const tit = tits.find(o => o.p >= 1 && Math.abs(o.x - x) < 4 && Math.abs(o.y - 1 - y) < 4);
+  if (tit) { if (tit.s.on === tit.f) scatter(tit.f, 4); else titTo(tit, titSpot(tit.f, tit, true) || tit.s); return true; }
   let it = null;
   for (const o of items) if (!o.flat && !o.away && !o.fall && (any || (o.type !== 'pine' && o.type !== 'oak' && o.type !== 'rock')) && solidAt(o, x, y) && (!it || o.y > it.y)) it = o;
-  if (!it && any) it = ponds.find(p => pondD(p, x, y) < 1) || springs.find(p => springD(p, x, y) < 1) || null;
+  if (!it && any) it = ponds.find(p => pondD(p, x, y) < 1) || springs.find(p => springD(p, x, y) < 1) || hills.find(p => onHill(p, x, y)) || null;
   if (!it) return false;
   touch(it, x, y);
   return true;
@@ -1977,13 +2131,22 @@ function touch(it, x, y) {
     case 'gifts': Snd.paper(P); it.shake = clock; break;
     case 'fort': burst(it.x, it.y, 5); Snd.plop(P); break;
     case 'belfry': if (it.form === 'built') { if (!it.toll) it.toll = { n: 1, t: 0 }; } else { Snd.stack(P); it.shake = clock; } break;
-    case 'hall': case 'sauna': if (it.form === 'built') Snd.knock(P); else { Snd.stack(P); it.shake = clock; } break;
+    case 'hall': case 'sauna': case 'bakery': case 'store': case 'inn': if (it.form === 'built') Snd.knock(P); else { Snd.stack(P); it.shake = clock; } break;
+    case 'smithy': if (it.form === 'built') Snd.anvil(P, true); else { Snd.stack(P); it.shake = clock; } break;
+    case 'square': if (it.form === 'built') Snd.ice(P); else Snd.stack(P); it.shake = clock; break;
     case 'barn': if (it.form !== 'built') { Snd.stack(P); it.shake = clock; } else if (!stock.rouse(it)) Snd.knock(P); break;
+    case 'well':
+      it.shake = clock;
+      if (it.form === 'frozen') Snd.ice(P);
+      else { Snd.drip(P); if (it.form === 'wishing' && !still) for (let k = 0; k < 5; k++) sparks.push({ x: it.x + (rand() - 0.5) * 6, y: it.y - 8, vx: (rand() - 0.5) * 5, vy: -8 - rand() * 8, age: 0, life: 0.8 + rand() * 0.6 }); }
+      break;
+    case 'feeder': scatter(it, 4); Snd.tap(P); it.shake = clock; break;
     case 'pond': {                                        // a crack runs out across the ice
       Snd.ice(P); wonders.startle(it);
       for (let n = 0; n < 3; n++) { let a = rand() * 6.283, px = x, py = y; for (let k = 0; k < 14; k++) { a += (rand() - 0.5) * 0.9; px += Math.cos(a) * 1.4; py += Math.sin(a) * 0.8; if (pondD(it, px, py) < 0.95) trail.push({ x: Math.round(px), y: Math.round(py), age: 0 }); } }
       break;
     }
+    case 'hill': burst(x, y, 7); Snd.plop(P); break;
     case 'spring': for (let k = 0; k < 5; k++) puffs.push({ x: x + (rand() - 0.5) * 8, y, age: 1.2, vx: 2, ph: rand() * 6 }); Snd.plop(P); break;
   }
 }
@@ -2405,7 +2568,7 @@ if (import.meta.env.DEV) window.diorama = {
   toPage(x, y) { const r = cv.getBoundingClientRect(); return [r.left + (x - camX + 0.5) * PX, r.top + (y - camY + 0.5) * PX]; },
   // centre the view on a world pixel
   lookAt(x, y) { cam.x = x - LW / 2; cam.y = y - LH / 2; clampCam(); },
-  info: () => ({ items: items.map(i => i.type + ':' + i.form), flakes, plots: nClaimed, day: sky.day, unlocked: [...unlocked], earned: { ...earned }, villagers: people.length, birds: birds.length, fox: !!fox, pathCells: pathN, found: found.size, time: +time.toFixed(2), deer: herd.length, dogs: dogs.filter(d => !d.hide).length,
+  info: () => ({ items: items.map(i => i.type + ':' + i.form), flakes, plots: nClaimed, day: sky.day, unlocked: [...unlocked], earned: { ...earned }, villagers: people.length, birds: birds.length, market: marketOn(), tits: tits.length, tracks: tracks.length, lamps: lanterns.filter(l => l.form === 'post').map(l => l.out ? 0 : 1).join(''), fox: !!fox, pathCells: pathN, found: found.size, time: +time.toFixed(2), deer: herd.length, dogs: dogs.filter(d => !d.hide).length,
     folk: people.map(v => v.name + (v.kid ? ' (child)' : '') + ': ' + (v.hide ? 'indoors' : v.doing) + ' @' + Math.round(v.x) + ',' + Math.round(v.y)),
     wood: items.filter(i => i.type === 'woodpile').map(i => i.uses), worn: wear.reduce((n, w) => n + (w > 0.55), 0) }),
   // run the scene for a while without drawing it, so a script does not have to wait for things to happen
@@ -2414,6 +2577,7 @@ if (import.meta.env.DEV) window.diorama = {
   watch(yes) { if (yes !== undefined) watch(!!yes); return kiosk.info(); },
   wonder: k => k ? wonders.force(k) : wonders.act(), buried: () => wonders.spots(), at: () => ({ act: wonders.act(), cats: cats.filter(c => !c.hide).length, who: wonders.entities().map(e => [Math.round(e.x), Math.round(e.y)]) }),
   ride: go => go ? sleigh.force() : sleigh.info(),
+  send: what => folk.send(what),
   stock: () => stock.info(),
   weather(kind) { sky.set(kind); return WEATHERS; },
   sky: () => ({ kind: sky.kind, left: sky.left, day: sky.day, aurora: sky.aurora, drift: nearCells.reduce((n, i) => n + drift[i], 0) / (nearCells.length || 1) }),

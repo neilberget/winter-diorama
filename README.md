@@ -1,6 +1,6 @@
 # Winter Pixel Diorama
 
-A small build-your-own winter scene in pixel art. You start with an empty snowfield and place pines, oaks, rocks, a cabin, lanterns, a snowman and a pond. What you place brings the scene to life.
+A small build-your-own winter scene in pixel art. You start with an empty snowfield and place pines, oaks, rocks, a cabin, lanterns, a snowman, a bird table, a well, a pond and a hill. What you place brings the scene to life.
 
 ![A village on a winter afternoon: cabins joined by paths, a hall, two frozen ponds with skaters, and a red barn with its animals round a heap of hay](docs/village.png)
 
@@ -25,6 +25,8 @@ Then open the address Vite prints (http://localhost:5173 by default). `npm run b
 - Three pines bring a cardinal (one more for every three grown pines, and for each ancient pine or nesting oak, up to eight). A cabin brings people. Six trees bring a fox; eight bring deer, early and late in the day.
 - The world is bigger than the screen. Scroll with the trackpad or mouse wheel, hold W A S D, drag with the right or middle button, drag with the Move tool, or use two fingers on a touch screen.
 - Point at someone to see their name and what they are doing.
+- A well gives the village somewhere to meet: each household draws water first thing and again before dark, and carries it home. A bird table near a house is kept filled, and small birds come to it and to the trees round it (and so, sometimes, does the cat).
+- A hill is for sledding. Children drag a sled up the side and come down the middle, and the more it is used the more of a run it becomes.
 - Lanterns light up at dusk, and cabin windows go on and off as the people inside move from room to room and turn in for the night.
 - Touch things: click a person, an animal or anything already placed (with the Move tool, anything at all) and it answers.
 - The Shovel also digs. Now and then something glints in the snow.
@@ -37,7 +39,7 @@ Then open the address Vite prints (http://localhost:5173 by default). `npm run b
 
 ## Lifecycles
 
-Nothing you place stays as you placed it. Every item has a form and an age, and each form lists what it can become next, depending on time and on what is around it: a pine planted by a cabin door ends up decorated, one left with room to itself grows ancient and seeds a small grove, one in a crowded stand may die back to a snag and fall. There are 63 forms, 39 goings-on (things that happen rather than things that are) and 8 things buried under the snow.
+Nothing you place stays as you placed it. Every item has a form and an age, and each form lists what it can become next, depending on time and on what is around it: a pine planted by a cabin door ends up decorated, one left with room to itself grows ancient and seeds a small grove, one in a crowded stand may die back to a snag and fall. There are 96 forms, 54 goings-on (things that happen rather than things that are) and 8 things buried under the snow.
 
 - The Notes button opens the field notes: every form found so far, and a one-line clue for each one still hidden. Finding a new form is worth 3 snowflakes.
 - All of it is data in `src/life.js` (forms, timings, conditions, names, clues). The matching sprites are in `look()` in `src/sprites.js`.
@@ -50,8 +52,20 @@ Nothing you place stays as you placed it. Every item has a form and an age, and 
 - They dig out paths, relight lanterns, go carolling from door to door, walk out in pairs, and sit in the hot spring once it has been found.
 - Children build snow forts, ride sleds, roll their own snowmen, make snow angels, ride the swing, and have snowball fights with each other or with whoever walks by.
 - Unfinished work stays in the scene (logs still to carry, a half-laid fire), and whoever is free next takes it up.
+- On a fine day some of them go out on skis, in a long loop past the stakes and back, and the tracks stay for a while. At dusk one of them goes round with a light on a pole, lighting the street lamps one by one. Of an evening they look in at the inn, if the village has one.
+- Where a pond has goals on it the children play hockey, and a child with a treehouse is up it. Children throw coins into a wishing well.
+- Once there are shops they have errands: bread first thing (a child may be sent for it), the store some time in the day, and a stop in front of the forge to watch the sparks. Somebody takes a turn behind each counter.
 - Some afternoons a horse and sleigh comes by, bells first. It pulls up among the houses, whoever is free runs out and climbs in, and it takes them on a long loop round the village and back before going on its way. Its runners leave a track.
 - There are six house designs in several colours; none repeats until all six are used.
+
+## Shops, and a square
+
+You do not place these either. Once there is a street (a path with a lantern or a street lamp beside it), the village puts up a shop for every three households, a load at a time like everything else it builds, and stands them along the path with their doors to it.
+
+- There are four, each its own building: a plastered bakery with a big brick oven chimney, a low stone smithy with the forge open to the weather, a tall false-fronted store under a striped awning, and a two-storey inn, stone below and timber and plaster above.
+- Which comes first depends on what the village has. A well makes a bakery, a couple of boulders a smithy, four households an inn, and the store goes up beside a shop that is already there.
+- A shop is only a building until somebody opens up. Whoever is free takes a turn inside: the lamps go on, the chimney smokes, and at the smithy the hammer starts. Bread is to be had while the baker is in, the store keeps shop hours, and the inn fills up of an evening.
+- Two shops, and the village paves a square in front of them, a barrowful of cobbles at a time: a fountain with a lamp on it, and two benches. Every third day there is a market in it, from mid-morning to mid-afternoon.
 
 ## What the village builds
 
@@ -79,12 +93,12 @@ All sound is synthesised in the browser with Web Audio; there are no audio files
 - `src/life.js`: what each item turns into over time, and when
 - `src/route.js`: route finding (A*) for people and animals
 - `src/cabins.js`: the house designs
-- `src/works.js`: what the village builds for itself (bell tower, hall, sauna, barn), and how each looks as it goes up
+- `src/works.js`: what the village builds for itself (bell tower, hall, sauna, barn, the four shops and the square), and how each looks as it goes up
 - `src/stock.js`: the animals that come to live in the barn
 - `src/sprites.js`: the rest of the pixel art, drawn in code
 - `src/audio.js`: the music and sound effects
 - `src/util.js`: drawing and noise helpers
-- `tools/`: scripts that drive the game in headless Chrome and take screenshots (`npm run snap`, `npm run village`, `npm run worlds`, `npm run purse`, `npm run works`, `npm run sleigh`, `npm run barn`, `npm run kiosk` and `npm run picture`, with the dev server running)
+- `tools/`: scripts that drive the game in headless Chrome and take screenshots (`npm run snap`, `npm run village`, `npm run worlds`, `npm run purse`, `npm run works`, `npm run sleigh`, `npm run barn`, `npm run kiosk`, `npm run doings` and `npm run picture`, with the dev server running)
 - `docs/village.png`: the picture above
 - `legacy/artifact-v2.html`: the earlier single-file diorama, kept for reference
 
