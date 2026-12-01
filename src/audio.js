@@ -355,7 +355,14 @@ export const Snd = {
     const t = ac.currentTime + 0.01, pan = pos(x);
     for (let i = 0; i < 4; i++) tone('sine', 3100 + i * 430 + Math.random() * 90, t + i * 0.012, 0.002, 0.022 * v, 0.16, sfxG, sfxWet, pan);
   },
-  tiptoe(x, k) {                                          // a plucked note for each hop
+  trot(x, v) {                                            // harness bells on the beat of the hooves, and the hooves, muffled by snow
+    if (!live()) return;
+    const t = ac.currentTime + 0.01, pan = pos(x);
+    for (let i = 0; i < 3; i++) tone('sine', 2900 + i * 470 + Math.random() * 120, t + i * 0.014, 0.002, 0.012 * v, 0.11, sfxG, sfxWet, pan);
+    for (const d of [0, 0.16]) noise(t + d, 0.004, 0.07, 0.03 * v, 'lowpass', 420, 180, 0.6, sfxG, pan);
+  },
+  snort(x) { if (live()) for (let i = 0; i < 5; i++) noise(ac.currentTime + 0.01 + i * 0.045, 0.008, 0.05, 0.06, 'bandpass', 520 - i * 50, 300, 1.2, sfxG, pos(x)); },      // a horse blowing
+  tiptoe(x, k) {                                        // a plucked note for each hop
     if (!live()) return;
     tone('triangle', mtof([50, 57, 54, 57, 49, 57, 52, 57][k % 8] + 12), ac.currentTime + 0.01, 0.003, 0.07, 0.16, sfxG, sfxWet, pos(x));
     noise(ac.currentTime + 0.01, 0.003, 0.06, 0.03, 'lowpass', 900, 400, 0.6, sfxG, pos(x));

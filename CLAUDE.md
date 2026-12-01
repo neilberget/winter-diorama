@@ -37,20 +37,22 @@ npm run village             # six households through a day -> tools/out/village-
 npm run worlds              # making, opening, renaming and deleting worlds -> tools/out/worlds-*.png; fails if any check does
 npm run purse               # what the land will hold (fails if a check does), then snowflakes by source over twenty minutes
 npm run works               # six households build a hall and a sauna -> tools/out/works-*.png (rocks: tower first; three: one thing)
+npm run sleigh              # the horse and sleigh sent for, followed in, round and out -> tools/out/sleigh-*.png, each with a close-up (small: one cabin; dusk: by lantern light)
 ```
 
 - `tools/snap.mjs` loads a ready-made scene, lays two paths with real mouse drags, waits, saves a screenshot and prints the game's state. It exits with an error if the page logged one. Read the PNG to see the result.
 - `tools/drive.mjs` is the library behind it: `open()`, then `start(save, hash)`, `tool(name)`, `click(x, y)`, `drag(points)`, `lookAt(x, y)`, `setTime(h)`, `info()`, `shot(file, clip)`, `close()`. Positions are world pixels. Write a new short script next to `snap.mjs` for anything specific.
 - `tools/scene.mjs` builds the save files those scripts start from (`demoSave({ flakes, items, plots })`, `villageSave()`).
 - `window.diorama.weather(kind)`, `setDay(n, aurora)`, `wonder('carols' | 'sleigh' | 'walk' | 'bear')`, `buried()` and `at()` force and report the sky and the rare nights. Rare nights still wait for their hour, and for everyone to be home.
+- `window.diorama.ride(true)` sends for the horse and sleigh whatever the day or hour; `ride()` says where it is, which part of the visit it has reached, and who is aboard (null when it is not about).
 - `window.diorama.step(seconds)` runs the scene without drawing it, so a script can watch days go by in a moment. `info().folk` says what everyone is doing and where, `info().earned` what each source of snowflakes has paid since the page loaded.
 - A thrown error stops the frame loop for good, and a stopped game looks like a fast one: always check `g.errors` when measuring frame rate.
 - The scripts use a throwaway browser profile, so they never touch a save in a real browser.
-- The game exposes `window.diorama` (`toPage`, `lookAt`, `info`, `step`, `items`, `moments`) for these scripts, under `npm run dev` only.
+- The game exposes `window.diorama` (`toPage`, `lookAt`, `info`, `step`, `items`, `moments`, `ride`) for these scripts, under `npm run dev` only.
 - To check lifecycles, start with `#fast` and wait, or write the wanted `form`, `age` and `uses` into the save.
 - Sound can't be heard this way. Say so when a change touches `src/audio.js`.
 
-Not yet checked by anyone: touch gestures (two-finger pan, tap-twice to claim), dragging the view with the Move tool, right-drag and W A S D panning, the keyboard cursor, shovelling up a path, how lifecycles pace at normal speed, the `pond:drifted` form, any of the sound, the key opening the box, a dog digging up a find, storms blowing lanterns out and people relighting them, touching the bear or hare, a blizzard at normal pace, the look of the aurora, mist and splats since they were toned down, frame rate on a village that has been running for a long time, twelve households on a phone (in headless Chrome on a laptop they hold 60 frames a second), how the purse paces a real first hour (it was tuned from `npm run purse`, which only simulates), the bell and the hall's fiddle (never heard), how village works pace at normal speed (only simulated), a work site shovelled up or a hall removed with people in it, and a village too crowded to find room for one. The moon may be a phase off: one picture showed about half on what was probably day 5.
+Not yet checked by anyone: touch gestures (two-finger pan, tap-twice to claim), dragging the view with the Move tool, right-drag and W A S D panning, the keyboard cursor, shovelling up a path, how lifecycles pace at normal speed, the `pond:drifted` form, any of the sound, the key opening the box, a dog digging up a find, storms blowing lanterns out and people relighting them, touching the bear or hare, a blizzard at normal pace, the look of the aurora, mist and splats since they were toned down, frame rate on a village that has been running for a long time, twelve households on a phone (in headless Chrome on a laptop they hold 60 frames a second), how the purse paces a real first hour (it was tuned from `npm run purse`, which only simulates), the bell and the hall's fiddle (never heard), how village works pace at normal speed (only simulated), a work site shovelled up or a hall removed with people in it, and a village too crowded to find room for one. Of the horse and sleigh: its bells, hooves and snort (never heard), how a visit paces in a real browser (only simulated, and in still pictures), a village of twelve households, a storm blowing in while it is out, the time slider dragged to night in the middle of a round, and something placed where it is standing. The moon may be a phase off: one picture showed about half on what was probably day 5.
 
 ## Where things are
 
@@ -63,6 +65,7 @@ No framework and no runtime dependencies. No image or audio files either: every 
 | `src/folk.js` | Villagers and dogs: households, the jobs they choose between and carry out (their own, and the village's building work), lit windows |
 | `src/sky.js` | `makeSky`: weather kinds and their easing, moon phase, aurora, mist, what ponds reflect |
 | `src/wonders.js` | `makeWonders`: buried finds and the hidden spring, hare, squirrel, pike, and the rare nights (sleigh, snowmen walking, bear) |
+| `src/sleigh.js` | `makeSleigh`: the horse and sleigh that comes by: which days, where it stops, the rounds it takes, the seats |
 | `src/worlds.js` | `Worlds`: the list of saved worlds and which is open. `makeWorldPanels`: the New and Open panels |
 | `src/life.js` | Lifecycle data: every form of every item, what it turns into, when, its name and clue. `MOMENTS`: things that happen, `FINDS`: things buried, for the field notes |
 | `src/cabins.js` | The six house designs: `house(style, form, seed)`, window glass, open doors. Its roof, wall, door and chimney parts are exported for `works.js` |
@@ -112,7 +115,9 @@ Sections of `src/main.js`, in order (search for the `/* ---------- name` banners
 
 **Touch.** `poke(x, y, any)` tries wonders, people, animals, then items by opaque pixel; `touch(it)` is what each type does. A planting tool only reaches trees and rocks when there is no room to plant.
 
-**Asking someone along.** A job can set `other.asked = { off, doing, run }` on someone indoors; `life()` picks it up next. See `together`, `sledRide`, `knock`.
+**Asking someone along.** A job can set `other.asked = { off, doing, run }` on someone indoors; `life()` picks it up next. See `together`, `sledRide`, `knock`. With `now` set as well, someone out of doors drops what they were on the way to, provided their hands are empty (`sleighCall`); the dropped job's `finally` runs as usual.
+
+**The horse and sleigh.** A visitor, in `sleigh.js`; its passengers are villagers on the `sleighRide` job in `folk.js`. `wanted()` settles once a day whether it comes (the first day there are two people, never two days running, about three days in five after that, from `worldN`). It crosses from one edge of the world to the other, the other way next visit, and stops among the houses round one cabin, a different one each time (`findStop`). Standing, it has a `call` open: `folk.sleighCall` gives seats to people nearby (indoors, or out walking with empty hands) and they come at a run (`v.haste`). The last of the three seats is the gap between the other two, for a child. A round is a loop of waypoints above or below the stop (`loop`), each leg found with `routeTo` under `sleighCost` (ice and trunks dear); the sleigh trails the horse by `HITCH`, and both leave wear. One round for fewer than five people, otherwise two; none started after 17.8. `slow()` holds the clock back while it is about. Passengers are drawn as themselves, just behind the sleigh in the y order (its side hides their knees), so the horse, the sleigh and everyone in it must sit on whole pixels: `place()` rounds, and `sleigh.update` runs before `folk.update`. `v.riding` keeps a touched passenger's job running, so they wave from their seat. Only `last` and `visits` are saved: a reload in the middle of a visit ends it.
 
 **Other movers.** The fox appears with six trees, deer with eight (`updateDeer`: always in by the same gate, so they wear a game trail), birds with every three grown pines. All but the birds find their way with `routeTo` and leave wear with `tread`/`addWear`.
 

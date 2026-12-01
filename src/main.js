@@ -2,7 +2,7 @@
 // Things you place bring the scene to life (a cabin brings a villager, pines bring birds, enough trees bring a fox),
 // that life earns snowflakes, and snowflakes buy new kinds of things and more land.
 import { mk, R, disc, hash2, fbm, bayer, css, mix, clamp, tag, text, textW } from './util.js';
-import { FOXI, BIRD, pondD, pondR, PRX, PRY, springD, SRX, SRY, ICONS, FLAKE_URL, SIGN, SIGN_ON, FIND_PIC, look, person, dog, deer, cat, hare, bear, squirrel, sled, flames } from './sprites.js';
+import { FOXI, BIRD, pondD, pondR, PRX, PRY, springD, SRX, SRY, ICONS, FLAKE_URL, SIGN, SIGN_ON, FIND_PIC, look, person, dog, deer, cat, hare, bear, squirrel, sled, horse, flames } from './sprites.js';
 import { STYLES, panes, openDoor } from './cabins.js';
 import { WORKS, workForm, BELL } from './works.js';
 import { makeFolk } from './folk.js';
@@ -11,6 +11,7 @@ import { Snd } from './audio.js';
 import { findRoute } from './route.js';
 import { makeSky, WEATHERS } from './sky.js';
 import { makeWonders } from './wonders.js';
+import { makeSleigh } from './sleigh.js';
 import { Worlds, makeWorldPanels } from './worlds.js';
 
 const $ = id => document.getElementById(id);
@@ -232,26 +233,28 @@ function stepCost(i) {
   return 3.2 - 1.8 * Math.min(1, w / 1.1);
 }
 // The cost of walking straight from a to b, or Infinity if something is in the way.
-function straightCost(a, b) {
+function straightCost(a, b, cost = stepCost) {
   const d = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(d / 2));
   let sum = 0;
   for (let k = 1; k <= n; k++) {
-    const c = stepCost(cellOf(a[0] + (b[0] - a[0]) * (k - 0.5) / n, a[1] + (b[1] - a[1]) * (k - 0.5) / n));
+    const c = cost(cellOf(a[0] + (b[0] - a[0]) * (k - 0.5) / n, a[1] + (b[1] - a[1]) * (k - 0.5) / n));
     if (!c) return Infinity;
     sum += c;
   }
   return sum * d / n / CELL;
 }
-function routeTo(m, tx, ty) {
-  const cells = findRoute(GW, GH, Math.floor(m.x / CELL), Math.floor(m.y / CELL), Math.floor(tx / CELL), Math.floor(ty / CELL), stepCost);
+// The sleigh keeps off the ice, and a runner's width clear of trunks and woodpiles, wherever there is another way.
+const sleighCost = i => blockG[i] === 2 || softG[i] || softG[i - 1] || softG[i + 1] || softG[i - 2] || softG[i + 2] || softG[i - GW] || softG[i + GW] ? 40 : stepCost(i);
+function routeTo(m, tx, ty, cost = stepCost) {
+  const cells = findRoute(GW, GH, Math.floor(m.x / CELL), Math.floor(m.y / CELL), Math.floor(tx / CELL), Math.floor(ty / CELL), cost);
   if (!cells) return [[tx, ty]];
   // the grid only knows eight directions; wherever walking straight costs no more, skip the corners in between
   const raw = [[m.x, m.y], ...cells.slice(1, -1).map(c => [c[0] * CELL + 2, c[1] * CELL + 2]), [tx, ty]], pts = [raw[0]];
   for (let i = 0; i < raw.length - 1; ) {
     let best = i + 1, sum = 0;
     for (let j = i + 1; j < raw.length && j <= i + 18; j++) {
-      sum += straightCost(raw[j - 1], raw[j]);
-      if (j > i + 1 && straightCost(raw[i], raw[j]) <= sum * 1.01 + 0.05) best = j;
+      sum += straightCost(raw[j - 1], raw[j], cost);
+      if (j > i + 1 && straightCost(raw[i], raw[j], cost) <= sum * 1.01 + 0.05) best = j;
     }
     pts.push(raw[best]); i = best;
   }
@@ -768,7 +771,7 @@ function save() {
   dirty = false;
   try {
     localStorage.setItem(Worlds.key, JSON.stringify({
-      v: 1, flakes, best, seedN, housed, time, seen, world: worldN, sky: sky.keep(), wonders: wonders.keep(), unlocked: [...unlocked], claimed: [...claimed],
+      v: 1, flakes, best, seedN, housed, time, seen, world: worldN, sky: sky.keep(), wonders: wonders.keep(), sleigh: sleigh.keep(), unlocked: [...unlocked], claimed: [...claimed],
       items: items.map(i => [i.type, i.x, i.y, i.seed, i.form, Math.round(i.age), i.uses, ...(i.type === 'cabin' ? [{ style: i.style, folk: i.folk, toys: i.toys }] : [])]), found: [...found],
       paths2: Array.from(pathF.keys()).filter(i => pathF[i]),
       // trails: cells worn enough to matter, each as cell * 32 + how worn (0 to 31)
@@ -805,7 +808,7 @@ function load() {
       pathF[r * PGW + c] = pathF[r * PGW + c + 1] = pathF[(r + 1) * PGW + c] = pathF[(r + 1) * PGW + c + 1] = 1;
     }
     if (d.world) worldN = d.world;
-    sky.restore(d.sky); wonders.restore(d.wonders);
+    sky.restore(d.sky); wonders.restore(d.wonders); sleigh.restore(d.sleigh);
     syncPathGrid();
     for (const n of d.drift || []) { const i = (n / 8) | 0; if (pathNear[i]) setDrift(i, (n & 7) / 7); }
     return true;
@@ -879,7 +882,7 @@ const folk = makeFolk({
   nextPerson: () => housed++, later: fn => setTimeout(fn, 0),
   routeTo, pace, tread, earn: (n, x, y) => earn(n, x, y, 'people'), say, moment, burst, pan, blocked, onPath, yardSpot, setWood, relook: applyLook,
   storm: () => sky.storm, snowing: () => sky.fall, settling: () => sky.settling(), aurora: () => sky.aurora, dogs: () => dogs,
-  tonight: () => wonders.tonight('carols') ? 'carols' : '', earlyBed: () => wonders.earlyBed(), carolled: () => wonders.carolled(),
+  sleigh: () => sleigh, tonight: () => wonders.tonight('carols') ? 'carols' : '', earlyBed: () => wonders.earlyBed(), carolled: () => wonders.carolled(),
   seen: k => found.has('moment:' + k) || found.has(k), buriedNear: (x, y, r) => wonders.buriedNear(x, y, r), unearth: (s, dog) => wonders.unearth(s, dog),
   // the snowed-up stretches of path near a cabin's door
   drifts(c) {
@@ -979,6 +982,14 @@ const wonders = makeWonders({
     changed();
     return it;
   }
+});
+const sleigh = makeSleigh({
+  WW, WH, world: () => worldN, day: () => sky.day, hour: () => time, storm: () => sky.storm, dark: () => lightNow().L,
+  cabins: () => cabins, people: () => people, bounds: () => bb, view: () => ({ x: camX, y: camY, w: LW, h: LH }), stamp: () => sceneStamp,
+  routeTo: (m, x, y) => routeTo(m, x, y, sleighCost), pace, addWear, say, moment, burst, pan, callOut: call => folk.sleighCall(call),
+  drivable: (x, y) => x > 6 && y > 14 && x < WW - 6 && y < WH - 6 && !blockG[cellOf(x, y)] && !softG[cellOf(x, y)],
+  print(x, y, size) { prints.push({ x: Math.round(x), y: Math.round(y), age: 0, size }); },
+  breath(x, y, dir) { puffs.push({ x, y, age: 3.3, vx: dir * 4, ph: rand() * 6 }); }
 });
 // who the pointer is over, if anyone
 const personAt = (x, y) => people.find(v => !v.hide && Math.abs(v.x - x) <= 5 && y >= v.y - 12 && y <= v.y + 2) || null;
@@ -1189,6 +1200,7 @@ function update(dt) {
   wasHour = time;
   sky.update(dt);
   if (sky.star && sky.star.t < 0.1) { const p = ponds.find(p => p.form !== 'drifted' && p.x > camX && p.x < camX + LW && p.y > camY && p.y < camY + LH); if (p) moment('star', p.x, p.y - 10, 'Something fell, in the ice.'); }
+  sleigh.update(dt);                                     // before the people, so that passengers sit where it is now
   folk.update(dt);
   updateFox(dt);
   wonders.update(dt);
@@ -1310,6 +1322,8 @@ function gatherLights(t) {
     else if (it.form === 'embers') lightsNow.push({ x: it.x, y: it.y - 1, rx: 26, ry: 13, c: [120 * f, 44 * f, 8] });
   }
   for (const v of people) if (!v.hide && v.held === 'lantern') lightsNow.push({ x: v.x + v.dir * 4, y: v.y, rx: 22, ry: 11, c: [140, 90, 26] });
+  const lamp = sleigh.lamp();
+  if (lamp) lightsNow.push({ x: lamp.x, y: lamp.y + 10, rx: 26, ry: 13, c: [150, 96, 26] });
 }
 function poolAt(x, y, k) {
   const out = [0, 0, 0];
@@ -1448,6 +1462,7 @@ function render() {
   const list = [];
   for (const it of items) if (!it.flat && !it.away && vis(it)) list.push(it);
   for (const e of wonders.entities()) if (vis(e)) list.push(e);
+  for (const e of sleigh.entities()) if (vis(e)) list.push(e);
   for (const o of cats) if (!o.hide && vis(o)) list.push(o);
   for (const v of people) if (!v.hide && vis(v)) list.push(v);
   for (const o of dogs) if (!o.hide && vis(o)) list.push(o);
@@ -1512,6 +1527,7 @@ function render() {
   for (const o of herd) if (o.lag <= 0) disc(ctx, Math.round(o.x), Math.round(o.y) - 1, 4, 1, SHADE);
   for (const o of cats) if (!o.hide && !o.z) disc(ctx, Math.round(o.x), Math.round(o.y) - 1, 3, 1, SHADE);
   if (fox) disc(ctx, Math.round(fox.x), Math.round(fox.y) - 1, 3, 1, SHADE);
+  for (const o of sleigh.entities()) disc(ctx, o.x, o.y - 1, o.shade, 1, SHADE);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalCompositeOperation = 'multiply';
   ctx.drawImage(lmC, 0, 0);
@@ -1561,6 +1577,10 @@ function render() {
       const o = e.sled.to;
       drawTinted(ctx, sled(e.sled.dir), Math.round(e.x) - 5, Math.round(e.y) - 3, col);
       if (o) { const n = 8, x0 = e.x + e.sled.dir * 5, y0 = e.y - 2; ctx.fillStyle = css([col[0] * 0.45, col[1] * 0.38, col[2] * 0.32]); for (let k = 0; k <= n; k++) ctx.fillRect(Math.round(x0 + (o.x - x0) * k / n), Math.round(y0 + (o.y - 5 - y0) * k / n + Math.sin(k / n * Math.PI) * 2), 1, 1); }
+    }
+    if (e.lines) {                                       // harness: a shaft and the reins, from the sleigh to the horse
+      ctx.fillStyle = css([col[0] * 0.3, col[1] * 0.25, col[2] * 0.22]);
+      for (const [ax, ay, bx, by, sag] of e.lines) { const n = Math.max(1, Math.abs(bx - ax), Math.abs(by - ay)); for (let k = 0; k <= n; k++) ctx.fillRect(Math.round(ax + (bx - ax) * k / n), Math.round(ay + (by - ay) * k / n + Math.sin(k / n * Math.PI) * sag), 1, 1); }
     }
     if (e.prop) {
       const r = Math.round(e.prop.r), bx = Math.round(e.prop.x), by = Math.round(e.prop.y) - r;
@@ -1650,6 +1670,8 @@ function render() {
     R(ctx, Math.round(p.x), Math.round(p.y), 1, 1, p.age < p.life * 0.5 ? '#ffd46e' : '#f2813a');
   }
   if (li.L > 0.01) for (const v of people) if (!v.hide && v.held === 'lantern') { ctx.globalAlpha = 0.9; disc(ctx, Math.round(v.x) + v.dir * 3, Math.round(v.y) - 5, 3, 3, warmth(0.16 * Lk)); R(ctx, Math.round(v.x) + (v.dir > 0 ? 3 : -4), Math.round(v.y) - 6, 2, 2, '#ffe9a8'); }
+  const dash = li.L > 0.01 && sleigh.lamp();
+  if (dash) { ctx.globalAlpha = 0.9; disc(ctx, dash.x, dash.y, 3, 3, warmth(0.16 * Lk)); R(ctx, dash.x, dash.y, 1, 1, '#ffe9a8'); }
   ctx.globalAlpha = 1;
   for (const n of notes) {                               // a tune on the air, or something carved on a tree
     const x = Math.round(n.x + Math.sin(n.age * 3 + n.ph) * 2), y = Math.round(n.y);
@@ -1793,6 +1815,7 @@ function poke(x, y, any) {
   const k = cats.find(o => over(o, 5, 8));
   if (k) { k.state = k.state === 'pile' ? 'pile' : 'bolt'; k.dir = -k.dir; Snd.boop(pan(k.x)); return true; }
   if (fox && over(fox, 6, 7)) { fox.pause = 1.2; fox.img = FOXI[x < fox.x ? 1 : 0]; const a = Math.atan2(fox.y - y, fox.x - x) || 1; fox.route = null; fox.tx = clamp(fox.x + Math.cos(a) * 70, 6, WW - 6); fox.ty = clamp(fox.y + Math.sin(a) * 30, 12, WH - 4); fox.nap = false; return true; }
+  if (sleigh.poke(x, y)) return true;
   const deerHit = herd.find(o => o.lag <= 0 && over(o, 8, 13));
   if (deerHit) { for (const o of herd) { o.run = true; o.route = null; o.wait = 0; o.goal = o.gate; o.stops = 0; } return true; }
   const b = birds.find(o => o.at && Math.abs(o.x - x) < 4 && Math.abs(o.y - 1 - y) < 4);
@@ -2030,7 +2053,7 @@ const MOMENT_PIC = {
   dugout: () => person(4, false, 'scoop', 0, 1), aurora: () => look('pine', 'young', 2).img, star: () => look('lantern', 'twin', 1).img, carols: () => person(1, false, 'front', 2, 1, 'book'), sleigh: () => look('gifts', 'wrapped', 1).img,
   walk: () => look('snowman', 'dapper', 2).img, together: () => person(6, false, 'side', 0, 1), sled: () => sled(1), cat: () => cat(1, 'sit', 1), bathe: () => person(2, false, 'bath', 0, 1), hare: () => hare('sit', 1), chase: () => FOXI[0],
   bear: () => bear('soak', 1), pike: () => person(3, false, 'front', 2, 1, 'pike'), wave: () => person(9, false, 'up', 0, 1), splat: () => person(2, true, 'throw', 0, 1), knock: () => look('cabin', 'new', 3, 0, 1).img, squirrel: () => squirrel(0, 1), box: () => FIND_PIC.box, deer: () => deer(true, 'up', 1), startle: () => deer(false, 'step', 1),
-  toll: () => BELL, dance: () => person(11, false, 'up', 0, 1), plunge: () => person(6, false, 'lie', 0, 1)
+  toll: () => BELL, dance: () => person(11, false, 'up', 0, 1), plunge: () => person(6, false, 'lie', 0, 1), ride: () => horse(0, 'stand', 1)
 };
 function buildNotes() {
   notesStale = false;
@@ -2197,6 +2220,7 @@ if (import.meta.env.DEV) window.diorama = {
   // run the scene for a while without drawing it, so a script does not have to wait for things to happen
   step(secs) { for (let t = 0; t < secs; t += 1 / 30) { if (playing) passTime(1 / 30); update(1 / 30); } bakeTrails(9999); showTime(); },
   wonder: k => k ? wonders.force(k) : wonders.act(), buried: () => wonders.spots(), at: () => ({ act: wonders.act(), cats: cats.filter(c => !c.hide).length, who: wonders.entities().map(e => [Math.round(e.x), Math.round(e.y)]) }),
+  ride: go => go ? sleigh.force() : sleigh.info(),
   weather(kind) { sky.set(kind); return WEATHERS; },
   sky: () => ({ kind: sky.kind, left: sky.left, day: sky.day, aurora: sky.aurora, drift: nearCells.reduce((n, i) => n + drift[i], 0) / (nearCells.length || 1) }),
   setDay(d, aurora) { sky.day = d; if (aurora !== undefined) sky.force = aurora; },
@@ -2207,7 +2231,7 @@ if (import.meta.env.DEV) window.diorama = {
 
 // The evening takes its time, since that is when people are out round the fire; the small hours hurry by.
 function passTime(dt) {
-  time += dt * (wonders.slow() || folk.slow() || (time > 22.6 || time < 6 ? 0.4 : 0.07));      // the night waits while something is going on in it
+  time += dt * (wonders.slow() || folk.slow() || sleigh.slow() || (time > 22.6 || time < 6 ? 0.4 : 0.07));      // the night waits while something is going on in it
   if (time >= 24) { time -= 24; sky.day++; }
 }
 let last = performance.now(), lastSave = last;
@@ -2226,7 +2250,7 @@ function frame(now) {
   update(dt);
   render();
   hud();
-  const who = cur.on && !drag ? personAt(wx(), wy()) : null;      // point at someone to see what they are up to
+  const who = cur.on && !drag ? personAt(wx(), wy()) || sleigh.who(wx(), wy()) : null;      // point at someone to see what they are up to
   if (who && who.doing) setStatus(who.name + ', ' + who.doing + '.');
   else if (now > sayUntil) setStatus(hint());
   else if (sayText) setStatus(sayText);

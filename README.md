@@ -34,7 +34,7 @@ Then open the address Vite prints (http://localhost:5173 by default). `npm run b
 
 ## Lifecycles
 
-Nothing you place stays as you placed it. Every item has a form and an age, and each form lists what it can become next, depending on time and on what is around it: a pine planted by a cabin door ends up decorated, one left with room to itself grows ancient and seeds a small grove, one in a crowded stand may die back to a snag and fall. There are 60 forms, 35 goings-on (things that happen rather than things that are) and 8 things buried under the snow.
+Nothing you place stays as you placed it. Every item has a form and an age, and each form lists what it can become next, depending on time and on what is around it: a pine planted by a cabin door ends up decorated, one left with room to itself grows ancient and seeds a small grove, one in a crowded stand may die back to a snag and fall. There are 60 forms, 36 goings-on (things that happen rather than things that are) and 8 things buried under the snow.
 
 - The Notes button opens the field notes: every form found so far, and a one-line clue for each one still hidden. Finding a new form is worth 3 snowflakes.
 - All of it is data in `src/life.js` (forms, timings, conditions, names, clues). The matching sprites are in `look()` in `src/sprites.js`.
@@ -47,6 +47,7 @@ Nothing you place stays as you placed it. Every item has a form and an age, and 
 - They dig out paths, relight lanterns, go carolling from door to door, walk out in pairs, and sit in the hot spring once it has been found.
 - Children build snow forts, ride sleds, roll their own snowmen, make snow angels, ride the swing, and have snowball fights with each other or with whoever walks by.
 - Unfinished work stays in the scene (logs still to carry, a half-laid fire), and whoever is free next takes it up.
+- Some afternoons a horse and sleigh comes by, bells first. It pulls up among the houses, whoever is free runs out and climbs in, and it takes them on a long loop round the village and back before going on its way. Its runners leave a track.
 - There are six house designs in several colours; none repeats until all six are used.
 
 ## What the village builds
@@ -68,6 +69,7 @@ All sound is synthesised in the browser with Web Audio; there are no audio files
 - `src/folk.js`: the villagers, their jobs, and their dogs
 - `src/sky.js`: weather, the moon, northern lights, reflections in the ice
 - `src/wonders.js`: what is buried, wild visitors, and the rare nights
+- `src/sleigh.js`: the horse and sleigh that comes by, and the rounds it takes
 - `src/worlds.js`: the saved worlds, and the New and Open panels
 - `src/life.js`: what each item turns into over time, and when
 - `src/route.js`: route finding (A*) for people and animals
@@ -76,7 +78,7 @@ All sound is synthesised in the browser with Web Audio; there are no audio files
 - `src/sprites.js`: the rest of the pixel art, drawn in code
 - `src/audio.js`: the music and sound effects
 - `src/util.js`: drawing and noise helpers
-- `tools/`: scripts that drive the game in headless Chrome and take screenshots (`npm run snap`, `npm run village`, `npm run worlds`, `npm run purse` and `npm run works`, with the dev server running)
+- `tools/`: scripts that drive the game in headless Chrome and take screenshots (`npm run snap`, `npm run village`, `npm run worlds`, `npm run purse`, `npm run works` and `npm run sleigh`, with the dev server running)
 - `legacy/artifact-v2.html`: the earlier single-file diorama, kept for reference
 
 `CLAUDE.md` has the working notes: how the code fits together, how to check a change, and how to add a new item or form.

@@ -245,7 +245,8 @@ export const MOMENTS = {
   box: { name: 'The box opened', clue: 'Two things under the snow that belong together.' },
   toll: { name: 'The bell', clue: 'Noon, and every bird in the air at once.' },
   dance: { name: 'A dance at the hall', clue: 'Some evenings everyone has somewhere to be.' },
-  plunge: { name: 'Out of the heat', clue: 'Very hot, then very cold, on purpose.' }
+  plunge: { name: 'Out of the heat', clue: 'Very hot, then very cold, on purpose.' },
+  ride: { name: 'A sleigh ride', clue: 'Two people at home, a fine afternoon, and bells.' }
 };
 
 // Things lost under the snow. Each is somewhere on the map, and gives itself away with a glint once the land is yours.

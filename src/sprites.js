@@ -247,6 +247,33 @@ export const bear = (pose, dir) => oneOf('bear' + pose, dir, () => sprite({
 }[pose], { ...BEAR, w: '#8fc0c6', W: '#bfe0e2' }));
 // A sled, seen from the side, and the rope goes on when it is drawn.
 export const sled = dir => oneOf('sled', dir, () => sprite(['.........r', 'bbbbbbbb.r', '.b....b.r.', 'rrrrrrrrr.'], { b: '#b08a68', r: '#a8443f' }));
+// The horse that brings the sleigh by, in harness: standing, and two frames of a trot. Each world has its own (bay, black, dun or chestnut).
+const COATS = [['#7a4f38', '#5c3a2a', '#2a211d'], ['#45404a', '#2f2b35', '#1c1a20'], ['#b98a52', '#96703f', '#efe2c6'], ['#9a5c3a', '#77442a', '#d9b98a']];
+const HORSE = ['.............e.e...', '............mbbb...', '...........mmbkbb..', '..........mmbb.bbb.', '..........mmbb..bn.', '.t.bbbbccbbbcbb....', 'tt.bbbbbhbbbbgb....', 'tt.bbbbbhbbbbc.....', 't..bBBBBhBBBbb.....'];
+const HLEGS = {
+  stand: ['...bB......bB......', '...b.B.....b.B.....', '...b.B.....b.B.....', '...k.k.....k.k.....'],
+  trot0: ['...bB......bB......', '..b..B.....b..B....', '.b....B...b....B...', '.k....k...k....k...'],
+  trot1: ['...bB......bB......', '....bB.....bB......', '....Bb.....Bb......', '....kk.....kk......']
+};
+export const horse = (coat, pose, dir) => oneOf('horse' + coat + pose, dir, () => {
+  const [b, B, m] = COATS[coat % COATS.length];
+  return sprite(HORSE.concat(HLEGS[pose]), { b, B, m, t: m, e: B, k: '#1c1a20', n: '#3a2a26', c: '#a8443f', g: '#e0b85a', h: '#3a2f2a' });
+});
+// The sleigh it pulls, with its driver on the box and a lantern on the dash. Passengers are drawn behind it, so its side hides their knees.
+export const cutter = dir => oneOf('cutter', dir, () => sprite([
+  '.................HHH.......',
+  '.................HFF.......',
+  '.................wFF...L...',
+  'gg..............SSSS...k...',
+  'rRg..............CCCq..gg..',
+  'rRr..............CCC...rRg.',
+  'rggggggggggggggggggggggggr.',
+  'rrrrrrrrrrrrrrrrrrrrrrrrrr.',
+  '.rrrrrrrrrrrrrrrrrrrrrrrr.k',
+  '..dddddddddddddddddddddd..k',
+  '...k.........k.......k...k.',
+  '.kkkkkkkkkkkkkkkkkkkkkkkk..'
+], { r: '#a8443f', R: '#c05a4c', d: '#86343a', g: '#d9b25a', k: '#3a3640', H: '#5a4636', F: '#e0b592', w: '#e9e4da', S: '#c99a45', C: '#2f565d', q: '#8a6a52', L: '#f0e2a8' }));
 // A sleigh and eight, as a shadow.
 export const SLEIGH = (() => {
   const c = mk(104, 20), g = c.getContext('2d'), d = sprite(['..........x.x.', '..........xx..', 'x........xxxx.', '.xxxxxxxxxxxxx', '.xxxxxxxxxx...', '.xx....xx.....', 'x.......xx....'], { x: '#0b1230' });

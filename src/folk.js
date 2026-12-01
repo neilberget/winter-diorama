@@ -59,7 +59,7 @@ export function makeFolk(W) {
     v.img = person(v.who, v.kid, name, f || 0, v.dir, carry);
   }
   function walkPose(v, dx, dy) {
-    const f = Math.floor(W.clock() * (v.kid ? 6.5 : 5)) % 2;
+    const f = Math.floor(W.clock() * (v.kid ? 6.5 : 5) * (v.haste || 1)) % 2;
     if (Math.abs(dy) > Math.abs(dx) * 1.1) pose(v, dy < 0 ? 'back' : 'front', f);
     else { v.dir = dx < 0 ? -1 : 1; pose(v, 'side', f); }
   }
@@ -85,7 +85,7 @@ export function makeFolk(W) {
         if (v.wait > 0) { v.wait -= v.dt; pose(v, 'front', 2); yield; continue; }
         if (!v.route) v.route = W.routeTo(v, x, y);
         const ox = v.x, oy = v.y;
-        let left = W.pace(v.x, v.y) * (v.kid ? 1.12 : 1) * (v.carry === 'log' ? 0.85 : 1) * v.dt;
+        let left = W.pace(v.x, v.y) * (v.kid ? 1.12 : 1) * (v.carry === 'log' ? 0.85 : 1) * (v.haste || 1) * v.dt;
         while (left > 0 && v.route.length) {
           const [px, py] = v.route[0], d = Math.hypot(px - v.x, py - v.y);
           hx = hx * 0.8 + (px - v.x) * 0.2; hy = hy * 0.8 + (py - v.y) * 0.2;
@@ -134,7 +134,9 @@ export function makeFolk(W) {
       while (!toward(v, d.x, d.y, 8 * v.dt)) { pose(v, 'front', Math.floor(W.clock() * 5) % 2); c.door = 1; yield; }
       for (let k = 0; job && k < 4; k++) {               // one thing often leads to another before going in
         v.doing = job.doing;
-        yield* job.run();
+        // carried through, unless called away while still on the way there with empty hands (see sleighCall)
+        const run = job.run();
+        try { for (let s = run.next(); !s.done; s = run.next()) { if (v.asked && v.asked.now && v.walking && !v.carry && !v.at) break; yield; } } finally { run.return(); }
         v.carry = null; v.at = null; v.z = 0;
         job = v.asked && !v.asked.off ? v.asked : rand() < 0.45 && !asleep(v) && W.storm() < 0.5 ? choose(v) : null;
         v.asked = null;
@@ -173,6 +175,8 @@ export function makeFolk(W) {
     if (W.aurora() > 0.6 && !asleep(v) && rand() < 0.6) { add(1, 'watching the sky', () => skywatch(v)); return out; }
     if (carol ? carol.join && carol.all.length < 7 && near(carol.lead, 300) : W.tonight() === 'carols' && !v.kid && h > 17.5 && h < 20 && W.cabins().length > 1 && W.people().filter(o => !o.hide || !asleep(o)).length > 2)
       add(carol ? 60 : 90, 'out carolling', () => carolling(v));
+    const ride = W.sleigh().call();                      // the horse is standing, and there is a seat
+    if (ride && v.rode !== ride.visit && near(ride.stop, 240) && W.sleigh().room(ride, v) >= 0) add(v.kid ? 60 : 30, 'off for a sleigh ride', () => sleighRide(v, ride));
     const bath = items.find(i => i.type === 'spring' && near(i, 300));
     if (bath && W.people().filter(o => o.at === bath).length < 4 && h > 9) add(W.snowing() > 0.6 || eve ? 5 : 2, 'off to the hot spring', () => bathe(v, bath));
 
@@ -771,6 +775,46 @@ export function makeFolk(W) {
     } finally { pact.off = true; }
   }
 
+  /* a turn in the sleigh, when the horse comes by (src/sleigh.js has the horse): out to it, up over the side, round and back */
+  function* sleighRide(v, call, k = W.sleigh().claim(call, v)) {
+    if (k < 0) return;                                   // full, or gone, since they made up their mind
+    const S = W.sleigh();
+    try {
+      const at = S.side(k);
+      v.haste = 1.7;                                     // at a run: nobody wants to be the one it left without
+      if (!(yield* walk(v, at.x, at.y, call))) return;
+      v.haste = 0;
+      for (let t = 0; t < 0.35; t += v.dt) { const s = S.seat(k), u = t / 0.35; v.x = s.x; v.y = at.y + (s.y - at.y) * u; v.z = s.z * u; pose(v, 'back', 2); yield; }
+      call.on.add(v); v.riding = true; v.rode = call.visit;
+      let cheer = 0;
+      while (!call.over) {                               // sitting tight, and now and then both arms in the air
+        const s = S.seat(k);
+        if (cheer > 0) cheer -= v.dt; else if (s.moving && rand() < v.dt * (v.kid ? 0.3 : 0.07)) cheer = 0.9;
+        const up = cheer > 0 || v.greet > 0;
+        v.x = s.x; v.y = s.y; v.dir = s.dir; v.z = s.z - (v.kid && k < 2 ? 1 : 0) - (up ? (v.kid ? 1 : 2) : 0);
+        pose(v, up ? 'up' : 'sit', 0); yield;
+      }
+      v.riding = false;                                  // and down again on the near side, a step clear of the runners
+      for (let t = 0, y = Math.round(v.y), z = v.z; t < 0.35; t += v.dt) { const u = t / 0.35; v.y = y + 7 * u; v.z = z * (1 - u); pose(v, 'front', 2); yield; }
+      v.z = 0;
+      W.earn(5, v.x, v.y - 12);
+      yield* rest(v, 1 + rand() * 1.5, v.kid ? 'up' : 'front', v.kid ? 0 : 2);
+    } finally { if (call.seats[k] === v) call.seats[k] = null; call.on.delete(v); v.riding = false; v.haste = 0; v.z = 0; }
+  }
+  // The sleigh has pulled up: whoever is nearby and has not been round yet is asked over to it. That is anyone indoors
+  // and awake, and anyone out of doors who is only on the way somewhere, with nothing in their hands: whatever it was
+  // can wait (life() drops it). Nearest first, and children before their parents. Each has a seat kept from the
+  // moment of asking.
+  function sleighCall(call) {
+    const idle = v => v.hide ? !v.guest : v.walking && !v.homeward && !v.carry && !v.at && !v.foe && !v.prop && !v.caroller && !v.riding && v.doing !== 'off for a sleigh ride';
+    const free = W.people().filter(v => idle(v) && !v.asked && !asleep(v) && v.rode !== call.visit && dist(v, call.stop) < 240);
+    free.sort((a, b) => dist(a, call.stop) - dist(b, call.stop) || b.kid - a.kid);
+    for (const v of free) {
+      const k = W.sleigh().claim(call, v);
+      if (k >= 0) v.asked = { now: true, get off() { return call.dead; }, doing: 'off for a sleigh ride', run: () => sleighRide(v, call, k) };
+    }
+  }
+
   /* carols: whoever starts it waits for company, and they go from door to door */
   let carol = null;
   const PLACES = [[0, 9], [-7, 11], [7, 11], [-13, 9], [13, 9], [-4, 15], [5, 15]];
@@ -1133,7 +1177,7 @@ export function makeFolk(W) {
       // touched: whatever they were doing waits while they look up and wave (or, being seven, throw something)
       if (v.greet > 0 && !v.hide) {
         v.greet -= dt;
-        if (v.bath || v.ice) v.gen.next();
+        if (v.bath || v.ice || v.riding) v.gen.next();
         else if (v.kid && v.greet > 1.1) pose(v, 'bend', 0);
         else if (v.kid) { if (!v.thrown) { v.thrown = true; W.atYou(v); } pose(v, 'throw', v.greet > 0.8 ? 0 : 1); }
         else pose(v, Math.floor(W.clock() * 5) % 2 ? 'up' : 'front', Math.floor(W.clock() * 5) % 2 ? 0 : 2);
@@ -1164,5 +1208,5 @@ export function makeFolk(W) {
   }
 
   // the evening waits for carol singers, and for a dance
-  return { update, settle, leave, balls, doorOf, asleep, knock, slow: () => carol && W.hour() > 17 ? 0.035 : dancing && W.hour() > 17 ? 0.022 : 0 };
+  return { update, settle, leave, balls, doorOf, asleep, knock, sleighCall, slow: () => carol && W.hour() > 17 ? 0.035 : dancing && W.hour() > 17 ? 0.022 : 0 };
 }
