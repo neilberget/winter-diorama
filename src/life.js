@@ -182,7 +182,7 @@ export const LIFE = {
     }
   },
   // What a village of three households or more builds for itself, a load at a time (src/works.js, and `build` in
-  // src/folk.js). Which comes first depends on what there is most of within reach: boulders, trees or water.
+  // src/folk.js). Which comes first depends on what there is most of within reach: boulders, trees, water or families.
   belfry: {
     title: 'Bell tower', start: 'site',
     forms: {
@@ -205,6 +205,14 @@ export const LIFE = {
       site: { name: 'A plot by the water', clue: 'Three households, and ice or warm water close by.' },
       rising: { name: 'Log walls', clue: 'One course of logs on another.' },
       built: { name: 'Sauna', clue: 'A stove, a bench, and a bucket of snow.' }
+    }
+  },
+  barn: {
+    title: 'Barn', start: 'site',
+    forms: {
+      site: { name: 'A plot at the edge of the village', clue: 'Three households, and a homestead or two among them.' },
+      rising: { name: 'A barn going up', clue: 'A frame of posts and rafters, then the boards.' },
+      built: { name: 'Barn', clue: 'Doors hung, hay in the loft. It will not stand empty.' }
     }
   }
 };
@@ -246,7 +254,10 @@ export const MOMENTS = {
   toll: { name: 'The bell', clue: 'Noon, and every bird in the air at once.' },
   dance: { name: 'A dance at the hall', clue: 'Some evenings everyone has somewhere to be.' },
   plunge: { name: 'Out of the heat', clue: 'Very hot, then very cold, on purpose.' },
-  ride: { name: 'A sleigh ride', clue: 'Two people at home, a fine afternoon, and bells.' }
+  ride: { name: 'A sleigh ride', clue: 'Two people at home, a fine afternoon, and bells.' },
+  stock: { name: 'Company for the barn', clue: 'An empty barn, and a day or two.' },
+  feed: { name: 'Feeding time', clue: 'First thing, and again before dark.' },
+  perch: { name: 'King of the castle', clue: 'A goat, and a boulder not far from the barn.' }
 };
 
 // Things lost under the snow. Each is somewhere on the map, and gives itself away with a glint once the land is yours.

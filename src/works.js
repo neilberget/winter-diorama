@@ -1,4 +1,5 @@
-// What a village builds for itself once it has grown: a bell tower of stone, a timber hall, a sauna by the water.
+// What a village builds for itself once it has grown: a bell tower of stone, a timber hall, a sauna by the water,
+// a barn for the animals (which are in src/stock.js).
 // Nobody places these. The people who live here pace out a plot, carry what it needs to it a load at a time, and it
 // goes up over several days (src/folk.js has the work; this file has what each one needs and what it looks like).
 //
@@ -8,10 +9,12 @@ import { mk, R, hash2, sprite } from './util.js';
 import { slope, eaves, stones, chimney, gableRoof, gableEdge, windowAt, doorAt, panes } from './cabins.js';
 
 // loads: how many it takes in all. site: how many are carried before anything stands. needs: what a load is.
+export const BARN_LAMP = [45, 42];                         // the lamp by the barn doors, on its sheet (main.js lights the snow under it)
 export const WORKS = {
   belfry: { loads: 16, site: 4, needs: 'stone' },
   hall: { loads: 22, site: 5, needs: 'log' },
-  sauna: { loads: 12, site: 3, needs: 'log' }
+  sauna: { loads: 12, site: 3, needs: 'log' },
+  barn: { loads: 18, site: 4, needs: 'log' }
 };
 export const workForm = (type, n) => n >= WORKS[type].loads ? 'built' : n >= WORKS[type].site ? 'rising' : 'site';
 
@@ -173,9 +176,79 @@ function sauna(form, n) {
   return c;
 }
 
+/* ---------- the barn ---------- */
+// Its gable end faces the village: red boards, white trim, two big doors and a hayloft over them.
+const BNW = 64, BNH = 61;                                  // its foot is row 58
+const BARN_DOOR = [22, 40, 20, 19], BARN_PANES = [[12, 47, 5, 5], [47, 47, 5, 5]];
+const RED = ['#a5483f', '#8f3a33', '#74302b'], TRIM = '#e9e4da', TRIM2 = '#c4bfb6';
+const B_TOP = 14, B_ROWS = 20, B_HW = 30;                   // the gable: where it starts, how many rows, how far the roof reaches at the eaves
+function barnWalls(g) {
+  for (let j = 0; j < 45; j++) {
+    const w = Math.min(24, Math.max(0, Math.round(B_HW * (j + 1) / B_ROWS) - 3));
+    for (let i = -w; i < w; i++) R(g, 32 + i, B_TOP + j, 1, 1, (i + 64) % 4 === 0 ? RED[2] : (i + 64) % 4 === 2 && hash2(i, j >> 3) < 0.3 ? RED[0] : RED[1]);
+  }
+  R(g, 46, 32, 10, 27, 'rgba(30,16,20,0.2)');              // the far end of the wall falls away from the light
+  for (const x of [8, 54]) { R(g, x, 33, 2, 26, TRIM); R(g, x + 1, 33, 1, 26, TRIM2); }
+  // the hayloft: an open hatch with hay in it, and the beam the bales go up on
+  R(g, 27, 21, 10, 10, TRIM); R(g, 28, 22, 8, 8, '#3b2422'); R(g, 28, 26, 8, 4, '#d9b860'); R(g, 29, 25, 4, 1, '#ecd589'); R(g, 34, 26, 2, 1, '#b9953f'); R(g, 30, 28, 3, 1, '#b9953f');
+  R(g, 31, 17, 2, 2, W4); R(g, 32, 19, 1, 2, '#bfae93');
+  // the doors, each braced with a cross
+  R(g, 21, 39, 22, 20, TRIM); R(g, 22, 40, 20, 19, RED[1]); R(g, 31, 40, 2, 19, RED[2]);
+  for (const x0 of [22, 33]) {
+    for (let k = 0; k < 19; k++) { const d = Math.round(k * 8 / 18); R(g, x0 + d, 40 + k, 1, 1, TRIM); R(g, x0 + 8 - d, 40 + k, 1, 1, TRIM2); }
+    R(g, x0, 40, 9, 1, TRIM); R(g, x0, 58, 9, 1, TRIM2);
+  }
+  R(g, 30, 49, 1, 2, '#3a302b'); R(g, 33, 49, 1, 2, '#3a302b');
+  for (const p of BARN_PANES) windowAt(g, p, TRIM, false);
+  panes(g, 0, 0, BARN_PANES, false);
+  // a lamp on its bracket by the door
+  R(g, BARN_LAMP[0] - 1, BARN_LAMP[1] - 1, 3, 1, '#2b2f3f'); R(g, BARN_LAMP[0], BARN_LAMP[1], 2, 3, '#2b2f3f'); R(g, BARN_LAMP[0], BARN_LAMP[1] + 1, 2, 1, '#aeb9cc');
+}
+function barnDone() {
+  const c = mk(BNW, BNH), g = c.getContext('2d');
+  gableRoof(g, 32, B_TOP, B_HW, B_ROWS, 10, 5);
+  barnWalls(g);
+  gableEdge(g, 32, B_TOP, B_HW, B_ROWS, TRIM, TRIM2);
+  R(g, 27, 20, 10, 1, SN); R(g, 44, 40, 3, 1, SN); R(g, 11, 53, 7, 1, SN); R(g, 46, 53, 7, 1, SS);
+  for (let x = 9; x < 55; x++) {                           // snow blown up against the foot of the wall, but not in the doorway
+    if (x > 19 && x < 44) continue;
+    const n = Math.sin(x * 0.7) + Math.sin(x * 0.23 + 2);
+    if (n > 0.1) R(g, x, 58, 1, 1, SN);
+    if (n > 0.9) R(g, x, 57, 1, 1, SN);
+  }
+  R(g, 21, 59, 22, 1, '#9a7a58'); R(g, 21, 60, 22, 1, '#6f5340');                      // a ramp of planks up to the doors
+  for (const [x, y, l] of [[18, 59, 2], [44, 59, 3], [46, 60, 2], [16, 60, 1]]) R(g, x, y, l, 1, '#d9b860');      // and wisps of hay about
+  return c;
+}
+function barn(form, n) {
+  if (form === 'built') return barnDone();
+  const c = mk(BNW, BNH), g = c.getContext('2d');
+  if (form === 'site') { stakes(g, 7, 56, 44, 59); logPile(g, 14, 58, Math.min(6, 1 + n)); return c; }
+  const p = (n - WORKS.barn.site) / (WORKS.barn.loads - WORKS.barn.site), walls = mk(BNW, BNH), wg = walls.getContext('2d');
+  barnWalls(wg);
+  wg.clearRect(BARN_DOOR[0] - 1, BARN_DOOR[1] - 1, BARN_DOOR[2] + 2, BARN_DOOR[3] + 1);      // no doors hung yet
+  // the frame first: posts, a beam across their heads, then a pair of rafters and the post under the ridge
+  const raft = Math.max(0, Math.min(1, (p - 0.22) / 0.2));
+  if (raft >= 1) { R(g, 31, B_TOP + 2, 2, 19, W3); R(g, 31, B_TOP + 2, 1, 19, W1); }
+  if (p > 0.88) for (let d = 10; d >= 1; d--) for (let j = 0; j < B_ROWS; j++) {            // and last the roof boards, bare until it snows
+    const w = Math.round(B_HW * (j + 1) / B_ROWS), y = B_TOP + j - d;
+    for (let i = -w; i < w; i++) if (d === 10 || j === B_ROWS - 1 || Math.abs(i) >= w - 3) R(g, 32 + i, y, 1, 1, i < 0 ? ((i + 64) % 4 ? BARE : W3) : (i + 64) % 4 ? W2 : W3);
+  }
+  for (let j = B_ROWS - 1; j >= B_ROWS * (1 - raft); j--) { const w = Math.round(B_HW * (j + 1) / B_ROWS) - 3; R(g, 32 - w - 2, B_TOP + j, 3, 1, W1); R(g, 32 + w - 1, B_TOP + j, 3, 1, W3); }
+  const posts = Math.ceil(Math.min(1, (p + 0.04) / 0.18) * 4);
+  [8, 54, 20, 42].slice(0, posts).forEach(x => { R(g, x, 34, 2, 25, W3); R(g, x, 34, 1, 25, W1); });
+  if (p > 0.18) { R(g, 8, 33, 48, 2, W4); R(g, 8, 33, 48, 1, W2); }
+  const rows = Math.round(Math.max(0, Math.min(1, (p - 0.42) / 0.42)) * 45);
+  raise(g, walls, 8, 48, 58, rows);
+  if (rows > 2 && rows < 45) for (let x = 8; x < 56; x++) if (hash2(x, rows) < 0.4) g.clearRect(x, 59 - rows, 1, 1);      // the top board is never even
+  logPile(g, 1, 60, 3);
+  return c;
+}
+
 /* ---------- what main.js needs to know about each ---------- */
 // wall: the part of the ground it stands on, as [rx, ry, how far above its foot], which nobody can walk through.
 // at: where to stand to work on it or go in, from its foot. panes: windows that can be lit. chim: where smoke leaves.
+// glow: pixels that shine after dark, as [x, y, colour] (with two more numbers, as on the barn's lamp, they have a halo).
 const kept = new Map();
 export function workLook(type, form, n = 0) {
   const K = WORKS[type], mid = (K.site + K.loads) >> 1;      // asked for with no count (the field notes): half way up
@@ -188,6 +261,10 @@ export function workLook(type, form, n = 0) {
   } else if (type === 'hall') {
     L = { img: hall(form, k), ax: 42, ay: 60, hw: 36, wall: [37, 11, 8], at: [0, 5] };
     if (form === 'built') Object.assign(L, { box: { dx: -36, dy: -18, w: 72, d: 18, h: 22 }, panes: HALL_PANES, doorAt: HALL_DOOR, chim: [hallDone().chim[0] - 42, hallDone().chim[1] - 60] });
+  } else if (type === 'barn') {
+    L = { img: barn(form, k), ax: 32, ay: 59, hw: 25, wall: [25, 10, 7], at: [0, 4] };
+    if (form === 'built') Object.assign(L, { box: { dx: -24, dy: -16, w: 48, d: 16, h: 30 }, panes: BARN_PANES, doorAt: BARN_DOOR,
+      glow: [[BARN_LAMP[0], BARN_LAMP[1] + 1, '#ffd98a', 0, 0], [BARN_LAMP[0] + 1, BARN_LAMP[1] + 1, '#f7b65c', 0, 1]] });
   } else {
     L = { img: sauna(form, k), ax: 23, ay: 39, hw: 16, wall: [17, 7, 5], at: [-10, 4] };
     if (form === 'built') Object.assign(L, { box: { dx: -17, dy: -12, w: 32, d: 12, h: 15 }, panes: SAUNA_PANES, doorAt: SAUNA_DOOR, chim: [31 - 23, 1 - 39] });

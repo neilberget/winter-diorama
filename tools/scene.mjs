@@ -47,3 +47,13 @@ export function villageSave() {
   for (let c = 3; c <= 6; c++) for (let r = 1; r <= 5; r++) plots.push([c, r]);
   return { ...demoSave({ items, plots }), time: 7.5 };
 }
+
+// The same village with families in it, which is what makes it want a barn. With `stood` (seconds), the barn is
+// there already and has stood that long: 600 is long enough for all of its animals to have come.
+export function farmSave(stood) {
+  const save = villageSave();
+  for (const i of save.items) if (i[0] === 'cabin' && i[4] !== 'lodge') i[4] = 'homestead';
+  save.items.push(['rock', 430, 372, 901, 'rock', 0, 0]);
+  if (stood !== undefined) save.items.push(['barn', 480, 366, 903, 'built', stood, 18]);
+  return save;
+}

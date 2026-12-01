@@ -19,7 +19,7 @@ import { clamp, hash2 } from './util.js';
 
 // How much someone out of doors is worth watching, by what they are doing (the first that their label contains).
 const KEEN = [['carolling', 8], ['presents', 7], ['bonfire', 6.5], ['snowball', 6], ['by the fire', 6], ['sled', 6], ['skating', 5.5], ['dance', 5], ['fort', 5], ['snowman', 5],
-  ['angel', 5], ['tower', 5], ['hall', 5], ['plot', 5], ['lights', 5], ['hot spring', 5], ['swing', 4.5], ['fishing', 4.5], ['firewood', 4.5], ['sauna', 4.5], ['fire', 4.5],
+  ['angel', 5], ['tower', 5], ['hall', 5], ['plot', 5], ['lights', 5], ['hot spring', 5], ['swing', 4.5], ['fishing', 4.5], ['firewood', 4.5], ['sauna', 4.5], ['fire', 4.5], ['barn', 5], ['animals', 5.5], ['hello', 5],
   ['no good', 4.5], ['together', 4], ['digging', 4], ['seedling', 4], ['sky', 4], ['playing', 3.5]];
 // How long the builder waits between one thing and the next, in seconds: at least, at most. This is what sets how fast
 // a clearing grows once it has an income; the purse is rarely what holds it back after the first quarter of an hour.
@@ -411,7 +411,7 @@ export function makeKiosk(G) {
       const f = it.form, up = (it.h || 12) * 0.4;
       if (it.type === 'fire' && f === 'lit') add(6 + Math.min(3, around(folk, it.x, it.y, 40)), 'fire', it, 8);
       else if (it.type === 'cabin') add(dark ? 2.2 : 1.6, 'cabin', it, 18);
-      else if (it.type === 'belfry' || it.type === 'hall' || it.type === 'sauna') add(f !== 'built' ? 3 : it.inside ? 5.5 : 2.5, 'work', it, 16);
+      else if (it.type === 'belfry' || it.type === 'hall' || it.type === 'sauna' || it.type === 'barn') add(f !== 'built' ? 3 : it.inside ? 5.5 : it.hay ? 5 : it.out ? 2.5 + Math.min(1.5, it.out * 0.25) : 2.5, 'work', it, it.out ? 4 : 16);      // a barn's yard, when its animals are out in it
       else if (it.type === 'pond') add(f === 'fresh' || f === 'drifted' ? 1.4 : 2, 'pond', it, 0);
       else if (it.type === 'spring') add(2.5, 'spring', it, 0);
       else if (f === 'festive') add(dark ? 2.6 : 1.6, 'tree', it, up);

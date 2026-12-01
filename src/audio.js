@@ -383,6 +383,41 @@ export const Snd = {
     const t = ac.currentTime + 0.02, m = [62, 66, 69, 73, 76][Math.floor(Math.random() * 5)] + 12;
     tone('sine', mtof(m), t, 1.4, 0.02, 2.6, sfxG, sfxWet, Math.random() - 0.5); tone('sine', mtof(m) * 1.003, t, 1.6, 0.016, 2.4, sfxG, sfxWet, Math.random() - 0.5);
   },
+  /* the barn's animals. v is how loud, 0 to 1: one that is touched speaks up, one in the background keeps it down */
+  baa(x, v = 1, n = 0) {                                  // a sheep: one wavering note, each in its own voice
+    if (!live()) return;
+    const t = ac.currentTime + 0.01, pan = pos(x), f = [470, 410, 350][n % 3] * (0.97 + Math.random() * 0.06);
+    for (let i = 0; i < 5; i++) { tone('sawtooth', f * (i % 2 ? 1.05 : 1), t + i * 0.085, 0.03, 0.02 * v, 0.1, sfxG, sfxWet, pan, f * 0.93); tone('triangle', f * (i % 2 ? 1.05 : 1), t + i * 0.085, 0.03, 0.045 * v, 0.1, sfxG, null, pan, f * 0.93); }
+  },
+  bleat(x, v = 1) {                                       // a goat: higher, shorter, and more of a complaint
+    if (!live()) return;
+    const t = ac.currentTime + 0.01, pan = pos(x), f = 640 + Math.random() * 50;
+    for (let i = 0; i < 6; i++) { tone('sawtooth', f * (i % 2 ? 1.08 : 1), t + i * 0.055, 0.015, 0.018 * v, 0.06, sfxG, sfxWet, pan, f * 0.9); tone('triangle', f * (i % 2 ? 1.08 : 1), t + i * 0.055, 0.015, 0.04 * v, 0.06, sfxG, null, pan, f * 0.9); }
+  },
+  moo(x, v = 1) {                                         // a cow: low, up a little, and a long way down
+    if (!live()) return;
+    const t = ac.currentTime + 0.01, pan = pos(x);
+    tone('triangle', 132, t, 0.18, 0.1 * v, 0.35, sfxG, sfxWet, pan, 176); tone('triangle', 176, t + 0.5, 0.05, 0.1 * v, 0.75, sfxG, sfxWet, pan, 118);
+    tone('sawtooth', 132, t, 0.18, 0.016 * v, 0.35, sfxG, null, pan, 176); tone('sawtooth', 176, t + 0.5, 0.05, 0.016 * v, 0.75, sfxG, null, pan, 118);
+  },
+  bray(x, v = 1) {                                        // a donkey: in on the high note, out on the low one, twice
+    if (!live()) return;
+    const t = ac.currentTime + 0.01, pan = pos(x);
+    for (const d of [0, 0.62]) {
+      tone('sawtooth', 560, t + d, 0.05, 0.02 * v, 0.2, sfxG, sfxWet, pan, 760); tone('triangle', 560, t + d, 0.05, 0.04 * v, 0.2, sfxG, null, pan, 760);
+      tone('sawtooth', 300, t + d + 0.27, 0.04, 0.026 * v, 0.3, sfxG, sfxWet, pan, 210); tone('triangle', 300, t + d + 0.27, 0.04, 0.05 * v, 0.3, sfxG, null, pan, 210);
+    }
+  },
+  cluck(x, v = 1) {
+    if (!live()) return;
+    const t = ac.currentTime + 0.01, pan = pos(x);
+    for (let i = 0; i < 3; i++) tone('triangle', 780 + Math.random() * 260, t + i * 0.12 + Math.random() * 0.03, 0.004, 0.05 * v, 0.045, sfxG, sfxWet, pan, 520);
+  },
+  crow(x, v = 1) {                                        // the cock, at first light: four notes, and the last one held
+    if (!live()) return;
+    const t = ac.currentTime + 0.01, pan = pos(x);
+    for (const [d, f, f2, len] of [[0, 620, 760, 0.1], [0.16, 820, 860, 0.09], [0.3, 800, 840, 0.12], [0.48, 980, 640, 0.55]]) { tone('sawtooth', f, t + d, 0.02, 0.016 * v, len, sfxG, sfxWet, pan, f2); tone('triangle', f, t + d, 0.02, 0.045 * v, len, sfxG, sfxWet, pan, f2); }
+  },
   bark(x) {
     if (!live()) return;
     const t = ac.currentTime + 0.01, pan = pos(x);

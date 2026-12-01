@@ -2,9 +2,9 @@
 // Things you place bring the scene to life (a cabin brings a villager, pines bring birds, enough trees bring a fox),
 // that life earns snowflakes, and snowflakes buy new kinds of things and more land.
 import { mk, R, disc, hash2, fbm, bayer, css, mix, clamp, tag, text, textW } from './util.js';
-import { FOXI, BIRD, pondD, pondR, PRX, PRY, springD, SRX, SRY, ICONS, FLAKE_URL, SIGN, SIGN_ON, FIND_PIC, look, person, dog, deer, cat, hare, bear, squirrel, sled, horse, flames } from './sprites.js';
+import { FOXI, BIRD, pondD, pondR, PRX, PRY, springD, SRX, SRY, ICONS, FLAKE_URL, SIGN, SIGN_ON, FIND_PIC, look, person, dog, deer, cat, hare, bear, squirrel, sled, horse, flames, stock as stockPic } from './sprites.js';
 import { STYLES, panes, openDoor } from './cabins.js';
-import { WORKS, workForm, BELL } from './works.js';
+import { WORKS, workForm, BELL, BARN_LAMP } from './works.js';
 import { makeFolk } from './folk.js';
 import { LIFE, MOMENTS, FINDS, FORM_COUNT } from './life.js';
 import { Snd } from './audio.js';
@@ -12,6 +12,7 @@ import { findRoute } from './route.js';
 import { makeSky, WEATHERS } from './sky.js';
 import { makeWonders } from './wonders.js';
 import { makeSleigh } from './sleigh.js';
+import { makeStock } from './stock.js';
 import { makeKiosk } from './kiosk.js';
 import { Worlds, makeWorldPanels } from './worlds.js';
 
@@ -52,7 +53,8 @@ const SPEC = {
   // built by the village as a whole (src/works.js); the footprint leaves room to work round it
   belfry:   { rx: 16, ry: 8,  cy: -3, max: 1 },
   hall:     { rx: 42, ry: 14, cy: -8, max: 1 },
-  sauna:    { rx: 24, ry: 10, cy: -5, max: 1 }
+  sauna:    { rx: 24, ry: 10, cy: -5, max: 1 },
+  barn:     { rx: 34, ry: 16, cy: 0,  max: 1 }                // and, in front of the doors, the start of a yard
 };
 // What each kind costs to unlock, in snowflakes. Placing is free once it is unlocked.
 const COST = { pine: 0, oak: 8, rock: 12, snowman: 20, cabin: 30, path: 35, lantern: 40, pond: 60 };
@@ -579,6 +581,7 @@ function changed() {
   }
   for (const it of items) if (it.form === 'festive') LIGHTS.push({ x: it.x, y: it.y, rx: 20, ry: 10, c: [104, 66, 22] });
   for (const it of works) if (it.type === 'belfry' && it.form === 'built') LIGHTS.push({ x: it.x, y: it.y + 2, rx: 26, ry: 13, c: [120, 82, 26] });      // the lamp in the belfry
+  for (const it of works) if (it.type === 'barn' && it.form === 'built') LIGHTS.push({ x: it.x - it.ax + BARN_LAMP[0] + 1, y: it.y + 4, rx: 28, ry: 14, c: [132, 88, 26] });      // and the one by the barn doors
   // cabins wall off the routing grid, ponds mark it as ice, and neither keeps a path underneath
   blockG.fill(0);
   const mark = (x0, y0, x1, y1, v, inside) => {
@@ -877,6 +880,8 @@ function blocked(x, y) {
   for (const p of springs) if (springD(p, x, y) < 1.05) return true;
   return false;
 }
+// open snow: inside the world, with nothing built or growing on it, and not ice
+const openSnow = (x, y) => x > 8 && y > 14 && x < WW - 8 && y < WH - 6 && !blockG[cellOf(x, y)] && !softG[cellOf(x, y)];
 /* ---------- what the villagers can see and do (src/folk.js has the villagers themselves) ---------- */
 function tread(m, ox, oy, k = 1) {
   const d = Math.hypot(m.x - ox, m.y - oy);
@@ -990,11 +995,19 @@ const folk = makeFolk({
     if (form === w.form) { applyLook(w); return; }
     setForm(w, form); changed();
     if (form === 'built') {
-      say({ belfry: 'The bell tower is finished. Listen at noon.', hall: 'The village hall is finished.', sauna: 'The sauna is finished, and the stove is lit.' }[w.type], 8000);
+      say({ belfry: 'The bell tower is finished. Listen at noon.', hall: 'The village hall is finished.', sauna: 'The sauna is finished, and the stove is lit.', barn: 'The barn is finished. It will not stand empty long.' }[w.type], 8000);
       for (let i = 0; i < 24; i++) burst(w.x + (rand() - 0.5) * w.hw * 2, w.y - rand() * w.ay * 0.6, 1);
       earn(10, w.x, w.y - w.ay - 2, 'people');
     }
   },
+  // How much of an oval of ground is open snow of yours, 0 to 1: nothing built or growing on it, and no ice.
+  openAt(x, y, rx, ry) {
+    let n = 0, all = 0;
+    for (let dy = -ry; dy <= ry; dy += CELL) for (let dx = -rx; dx <= rx; dx += CELL) if ((dx / rx) ** 2 + (dy / ry) ** 2 <= 1) { all++; if (openSnow(x + dx, y + dy) && owned(x + dx, y + dy)) n++; }
+    return n / all;
+  },
+  // the barn's animals (src/stock.js): who is out in the yard, how many there are, and hay for them
+  stockOut: b => stock.out(b), stockCount: b => stock.count(b), haySpot: b => stock.haySpot(b), fodder(b, x, y) { stock.fodder(b, x, y); dirty = true; }, fuss: (a, x) => stock.greet(a, x),
   topple(tree, dir) { tree.fall = { t: 0, dir }; tree.sh = false; falling.push(tree); Snd.timber(pan(tree.x)); changed(); },
   takeLog(tree) {
     if (tree.form === 'felled') {
@@ -1056,6 +1069,14 @@ const kiosk = makeKiosk({
   canPlace, place: (type, x, y) => tryPlace(x, y, true, type), offPaths, onPath, pathSpot, pathLine, lay: (x0, y0, x1, y1) => stroke(x0, y0, x1, y1, false),
   doorOf: c => ({ x: c.x + c.dx, y: c.y + 6 }), bank: bankOf,
   warm: () => wonders.warm(), hidden: () => wonders.hidden(), lead: () => wonders.lead(), dig: (x, y) => wonders.dig(x, y)
+});
+// The animals that come to live in the barn, once the village has built one.
+const stock = makeStock({
+  works: () => works, items: () => items, bounds: () => bb, hour: () => time, clock: () => clock, storm: () => sky.storm, stamp: () => sceneStamp,
+  free: openSnow, inView: (x, y) => x > camX && x < camX + LW && y > camY && y < camY + LH,
+  fitX: x => clamp(x, 8, WW - 8), fitY: y => clamp(y, 14, WH - 6),
+  routeTo, addWear, say, moment, burst, pan, cue: (x, y, s) => kiosk.note(x, y, s),
+  print(x, y) { prints.push({ x: Math.round(x), y: Math.round(y), age: 0 }); }
 });
 // who the pointer is over, if anyone
 const personAt = (x, y) => people.find(v => !v.hide && Math.abs(v.x - x) <= 5 && y >= v.y - 12 && y <= v.y + 2) || null;
@@ -1268,6 +1289,7 @@ function update(dt) {
   if (sky.star && sky.star.t < 0.1) { const p = ponds.find(p => p.form !== 'drifted' && p.x > camX && p.x < camX + LW && p.y > camY && p.y < camY + LH); if (p) moment('star', p.x, p.y - 10, 'Something fell, in the ice.'); }
   sleigh.update(dt);                                     // before the people, so that passengers sit where it is now
   folk.update(dt);
+  stock.update(dt);
   updateFox(dt);
   wonders.update(dt);
   Snd.wind(sky.storm);
@@ -1532,6 +1554,8 @@ function render() {
   for (const it of items) if (!it.flat && !it.away && vis(it)) list.push(it);
   for (const e of wonders.entities()) if (vis(e)) list.push(e);
   for (const e of sleigh.entities()) if (vis(e)) list.push(e);
+  const yard = stock.entities();
+  for (const e of yard) if (vis(e)) list.push(e);
   for (const o of cats) if (!o.hide && vis(o)) list.push(o);
   for (const v of people) if (!v.hide && vis(v)) list.push(v);
   for (const o of dogs) if (!o.hide && vis(o)) list.push(o);
@@ -1597,6 +1621,7 @@ function render() {
   for (const o of cats) if (!o.hide && !o.z) disc(ctx, Math.round(o.x), Math.round(o.y) - 1, 3, 1, SHADE);
   if (fox) disc(ctx, Math.round(fox.x), Math.round(fox.y) - 1, 3, 1, SHADE);
   for (const o of sleigh.entities()) disc(ctx, o.x, o.y - 1, o.shade, 1, SHADE);
+  for (const o of yard) if (!o.z) disc(ctx, Math.round(o.x), Math.round(o.y) - 1, o.shade, 1, SHADE);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalCompositeOperation = 'multiply';
   ctx.drawImage(lmC, 0, 0);
@@ -1908,6 +1933,7 @@ function poke(x, y, any) {
   if (d) { Snd.bark(pan(d.x)); d.zoom = 2.2; d.za = 0; d.zx = d.x - 14; d.zy = d.y; return true; }
   const k = cats.find(o => over(o, 5, 8));
   if (k) { k.state = k.state === 'pile' ? 'pile' : 'bolt'; k.dir = -k.dir; Snd.boop(pan(k.x)); return true; }
+  if (stock.poke(x, y)) return true;
   if (fox && over(fox, 6, 7)) { fox.pause = 1.2; fox.img = FOXI[x < fox.x ? 1 : 0]; const a = Math.atan2(fox.y - y, fox.x - x) || 1; fox.route = null; fox.tx = clamp(fox.x + Math.cos(a) * 70, 6, WW - 6); fox.ty = clamp(fox.y + Math.sin(a) * 30, 12, WH - 4); fox.nap = false; return true; }
   if (sleigh.poke(x, y)) return true;
   const deerHit = herd.find(o => o.lag <= 0 && over(o, 8, 13));
@@ -1952,6 +1978,7 @@ function touch(it, x, y) {
     case 'fort': burst(it.x, it.y, 5); Snd.plop(P); break;
     case 'belfry': if (it.form === 'built') { if (!it.toll) it.toll = { n: 1, t: 0 }; } else { Snd.stack(P); it.shake = clock; } break;
     case 'hall': case 'sauna': if (it.form === 'built') Snd.knock(P); else { Snd.stack(P); it.shake = clock; } break;
+    case 'barn': if (it.form !== 'built') { Snd.stack(P); it.shake = clock; } else if (!stock.rouse(it)) Snd.knock(P); break;
     case 'pond': {                                        // a crack runs out across the ice
       Snd.ice(P); wonders.startle(it);
       for (let n = 0; n < 3; n++) { let a = rand() * 6.283, px = x, py = y; for (let k = 0; k < 14; k++) { a += (rand() - 0.5) * 0.9; px += Math.cos(a) * 1.4; py += Math.sin(a) * 0.8; if (pondD(it, px, py) < 0.95) trail.push({ x: Math.round(px), y: Math.round(py), age: 0 }); } }
@@ -2145,7 +2172,8 @@ const MOMENT_PIC = {
   dugout: () => person(4, false, 'scoop', 0, 1), aurora: () => look('pine', 'young', 2).img, star: () => look('lantern', 'twin', 1).img, carols: () => person(1, false, 'front', 2, 1, 'book'), sleigh: () => look('gifts', 'wrapped', 1).img,
   walk: () => look('snowman', 'dapper', 2).img, together: () => person(6, false, 'side', 0, 1), sled: () => sled(1), cat: () => cat(1, 'sit', 1), bathe: () => person(2, false, 'bath', 0, 1), hare: () => hare('sit', 1), chase: () => FOXI[0],
   bear: () => bear('soak', 1), pike: () => person(3, false, 'front', 2, 1, 'pike'), wave: () => person(9, false, 'up', 0, 1), splat: () => person(2, true, 'throw', 0, 1), knock: () => look('cabin', 'new', 3, 0, 1).img, squirrel: () => squirrel(0, 1), box: () => FIND_PIC.box, deer: () => deer(true, 'up', 1), startle: () => deer(false, 'step', 1),
-  toll: () => BELL, dance: () => person(11, false, 'up', 0, 1), plunge: () => person(6, false, 'lie', 0, 1), ride: () => horse(0, 'stand', 1)
+  toll: () => BELL, dance: () => person(11, false, 'up', 0, 1), plunge: () => person(6, false, 'lie', 0, 1), ride: () => horse(0, 'stand', 1),
+  stock: () => stockPic('sheep', 0, 'stand', 1), feed: () => person(3, false, 'side', 2, 1, 'hay'), perch: () => stockPic('goat', 0, 'stand', 1)
 };
 function buildNotes() {
   notesStale = false;
@@ -2341,12 +2369,14 @@ btnWatch.addEventListener('click', () => { Snd.tick(); watch(!watching, true); }
 window.addEventListener('pointermove', stir, true);
 window.addEventListener('keydown', ev => {
   if (!watching || ev.metaKey || ev.ctrlKey || ev.altKey || ['Shift', 'Control', 'Alt', 'Meta'].includes(ev.key)) return;
+  if (ev.key === 'Escape' && document.fullscreenElement) return;      // the browser's key for leaving the whole screen, where a browser lets the page see it at all
   // keys pressed on the controls work the controls; anywhere else, and Escape anywhere, they take the scene back
   if (ev.key !== 'Escape' && ev.target instanceof Element && ev.target.closest('.bar, .notes')) { stir(); return; }
   ev.preventDefault(); ev.stopImmediatePropagation();
   watch(false);
 }, true);
-document.addEventListener('fullscreenchange', () => { if (watching && wentFull && !document.fullscreenElement) { wentFull = false; watch(false); } });
+// leaving the whole screen (Escape, or the browser's own way out) only gives the window back: it goes on watching there
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) wentFull = false; });
 document.addEventListener('visibilitychange', keepAwake);
 
 /* ---------- go ---------- */
@@ -2384,6 +2414,7 @@ if (import.meta.env.DEV) window.diorama = {
   watch(yes) { if (yes !== undefined) watch(!!yes); return kiosk.info(); },
   wonder: k => k ? wonders.force(k) : wonders.act(), buried: () => wonders.spots(), at: () => ({ act: wonders.act(), cats: cats.filter(c => !c.hide).length, who: wonders.entities().map(e => [Math.round(e.x), Math.round(e.y)]) }),
   ride: go => go ? sleigh.force() : sleigh.info(),
+  stock: () => stock.info(),
   weather(kind) { sky.set(kind); return WEATHERS; },
   sky: () => ({ kind: sky.kind, left: sky.left, day: sky.day, aurora: sky.aurora, drift: nearCells.reduce((n, i) => n + drift[i], 0) / (nearCells.length || 1) }),
   setDay(d, aurora) { sky.day = d; if (aurora !== undefined) sky.force = aurora; },

@@ -2,7 +2,7 @@
 // and raise it, then use it. Saves a picture at each stage and fails if nothing gets built, or the page logs an error.
 //
 //   npm run dev                      (in another terminal)
-//   node tools/works.mjs             -> tools/out/works-*.png   (a wooded village: the hall first, then the sauna)
+//   node tools/works.mjs             -> tools/out/works-*.png   (a wooded village with two families in it: the hall first, then the barn)
 //   node tools/works.mjs rocks       -> the same village with boulders about: the bell tower first
 //   node tools/works.mjs three       -> three households only: one thing, and it takes them longer
 import { open } from './drive.mjs';
@@ -20,7 +20,7 @@ const check = (what, ok, extra = '') => { console.log(ok ? 'ok   ' : 'WRONG', wh
 try {
   await g.start(save);
   await g.lookAt(560, 340);
-  const works = () => g.ev(`window.diorama.items().filter(i => ['belfry', 'hall', 'sauna'].includes(i.type))`);
+  const works = () => g.ev(`window.diorama.items().filter(i => ['belfry', 'hall', 'sauna', 'barn'].includes(i.type))`);
   let was = '', built = [], mins = 0;
   for (; mins < 45 && built.length < (kind === 'three' ? 1 : 2) && !g.errors.length; mins++) {
     await g.ev('window.diorama.step(60)');

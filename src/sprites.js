@@ -143,7 +143,7 @@ const ROWS = {
 const LEGS = { front: ['.N...', '...N.', '.N.N.'], back: ['.N...', '...N.', '.N.N.'], side: ['N..N.', '.NN..', '.N.N.'] };
 const poses = new Map();
 // pose: front back side (frames 0 and 1 walk, 2 stands), chop (0 axe up, 1 axe down), skate, sit, up, upback, bend, throw, lie
-// dir: 1 faces right, -1 left. carry: log, wood, axe, box, sapling, stick, lantern.
+// dir: 1 faces right, -1 left. carry: log, wood, stone, hay, axe, box, sapling, stick, lantern.
 export function person(who, kid, pose, f, dir, carry) {
   const key = who + (kid ? 'k' : '') + pose + f + dir + (carry || '');
   let c = poses.get(key);
@@ -172,6 +172,7 @@ export function person(who, kid, pose, f, dir, carry) {
   const front = base === 'front' || base === 'sit', side = base === 'side';
   if (carry === 'log') { R(g, 3, sh - 2, 11, 2, wood); R(g, 3, sh - 2, 11, 1, '#85684f'); R(g, 13, sh - 2, 1, 2, light); R(g, 3, sh - 2, 1, 2, light); }
   if (carry === 'wood' && base !== 'back') { const x = side ? 9 : 6; R(g, x, sh, side ? 4 : 5, 2, wood); R(g, x, sh, side ? 4 : 5, 1, '#85684f'); R(g, x + 1, sh, 1, 1, light); R(g, x + 3, sh + 1, 1, 1, light); }
+  if (carry === 'hay') { if (base === 'back') { R(g, 5, sh, 1, 3, '#d9b860'); R(g, 11, sh, 1, 3, '#b9953f'); } else { const x = side ? 9 : 6, w = side ? 4 : 5; R(g, x, sh - 1, w, 4, '#d9b860'); R(g, x, sh - 1, w, 1, '#ecd589'); R(g, x + 1, sh + 2, 2, 1, '#b9953f'); R(g, x + w - 1, sh, 1, 2, '#b9953f'); R(g, x + (side ? 4 : -1), sh + 1, 1, 1, '#ecd589'); } }
   if (carry === 'stone' && base !== 'back') { const x = side ? 9 : 7; R(g, x, sh + 1, 4, 3, '#8c877f'); R(g, x, sh + 1, 4, 1, '#aaa6a8'); R(g, x + 3, sh + 2, 1, 2, '#5f5e68'); }
   if (carry === 'axe' && base !== 'bend') { R(g, 10, sh + 1, 1, 1, '#8a6a52'); R(g, 11, sh, 1, 1, '#8a6a52'); R(g, 12, sh - 2, 1, 2, '#8a6a52'); R(g, 12, sh - 3, 2, 2, steel); }
   if (carry === 'box' && base !== 'back') { const x = side ? 9 : 7; R(g, x, sh, 4, 3, '#8d6743'); R(g, x, sh, 1, 1, '#e2574c'); R(g, x + 1, sh, 1, 1, '#ffd98a'); R(g, x + 2, sh, 1, 1, '#6fb7ff'); R(g, x + 3, sh, 1, 1, '#7fd08a'); }
@@ -245,6 +246,55 @@ export const bear = (pose, dir) => oneOf('bear' + pose, dir, () => sprite({
   soak: ['..b..b..', '.bbbbbb.', '.bkbbkb.', '.bbmmbb.', '.bbkkbb.', 'lbbmmbbl', 'wWWWWWWw'],
   rear: ['...b..b...', '..bbbbbb..', '..bkbbkb..', '..bbmmbb..', '..bbkkbb..', 'bbbbbbbbbb', 'bBbllllbBb', 'bBbllllbBb', '.bbllllbb.', '.bbllllbb.', '.bbbbbbbb.', '..bbbbbb..', '..bb..bb..', '..BB..BB..']
 }[pose], { ...BEAR, w: '#8fc0c6', W: '#bfe0e2' }));
+/* ---------- the barn's animals (src/stock.js) ---------- */
+// Each is drawn facing right with its feet on the bottom row. pose: stand, walk0, walk1, or eat (head down).
+// `n` is which one of its kind: the third sheep is the black one, the first hen is the cock.
+const WOOL = [['#f4ecd8', '#cbbd9f', '#453c42'], ['#ece2cc', '#c2b396', '#332d33'], ['#5d525a', '#443b45', '#241f25']];
+const SHEEP = {
+  up: ['..wwwwww....', '.wwwwwwwwkk.', 'wwwwwwwwwkkk', 'wwwwwwwwWkk.', 'wWwwwwwWW...', '.WWWWWWW....'],
+  down: ['..wwwwww....', '.wwwwwwww...', 'wwwwwwwwww..', 'wwwwwwwwWk..', 'wWwwwwwWWkk.', '.WWWWWWW.kkk'],
+  stand: ['..k...k.....', '..k...k.....'], walk0: ['..k...k.....', '.k.....k....'], walk1: ['..k...k.....', '...k.k......'], eat: ['..k...k..kk.', '..k...k.....']
+};
+const GOAT = {
+  up: ['........hh..', '.........ggg', 't........ggk', '.ggggggggg.b', '.gggggggg..b', '.gGgggGGg...'],
+  down: ['............', '............', 't...........', '.ggggggggg..', '.ggggggggghh', '.gGgggGGgggg'],
+  stand: ['.g.g...g.g..', '.g.g...g.g..', '.k.k...k.k..'], walk0: ['.g.g...g.g..', 'g..g...g..g.', 'k..k...k..k.'], walk1: ['.g.g...g.g..', '..gg....gg..', '..kk....kk..'], eat: ['.g.g...g.ggk', '.g.g...g.g.b', '.k.k...k.k..']
+};
+const COW = {
+  up: ['.............h.h.', '............bbbb.', '.bbbbbbbbbbbbbkbb', 'tbbbwwbbbbbbbbbmm', 'tbbwwwwbbbwbbb.mm', 't.bbwwbbbwwwb....', '..bbbbbbbbwbb....', '..BBBBBBBBBBb....'],
+  down: ['.................', '.................', '.bbbbbbbbbbbb....', 'tbbbwwbbbbbbbb...', 'tbbwwwwbbbwbbbb..', 't.bbwwbbbwwwbbbh.', '..bbbbbbbbwbbbbbh', '..BBBBBBBBBBbbkb.'],
+  stand: ['..b.b...u.b.b....', '..b.b.....b.b....', '..k.k.....k.k....'], walk0: ['..b.b...u.b.b....', '.b..b....b..b....', '.k..k....k..k....'], walk1: ['..b.b...u.b.b....', '...bb......bb....', '...kk......kk....'],
+  eat: ['..b.b...u.b.bbbb.', '..b.b.....b.b.mm.', '..k.k.....k.k....']
+};
+const DONKEY = {
+  up: ['..........e.e..', '..........e.e..', '..........dddd.', '.........mddkdd', '.........mdd.ww', '.tddddddmdd....', '.tddddddddd....', '.tdDddddddd....', '..dwwwwwwdd....'],
+  down: ['...............', '...............', '...............', '...............', '...............', '.tdddddddd.....', '.tddddddddm....', '.tdDdddddddm.e.', '..dwwwwwwdddde.'],
+  stand: ['..d.d....d.d...', '..d.d....d.d...', '..k.k....k.k...'], walk0: ['..d.d....d.d...', '.d..d...d..d...', '.k..k...k..k...'], walk1: ['..d.d....d.d...', '...dd.....dd...', '...kk.....kk...'],
+  eat: ['..d.d....d.ddkd', '..d.d....d.d.dw', '..k.k....k.k...']
+};
+const HEN = {
+  stand: ['...r.', 't.hho', 'thhh.', '.y.y.'], walk0: ['...r.', 't.hho', 'thhh.', '.y.y.'], walk1: ['...r.', 't.hho', 'thhh.', '..y..'], eat: ['.....', 't....', 'thhhr', '.y.ho']
+};
+const COCK = {
+  stand: ['....r.', 'T..hho', 'TT.hr.', 'TThhh.', '.hhHh.', '..y.y.'], walk0: ['....r.', 'T..hho', 'TT.hr.', 'TThhh.', '.hhHh.', '..y.y.'], walk1: ['....r.', 'T..hho', 'TT.hr.', 'TThhh.', '.hhHh.', '...y..'],
+  eat: ['......', 'T.....', 'TT....', 'TThhh.', '.hhHhr', '..y.ho']
+};
+const FEATHERS = [['#b0602f', '#8a4724', '#2f4a3c'], ['#a9683a', '#845029', '#845029'], ['#efe7d6', '#c9bea6', '#c9bea6']];
+export function stock(kind, n, pose, dir) {
+  return oneOf('stock' + kind + n + pose, dir, () => {
+    const body = (S, pal) => sprite(S[pose === 'eat' ? 'down' : 'up'].concat(S[pose]), pal);
+    if (kind === 'sheep') { const [w, W, k] = WOOL[n % WOOL.length]; return body(SHEEP, { w, W, k }); }
+    if (kind === 'goat') return body(GOAT, { g: '#d2b07a', G: '#a98552', h: '#efe6d2', b: '#efe6d2', t: '#a98552', k: '#33282a' });
+    if (kind === 'cow') return body(COW, { b: '#9a5b3a', B: '#733f28', w: '#f0e6d4', m: '#e3b9a4', h: '#efe6d2', t: '#733f28', u: '#e3b9a4', k: '#2a1f1c' });
+    if (kind === 'donkey') return body(DONKEY, { d: '#8f8b90', D: '#6e6a72', m: '#3d383f', w: '#e6dfd2', e: '#6e6a72', t: '#3d383f', k: '#27232a' });
+    const [h, H, T] = FEATHERS[n % FEATHERS.length];
+    return sprite((n % FEATHERS.length ? HEN : COCK)[pose], { h, H, T, t: H, r: '#c2403a', o: '#e0a040', y: '#c98a35' });
+  });
+}
+// Hay forked out on the snow: a full heap, half of one, and what is left.
+export const hay = k => oneOf('hay' + k, 1, () => sprite([
+  ['..yY..', 'yYyyYy'], ['...ylY...', '.yYyyyYy.', 'yyYyylyYy'], ['....yly....', '..yYyyylY..', '.yyylyYyyy.', 'yYyyYyyylYy']
+][k], { y: '#d9b860', Y: '#b9953f', l: '#ecd589' }));
 // A sled, seen from the side, and the rope goes on when it is drawn.
 export const sled = dir => oneOf('sled', dir, () => sprite(['.........r', 'bbbbbbbb.r', '.b....b.r.', 'rrrrrrrrr.'], { b: '#b08a68', r: '#a8443f' }));
 // The horse that brings the sleigh by, in harness: standing, and two frames of a trot. Each world has its own (bay, black, dun or chestnut).

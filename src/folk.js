@@ -192,6 +192,8 @@ export function makeFolk(W) {
     const built = t => W.works().find(w => w.type === t && w.form === 'built' && near(w, 420));
     const hall = built('hall');
     if (hall && danceNight() && h > 17.9 && h < 20.2) add(v.kid ? 30 : 50, 'off to the dance', () => dance(v, hall));
+    const barn = built('barn'), pals = barn && h > 8.6 && h < 16 ? W.stockOut(barn) : [];
+    if (pals.length) { const a = pick(pals); add(v.kid ? 4 : 0.9, 'saying hello to the ' + (a.kind === 'hen' ? 'hens' : a.kind), () => pet(v, a)); }
 
     if (v.kid) {
       if (h < 19) add(1.4, 'making a snow angel', () => angel(v));
@@ -231,6 +233,7 @@ export function makeFolk(W) {
     else if (!site && day && h < 16) { const kind = nextWork(); if (kind) add(6, 'pacing out a plot', () => stakeOut(v, kind)); }
     const sauna = built('sauna');
     if (sauna && h > 13.5 && h < 21 && W.people().filter(o => o.guest === sauna).length < 3) add(eve ? 6 : 2.5, 'off to the sauna', () => steamBath(v, sauna));
+    if (barn && !barn.by && !barn.hay && barn.fedAt !== feedTime() && ((h > 7.9 && h < 10.8) || (h > 13.4 && h < 15.5)) && W.stockCount(barn)) add(18, 'off to feed the animals', () => feed(v, barn));
     const stump = day && items.find(i => i.type === 'pine' && i.form === 'stump' && i.age > 45 && near(i) && !i.by);
     if (stump) add(2.5, 'planting a seedling', () => replant(v, stump));
 
@@ -350,26 +353,40 @@ export function makeFolk(W) {
     } finally { stump.by = null; }
   }
 
-  /* the village's own work: a bell tower, a hall, a sauna. One at a time, a load at a time, and anyone near may help */
-  const WORDS = { belfry: ['fetching stone for the tower', 'laying stone'], hall: ['fetching timber for the hall', 'raising the hall'], sauna: ['fetching logs for the sauna', 'building the sauna'] };
-  // What to build next, if anything: one thing for every three households, and whichever there is most to build it
-  // from. Boulders make a tower, a wood makes a hall, water makes a sauna; the world's own number settles a close call.
+  /* the village's own work: a bell tower, a hall, a sauna, a barn. One at a time, a load at a time, and anyone near may help */
+  const WORDS = { belfry: ['fetching stone for the tower', 'laying stone'], hall: ['fetching timber for the hall', 'raising the hall'], sauna: ['fetching logs for the sauna', 'building the sauna'], barn: ['fetching timber for the barn', 'raising the barn'] };
+  // What to build next, if anything: one thing for every three households, and whichever there is most call for.
+  // Boulders make a tower, a wood makes a hall, water makes a sauna, and homesteads (families, with mouths to feed)
+  // make a barn; the world's own number settles a close call (TIE: what it is mixed with for each, which for the
+  // first three is the length of the name, as it always was, so that no world changes its mind).
+  const TIE = { belfry: 6, hall: 4, sauna: 5, barn: 9 };
   function nextWork() {
     const items = W.items(), have = W.works();
     if (have.some(w => w.form !== 'built') || have.length >= Math.floor(W.cabins().length / 3)) return null;
     const rocks = items.filter(i => i.type === 'rock').length, trees = W.trees().length, water = W.ponds().length + 2 * items.filter(i => i.type === 'spring').length;
-    const can = { belfry: rocks >= 3, hall: trees >= 12, sauna: water >= 1 }, want = { belfry: rocks / 4, hall: trees / 25, sauna: water / 1.2 };
+    const farms = W.cabins().filter(c => c.form === 'homestead').length;
+    const can = { belfry: rocks >= 3, hall: trees >= 12, sauna: water >= 1, barn: farms >= 1 && trees >= 6 }, want = { belfry: rocks / 4, hall: trees / 25, sauna: water / 1.2, barn: farms / 1.5 };
     let best = null, bs = -1;
     for (const k in WORKS) {
       if (!can[k] || have.some(w => w.type === k)) continue;
-      const s = want[k] + hash2(W.world(), k.length) * 0.4;
+      const s = want[k] + hash2(W.world(), TIE[k]) * 0.4;
       if (s > bs) { bs = s; best = k; }
     }
     return best;
   }
   // Where it would go: the middle of the village, or for a sauna the bank of the nearest water on the village's side.
+  // A barn goes out at the edge of the houses, on whichever side has the most open snow in front of it for a yard.
   function whereFor(kind) {
     const cs = W.cabins(), mid = { x: cs.reduce((s, c) => s + c.x, 0) / cs.length, y: cs.reduce((s, c) => s + c.y, 0) / cs.length + 12 };
+    if (kind === 'barn') {
+      let best = null, bs = 0.5;                          // at least half a yard, or it waits for you to clear one
+      for (let k = 0; k < 8; k++) {
+        const a = 0.4 + k * 0.785, s = W.siteSpot(kind, mid.x + Math.cos(a) * 130, mid.y + Math.sin(a) * 70);
+        const open = s ? W.openAt(s.x, s.y + 24, 52, 16) - Math.hypot(s.x - mid.x, (s.y - mid.y) * 1.6) / 1500 : 0;
+        if (open > bs) { bs = open; best = s; }
+      }
+      return best;
+    }
     if (kind !== 'sauna') return W.siteSpot(kind, mid.x, mid.y);
     const p = W.ponds().concat(W.items().filter(i => i.type === 'spring')).sort((a, b) => dist(a, mid) - dist(b, mid))[0];
     if (!p) return null;
@@ -387,7 +404,7 @@ export function makeFolk(W) {
     if (nextWork() !== kind) return;                      // somebody else got there first
     const site = W.make(kind, s.x, s.y);
     if (!site) return;
-    W.say({ belfry: v.name + ' is pacing out a plot. The village means to build a tower.', hall: v.name + ' is pacing out a plot. The village means to build a hall.', sauna: v.name + ' is pacing out a plot by the water.' }[kind], 7000);
+    W.say({ belfry: v.name + ' is pacing out a plot. The village means to build a tower.', hall: v.name + ' is pacing out a plot. The village means to build a hall.', sauna: v.name + ' is pacing out a plot by the water.', barn: v.name + ' is pacing out a plot. The village means to build a barn.' }[kind], 7000);
     W.earn(5, site.x, site.y - 12);
     yield* rest(v, 1.5, 'side', 2);
   }
@@ -483,6 +500,43 @@ export function makeFolk(W) {
       if (yield* walk(v, sa.x + 20, sa.y + 3, sa)) { v.dir = -1; for (let t = 6 + rand() * 5; t > 0 && !sa.dead; t -= v.dt) { pose(v, 'sit', 2); v.z = 1; yield; } v.z = 0; }
     }
     W.earn(5, v.x, v.y - 12);
+  }
+
+  // The barn: its animals are fed first thing and again before dark. In for an armful of hay, out to the yard with it,
+  // and a minute to watch them eat. (The animals themselves are in src/stock.js.)
+  const feedTime = () => W.day() * 2 + (W.hour() > 12 ? 1 : 0);
+  function* feed(v, barn) {
+    if (barn.by || barn.dead || barn.hay) return;
+    barn.by = v;
+    try {
+      if (!(yield* goIn(v, barn, t => t < 2.5))) return;
+      const s = W.haySpot(barn);
+      if (!s) return;
+      v.carry = 'hay'; v.doing = 'feeding the animals';
+      if (!(yield* walk(v, s.x - 8, s.y + 1, barn))) return;
+      v.dir = 1; v.carry = null;
+      yield* bend(v, 1);
+      if (barn.dead || barn.hay) return;
+      W.fodder(barn, s.x, s.y); barn.fedAt = feedTime();
+      Snd.plop(W.pan(s.x)); W.burst(s.x, s.y - 2, 4, [217, 184, 96]);
+      const back = [[-30, 5], [30, 5], [-26, 12], [26, 12]].map(([dx, dy]) => [W.fitX(s.x + dx), W.fitY(s.y + dy)]).find(([x, y]) => !W.blocked(x, y) && !W.onIce(x, y));
+      if (back && (yield* walk(v, back[0], back[1], barn))) lookAt(v, s);      // out of their way, and round to watch
+      W.moment('feed', s.x, s.y - 12, 'Hay in the yard, and they all know it.');
+      W.earn(4, v.x, v.y - 12);
+    } finally { barn.by = null; }
+  }
+  // Saying hello to one of them: over to it, a hand held out, and whatever it has to say back. It waits (a.with).
+  function* pet(v, a) {
+    if (a.with || a.hide || a.state !== 'out') return;
+    a.with = v;
+    try {
+      if (!(yield* walk(v, W.fitX(a.x + (v.x < a.x ? -8 : 8)), a.y + 1, a.b)) || a.hide || a.state !== 'out') return;
+      lookAt(v, a);
+      yield* bend(v, 1.1, a);
+      W.fuss(a, v.x);
+      yield* rest(v, 2 + rand() * 2, v.kid ? 'up' : 'side', v.kid ? 0 : 2);
+      W.earn(2, v.x, v.y - 12);
+    } finally { if (a.with === v) a.with = null; }
   }
 
   /* the bonfire: ring the spot with stones, carry wood over, light it at dusk, sit round it */

@@ -35,7 +35,7 @@ Then open the address Vite prints (http://localhost:5173 by default). `npm run b
 
 ## Lifecycles
 
-Nothing you place stays as you placed it. Every item has a form and an age, and each form lists what it can become next, depending on time and on what is around it: a pine planted by a cabin door ends up decorated, one left with room to itself grows ancient and seeds a small grove, one in a crowded stand may die back to a snag and fall. There are 60 forms, 36 goings-on (things that happen rather than things that are) and 8 things buried under the snow.
+Nothing you place stays as you placed it. Every item has a form and an age, and each form lists what it can become next, depending on time and on what is around it: a pine planted by a cabin door ends up decorated, one left with room to itself grows ancient and seeds a small grove, one in a crowded stand may die back to a snag and fall. There are 63 forms, 39 goings-on (things that happen rather than things that are) and 8 things buried under the snow.
 
 - The Notes button opens the field notes: every form found so far, and a one-line clue for each one still hidden. Finding a new form is worth 3 snowflakes.
 - All of it is data in `src/life.js` (forms, timings, conditions, names, clues). The matching sprites are in `look()` in `src/sprites.js`.
@@ -55,9 +55,10 @@ Nothing you place stays as you placed it. Every item has a form and an age, and 
 
 You cannot place these. Once three households have settled, the village paces out a plot and builds something for itself, a load at a time, over several days; three more households and it starts on the next.
 
-- What it builds first depends on what you have given it most of. Boulders make a bell tower, a wood makes a village hall, a pond or the hot spring makes a sauna.
+- What it builds first depends on what you have given it most of. Boulders make a bell tower, a wood makes a village hall, a pond or the hot spring makes a sauna, and homesteads (families) make a barn.
 - The work is in the scene: stone broken off the nearest boulder, timber from trees felled for it, and the thing itself a little further along with every load. It waits when there is nothing to build with.
 - The bell rings at seven, noon and five, and every bird goes up. Every third evening there is a dance at the hall. The sauna is busy from mid-afternoon, and some come out of it straight into the snow.
+- A barn does not stand empty. Over its first couple of days the animals walk in from the edge of your land: hens and a cock, three sheep, a goat, a cow, a donkey. By day they mill about the yard in front of the doors; someone forks out hay for them morning and afternoon, and children go over to say hello; at dusk, and in a blizzard, they take themselves indoors, and a lamp burns by the doors all night. Touch one and it answers. Leave a boulder near the barn for the goat.
 
 ## Sound
 
@@ -76,11 +77,12 @@ All sound is synthesised in the browser with Web Audio; there are no audio files
 - `src/life.js`: what each item turns into over time, and when
 - `src/route.js`: route finding (A*) for people and animals
 - `src/cabins.js`: the house designs
-- `src/works.js`: what the village builds for itself (bell tower, hall, sauna), and how each looks as it goes up
+- `src/works.js`: what the village builds for itself (bell tower, hall, sauna, barn), and how each looks as it goes up
+- `src/stock.js`: the animals that come to live in the barn
 - `src/sprites.js`: the rest of the pixel art, drawn in code
 - `src/audio.js`: the music and sound effects
 - `src/util.js`: drawing and noise helpers
-- `tools/`: scripts that drive the game in headless Chrome and take screenshots (`npm run snap`, `npm run village`, `npm run worlds`, `npm run purse`, `npm run works`, `npm run sleigh` and `npm run kiosk`, with the dev server running)
+- `tools/`: scripts that drive the game in headless Chrome and take screenshots (`npm run snap`, `npm run village`, `npm run worlds`, `npm run purse`, `npm run works`, `npm run sleigh`, `npm run barn` and `npm run kiosk`, with the dev server running)
 - `legacy/artifact-v2.html`: the earlier single-file diorama, kept for reference
 
 `CLAUDE.md` has the working notes: how the code fits together, how to check a change, and how to add a new item or form.
