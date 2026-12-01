@@ -8,6 +8,7 @@
 //   await g.drag([[470, 330], [540, 322]]);     // press, move through and release, in world pixels
 //   await g.click(500, 300);                    // click a world pixel
 //   await g.shot('tools/out/x.png');            // the whole page; pass a clip in CSS pixels for a part of it
+//   await g.move(600, 400);                     // move the pointer, in page pixels
 //   console.log(await g.info(), g.errors);
 //   await g.close();
 import { spawn } from 'node:child_process';
@@ -69,6 +70,7 @@ export async function open({ base = 'http://localhost:5173/', width = 1200, heig
 
   return {
     send, ev, errors, clickPage,
+    move: (x, y) => mouse('mouseMoved', x, y),
     // Load the game. With a save object, the game starts from it; without, from an empty field.
     // A hash such as '#dusk' or '#fast' is passed on to the game.
     async start(save, hash = '') {
@@ -108,9 +110,10 @@ export async function open({ base = 'http://localhost:5173/', width = 1200, heig
     status: () => ev(`document.getElementById('status').textContent`),
     savedGame: () => ev(`JSON.parse(localStorage.getItem(window.diorama.saveKey()))`),
     wait: sleep,
-    // Save a PNG. clip is { x, y, width, height } in page pixels; add scale to enlarge it.
-    async shot(file, clip) {
-      await mouse('mouseMoved', 2, 2);                     // park the pointer so no ghost preview is in the picture
+    // Save a PNG. clip is { x, y, width, height } in page pixels; add scale to enlarge it. Pass park = false to leave
+    // the pointer where it is (while watching, a pointer that moves brings the top bar up).
+    async shot(file, clip, park = true) {
+      if (park) await mouse('mouseMoved', 2, 2);           // park the pointer so no ghost preview is in the picture
       await sleep(120);
       const r = await send('Page.captureScreenshot', clip ? { format: 'png', clip: { scale: 1, ...clip } } : { format: 'png' });
       mkdirSync(dirname(file), { recursive: true });

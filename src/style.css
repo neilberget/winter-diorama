@@ -140,6 +140,10 @@ body {
   .bar.top > .panel.time { flex: 1 1 100%; max-width: none; }
   .panel output { min-width: 58px; font-size: 14px; }
 }
+@media (max-width: 420px) {
+  /* six buttons across a phone */
+  .bar.top .btn { padding-inline: 5px; letter-spacing: 0; }
+}
 
 /* Field notes: a panel over the scene listing every form found, with a clue for each one still hidden. */
 .notes {
@@ -212,3 +216,17 @@ body {
 }
 
 .notes[hidden] { display: none; }
+
+/* Watching (src/kiosk.js): the scene has the screen to itself. The tray and the purse go; the top bar comes back for a
+   moment when the pointer moves; the status line stays as a caption, sized to be read from across a room. */
+.bar.top { transition: opacity .3s; }
+.watching .bar.top { opacity: 0; visibility: hidden; transition: opacity .6s, visibility 0s .6s; }
+.watching.stirred .bar.top { opacity: 1; visibility: visible; transition: opacity .3s; }
+.watching .tray, .watching .purse { display: none; }
+.watching:not(.stirred) #scene { cursor: none !important; }
+.watching .bar.bottom { padding-bottom: max(3.2vh, env(safe-area-inset-bottom, 0px)); }
+.watching .status {
+  padding: .45em .9em .38em;
+  background: rgba(27, 36, 68, .62); border-color: transparent;
+  font-size: clamp(14px, 1.45vw, 30px);
+}

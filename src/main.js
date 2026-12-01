@@ -12,6 +12,7 @@ import { findRoute } from './route.js';
 import { makeSky, WEATHERS } from './sky.js';
 import { makeWonders } from './wonders.js';
 import { makeSleigh } from './sleigh.js';
+import { makeKiosk } from './kiosk.js';
 import { Worlds, makeWorldPanels } from './worlds.js';
 
 const $ = id => document.getElementById(id);
@@ -87,6 +88,7 @@ let works = [], trees = [], conifers = [], cabins = [], ponds = [], springs = []
 const counts = {};
 let seedN = 1, tool = 'pine', ghost = null, housed = 0, stumps = 0;
 let clock = 0, time = 9.5, playing = true;
+let watching = false;                                    // the scene is building and showing itself (src/kiosk.js)
 let worldN = 1 + Math.floor(rand() * 1e6);                // this world's own number: decides what lies under its snow, and which nights are which
 let flakes = 0, best = 0, dirty = false;
 const FIRST_PAID = 10;                                   // how many placements earn a snowflake of their own
@@ -105,7 +107,9 @@ const snowC = mk(WW, WH), gndC = mk(WW, WH);
 const lmC = mk(8, 8), lm = lmC.getContext('2d');
 const shC = mk(8, 8), sh = shC.getContext('2d');
 const maskC = mk(8, 8), maskG = maskC.getContext('2d', { willReadFrequently: true });
-let mask = null, maskKey = '', sceneStamp = 0;           // shadows of everything that stands still, kept until the sun, the view or the scene changes
+let mask = null, maskKey = '', sceneStamp = 0;           // shadows of everything that stands still, kept until the sun or the scene changes, or the view moves off them
+const PAD = 48;                                          // they are kept for this much more than the view, on every side
+let maskX = 0, maskY = 0;                                // the world pixel at their top left
 const tmp = mk(112, 80), tc = tmp.getContext('2d');
 
 /* ---------- paths you lay, and trails that wear in on their own ---------- */
@@ -387,6 +391,45 @@ function pathsChanged() {
   dirty = true;
   for (const v of people) v.route = null;             // anyone out walking thinks again
 }
+// Lay one stroke of path from one spot to the next, or dig one up. True if anything changed.
+function stroke(fx, fy, x, y, erase) {
+  const n = Math.max(1, Math.ceil(Math.hypot(x - fx, y - fy)));
+  let did = 0;
+  for (let k = 1; k <= n; k++) did += paintPath(fx + (x - fx) * k / n, fy + (y - fy) * k / n, erase);
+  if (!did) return false;
+  pathsChanged();
+  const now = performance.now();
+  if (now - lastScuff > 90) { lastScuff = now; if (erase) Snd.remove(pan(x)); else Snd.place('path', pan(x)); }
+  return true;
+}
+// Is there no laid path under where one of these would stand? (A cabin or a pond swallows any path it is put on.)
+function offPaths(type, x, y) {
+  const s = SPEC[type], rx = s.rx + 3, ry = s.ry + 3, cy = y + s.cy;
+  for (let gy = Math.max(0, Math.floor((cy - ry) / CELL)); gy <= Math.min(GH - 1, Math.floor((cy + ry) / CELL)); gy++)
+    for (let gx = Math.max(0, Math.floor((x - rx) / CELL)); gx <= Math.min(GW - 1, Math.floor((x + rx) / CELL)); gx++)
+      if (pathG[gy * GW + gx] && ((gx * CELL + 2 - x) / rx) ** 2 + ((gy * CELL + 2 - cy) / ry) ** 2 < 1) return false;
+  return true;
+}
+// Somewhere on a laid path, picked at random; null if there is none.
+function pathSpot() {
+  for (let k = 0; k < 24 && nearCells.length; k++) {
+    const i = nearCells[Math.floor(rand() * nearCells.length)];
+    if (pathG[i]) return { x: (i % GW) * CELL + 2, y: ((i / GW) | 0) * CELL + 2 };
+  }
+  return null;
+}
+// The line a new path would take from a to b, as a list of points: over your own land, round houses, ice and trunks,
+// along any path that is there already, and never ruler-straight (a slow noise makes some snow dearer than the rest).
+// Null if there is no way.
+function pathLine(a, b) {
+  const cost = i => {
+    const x = (i % GW) * CELL + 2, y = ((i / GW) | 0) * CELL + 2;
+    if (blockG[i] || !owned(x, y)) return 0;
+    return softG[i] ? 14 : pathG[i] ? 1 : 2.4 + 2.2 * fbm(x / 38 + 11, y / 38 + 5);
+  };
+  const pts = [[a.x, a.y], ...routeTo(a, b.x, b.y, cost)];
+  return pts.length === 2 && straightCost(pts[0], pts[1], cost) === Infinity ? null : pts;      // routeTo hands back the bare end when it finds no route
+}
 
 // where a world x sits across the screen, 0..1, for placing sounds left to right
 const pan = x => clamp((x - camX) / LW, 0, 1);
@@ -631,6 +674,7 @@ function discover(it, quiet) {
   say('New in your field notes: ' + name + '.', 6000);
   Snd.arrive();
   earn(3, it.x, it.y - (it.flat ? 8 : it.ay + 4), 'notes');
+  kiosk.note(it.x, it.y - (it.flat ? 0 : it.ay * 0.4), 4);
 }
 // Something worth noting that happened: goes in the field notes the first time it is seen.
 function moment(key, x, y, words) {
@@ -639,6 +683,7 @@ function moment(key, x, y, words) {
   say(words, 6000);
   Snd.arrive();
   earn(3, x, y, 'notes');
+  kiosk.note(x, y, 5);
 }
 function setForm(it, form) {
   it.form = form; it.age = 0;
@@ -696,19 +741,19 @@ function burst(x, y, n, colour) {
   if (still) return;
   for (let i = 0; i < n; i++) bits.push({ c: colour, x: x + (rand() - 0.5) * 8, y: y - 1, vx: (rand() - 0.5) * 26, vy: -14 - rand() * 22, end: y + rand() * 2 });
 }
-function tryPlace(x, y, quiet) {
+function tryPlace(x, y, quiet, type = tool) {
   x = Math.round(x); y = Math.round(y);
-  if (counts[tool] >= cap(tool)) {
-    const n = cap(tool);
-    if (!quiet) { Snd.nope(); say(n < SPEC[tool].max ? 'This much land has room for ' + COUNT[n] + ' ' + NAME[tool].toLowerCase() + (n > 1 ? 's' : '') + '. More land, more room.' : 'The clearing has no room for more of those.'); }
+  if (counts[type] >= cap(type)) {
+    const n = cap(type);
+    if (!quiet) { Snd.nope(); say(n < SPEC[type].max ? 'This much land has room for ' + COUNT[n] + ' ' + NAME[type].toLowerCase() + (n > 1 ? 's' : '') + '. More land, more room.' : 'The clearing has no room for more of those.'); }
     return false;
   }
-  if (!canPlace(tool, x, y)) {
-    if (!quiet) { Snd.nope(); if (!onLand(tool, x, y)) say('That is past your stakes. A signpost out there sells more land.'); }
+  if (!canPlace(type, x, y)) {
+    if (!quiet) { Snd.nope(); if (!onLand(type, x, y)) say('That is past your stakes. A signpost out there sells more land.'); }
     return false;
   }
-  const first = tool === 'cabin' && counts.cabin === 0;
-  const it = makeItem(tool, x, y, seedN, still ? -9 : clock);
+  const first = type === 'cabin' && counts.cabin === 0;
+  const it = makeItem(type, x, y, seedN, still ? -9 : clock);
   seedN++;
   if (first) say('Smoke from the chimney. Someone has moved in.');
   burst(x, y, it.flat ? 0 : it.type === 'cabin' ? 14 : 6);
@@ -752,12 +797,17 @@ function claim(s) {
   changed();
   hud();
 }
+// Pay for a kind of thing, if there is the money. True if it is yours now.
+function unlock(t) {
+  if (flakes < COST[t]) return false;
+  flakes -= COST[t]; unlocked.add(t); dirty = true;
+  Snd.arrive();
+  say(NAME[t] + ' unlocked.');
+  return true;
+}
 function chooseTool(t) {
   if (t in COST && !unlocked.has(t)) {
-    if (flakes < COST[t]) { Snd.nope(); say('The ' + NAME[t].toLowerCase() + ' costs ' + COST[t] + ' snowflakes. You have ' + flakes + '.'); return; }
-    flakes -= COST[t]; unlocked.add(t); dirty = true;
-    Snd.arrive();
-    say(NAME[t] + ' unlocked.');
+    if (!unlock(t)) { Snd.nope(); say('The ' + NAME[t].toLowerCase() + ' costs ' + COST[t] + ' snowflakes. You have ' + flakes + '.'); return; }
   } else Snd.tick();
   tool = t; ghost = null;
   setCursor();
@@ -990,6 +1040,22 @@ const sleigh = makeSleigh({
   drivable: (x, y) => x > 6 && y > 14 && x < WW - 6 && y < WH - 6 && !blockG[cellOf(x, y)] && !softG[cellOf(x, y)],
   print(x, y, size) { prints.push({ x: Math.round(x), y: Math.round(y), age: 0, size }); },
   breath(x, y, dir) { puffs.push({ x, y, age: 3.3, vx: dir * 4, ph: rand() * 6 }); }
+});
+// The scene building and showing itself (the Watch button): everything it may see and do. It plays by your rules.
+const kiosk = makeKiosk({
+  COLS, ROWS, CW, CH, still,
+  world: () => worldN, hour: () => time, dark: () => lightNow().L, storm: () => sky.storm,
+  items: () => items, cabins: () => cabins, ponds: () => ponds, works: () => works, lanterns: () => lanterns, snowmen: () => snowmen, people: () => people,
+  herd: () => herd, fox: () => fox, visitors: () => wonders.entities(), night: () => wonders.act() === 'walk' || wonders.act() === 'bear', sleigh: () => sleigh.entities()[0] || null,
+  bounds: () => bb, view: () => ({ x: cam.x, y: cam.y, w: LW, h: LH }),
+  // put the middle of the view on a spot; says where it ended up, since the world has edges
+  look(x, y) { cam.x = x - LW / 2; cam.y = y - LH / 2; clampCam(); return { x: cam.x + LW / 2, y: cam.y + LH / 2 }; },
+  flakes: () => flakes, has: t => unlocked.has(t), cost: t => COST[t], unlock, count: t => counts[t] || 0, cap,
+  plots: () => nClaimed, landCost, signs: () => signs, own, owned, claim,
+  arm(s) { armed = s; armedUntil = performance.now() + 2600; },      // a plot's outline and price, as when a sign is pointed at
+  canPlace, place: (type, x, y) => tryPlace(x, y, true, type), offPaths, onPath, pathSpot, pathLine, lay: (x0, y0, x1, y1) => stroke(x0, y0, x1, y1, false),
+  doorOf: c => ({ x: c.x + c.dx, y: c.y + 6 }), bank: bankOf,
+  warm: () => wonders.warm(), hidden: () => wonders.hidden(), lead: () => wonders.lead(), dig: (x, y) => wonders.dig(x, y)
 });
 // who the pointer is over, if anyone
 const personAt = (x, y) => people.find(v => !v.hide && Math.abs(v.x - x) <= 5 && y >= v.y - 12 && y <= v.y + 2) || null;
@@ -1343,14 +1409,14 @@ const warmth = v => 'rgba(255,196,110,' + v.toFixed(3) + ')';
 const face = (e, fromRight) => (fromRight && e.imgF) ? e.imgF : e.img;
 
 // Shadows are drawn in screen space (the light map is only as big as the view).
-function drawShadows(g, list, small, sx, sy, fromRight) {
+function drawShadows(g, list, small, sx, sy, fromRight, ox = camX, oy = camY) {
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.globalCompositeOperation = 'source-over';
-  g.clearRect(0, 0, LW, LH);
+  g.clearRect(0, 0, g.canvas.width, g.canvas.height);
   g.fillStyle = '#000';
   for (const e of list) {
     if (!e.sh || e.small !== small) continue;
-    const ex = Math.round(e.x) - camX, ey = Math.round(e.y) - camY;
+    const ex = Math.round(e.x) - ox, ey = Math.round(e.y) - oy;
     if (e.box) {
       g.setTransform(1, 0, 0, 1, 0, 0);
       for (let i = 0; i <= e.box.h; i++) g.fillRect(Math.round(ex + e.box.dx + i * sx), Math.round(ey + e.box.dy + i * sy), e.box.w, e.box.d);
@@ -1372,17 +1438,20 @@ function layShadows(ambCss) {
   lm.drawImage(shC, 0, 0);
 }
 // Trees and houses: the same from frame to frame, and costly, so drawn once and kept (with a copy to look points up in).
-function standingShadows(list, sx, sy, fromRight, ambCss) {
-  const key = [camX, camY, LW, LH, sx, sy, fromRight, sceneStamp].join();
-  if (key !== maskKey) {
-    maskKey = key;
-    drawShadows(maskG, list, false, sx, sy, fromRight);
-    mask = maskG.getImageData(0, 0, LW, LH).data;
+// They are drawn for a little more than the view (PAD), so a view on the move needs them again every so often and not
+// at every pixel: drawing them each frame costs a slow glide its smoothness.
+function standingShadows(sx, sy, fromRight, ambCss) {
+  const key = [LW, LH, sx, sy, fromRight, sceneStamp].join(), W = maskC.width, H = maskC.height;
+  if (key !== maskKey || camX < maskX || camY < maskY || camX + LW > maskX + W || camY + LH > maskY + H) {
+    maskKey = key; maskX = camX - PAD; maskY = camY - PAD;
+    const M = 130, list = items.filter(e => !e.flat && !e.away && e.x > maskX - M && e.x < maskX + W + M && e.y > maskY - 4 && e.y < maskY + H + M);
+    drawShadows(maskG, list, false, sx, sy, fromRight, maskX, maskY);
+    mask = maskG.getImageData(0, 0, W, H).data;
   }
   sh.setTransform(1, 0, 0, 1, 0, 0);
   sh.globalCompositeOperation = 'source-over';
   sh.clearRect(0, 0, LW, LH);
-  sh.drawImage(maskC, 0, 0);
+  sh.drawImage(maskC, maskX - camX, maskY - camY);
   layShadows(ambCss);
 }
 
@@ -1475,8 +1544,8 @@ function render() {
   // light map: lit colour everywhere, sky-only colour inside cast shadows, lamp and window light added on top
   lm.globalCompositeOperation = 'source-over';
   lm.fillStyle = css(lit); lm.fillRect(0, 0, LW, LH);
-  if (direct) standingShadows(list, sx, sy, fromRight, ambCss);
-  const shaded = (x, y) => direct && mask[(clamp(y - camY, 0, LH - 1) * LW + clamp(x - camX, 0, LW - 1)) * 4 + 3] > 127;
+  if (direct) standingShadows(sx, sy, fromRight, ambCss);
+  const shaded = (x, y) => direct && mask[(clamp(y - maskY, 0, maskC.height - 1) * maskC.width + clamp(x - maskX, 0, maskC.width - 1)) * 4 + 3] > 127;
   if (direct) { drawShadows(sh, list, true, sx, sy, fromRight); layShadows(ambCss); }
   if (Lk > 0.01) {
     lm.globalCompositeOperation = 'lighter';
@@ -1728,6 +1797,19 @@ function render() {
     }
   }
 
+  // while the scene builds itself: what is about to be put down, faintly, a moment before it is
+  const hand = kiosk.hand();
+  if (hand) {
+    const x = Math.round(hand.x), y = Math.round(hand.y);
+    if (hand.type === 'path') disc(ctx, Math.round(x / PC) * PC, Math.round(y / PC) * PC, 2, 2, 'rgba(150,168,204,0.8)');
+    else {
+      const g = look(hand.type, LIFE[hand.type].start, seedN, 0, hand.type === 'cabin' ? nextStyle() : 0);
+      ctx.globalAlpha = 0.62 * Math.min(1, hand.t / 0.5);
+      drawTinted(ctx, g.img, x - (g.ax ?? (g.img.width >> 1)), y - (g.ay ?? g.img.height), lit);
+      ctx.globalAlpha = 1;
+    }
+  }
+
   // falling snow, in front of everything and fixed to the screen
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = css([lit[0] * 0.45 + 140, lit[1] * 0.45 + 140, lit[2] * 0.45 + 140]);
@@ -1768,19 +1850,31 @@ function clampCam() {
   cam.x = fit(cam.x, LW, WW, 12, 12);
   cam.y = fit(cam.y, LH, WH, 34, 84);
   camX = Math.round(cam.x); camY = Math.round(cam.y);
+  // The scene is only ever drawn at whole pixels, which makes a slow glide judder. So while the view moves on its own
+  // the canvas itself is slid by the part of a pixel left over, a device pixel at a time (layout gives it one to spare).
+  if (slip) {
+    const n = Math.round(PX * DPR), s = 'translate(' + Math.round((camX - cam.x) * n) / DPR + 'px,' + Math.round((camY - cam.y) * n) / DPR + 'px)';
+    if (s !== slid) cv.style.transform = slid = s;
+  }
 }
+let slip = 0, slid = '', DPR = 1;
 function panBy(dx, dy) { cam.x += dx; cam.y += dy; clampCam(); }
 
 function layout() {
   const r = stage.getBoundingClientRect();
   const vw = r.width > 10 ? r.width : 800, vh = r.height > 10 ? r.height : 600;
   const dpr = window.devicePixelRatio || 1;
-  const want = clamp(Math.sqrt(vw * vh) / 400, 2, 3);     // about 2.5 CSS px per art pixel on a laptop
+  const want = clamp(Math.sqrt(vw * vh) / 400, 2, watching ? 6 : 3);     // about 2.5 CSS px per art pixel on a laptop; closer in on a big screen that is only being watched
   PX = Math.max(1, Math.round(want * dpr)) / dpr;          // a whole number of device pixels, so the art stays crisp
+  DPR = dpr;
   const oldW = LW, oldH = LH;
-  LW = Math.ceil(vw / PX); LH = Math.ceil(vh / PX);
-  for (const c of [cv, lmC, shC, maskC]) { c.width = LW; c.height = LH; }
+  slip = watching && !still ? 1 : 0;                       // a pixel to spare all round while the view glides (see clampCam)
+  LW = Math.ceil(vw / PX) + slip * 2; LH = Math.ceil(vh / PX) + slip * 2;
+  for (const c of [cv, lmC, shC]) { c.width = LW; c.height = LH; }
+  maskC.width = LW + PAD * 2; maskC.height = LH + PAD * 2; maskKey = '';
   cv.style.width = (LW * PX) + 'px'; cv.style.height = (LH * PX) + 'px';
+  cv.style.left = cv.style.top = (-slip * PX) + 'px';
+  if (!slip) cv.style.transform = slid = '';
   ctx.imageSmoothingEnabled = false; sh.imageSmoothingEnabled = false; maskG.imageSmoothingEnabled = false;
   if (!camSet) { camSet = true; cam.x = (bb.x0 + bb.x1) / 2 - LW / 2; cam.y = (bb.y0 + bb.y1) / 2 - LH / 2 + 8; }
   else { cam.x += (oldW - LW) / 2; cam.y += (oldH - LH) / 2; }                         // keep the same spot in the middle
@@ -1907,15 +2001,10 @@ function act(dragging) {
       if (it) { removeItem(it); cur.lx = x; cur.ly = y; return; }
     }
     // paths are laid, and shovelled away, in one continuous stroke
-    const fx = dragging ? cur.lx : x, fy = dragging ? cur.ly : y, n = Math.max(1, Math.ceil(Math.hypot(x - fx, y - fy)));
-    let did = 0;
-    for (let k = 1; k <= n; k++) did += paintPath(fx + (x - fx) * k / n, fy + (y - fy) * k / n, erase);
+    const fx = dragging ? cur.lx : x, fy = dragging ? cur.ly : y;
     cur.lx = x; cur.ly = y;
-    if (did) {
-      pathsChanged();
-      const now = performance.now();
-      if (now - lastScuff > 90) { lastScuff = now; if (erase) Snd.remove(pan(x)); else Snd.place('path', pan(x)); }
-    } else if (!dragging && erase && owned(x, y)) wonders.dig(Math.round(x), Math.round(y));
+    if (stroke(fx, fy, x, y, erase)) return;
+    if (!dragging && erase && owned(x, y)) wonders.dig(Math.round(x), Math.round(y));
     else if (!dragging) {
       if (!erase && poke(x, y, true)) return;
       Snd.nope();
@@ -1929,6 +2018,7 @@ function act(dragging) {
 }
 const capture = ev => { try { cv.setPointerCapture(ev.pointerId); } catch (e) { /* the pointer is already gone */ } };
 cv.addEventListener('pointerdown', ev => {
+  if (watching) { watch(false); return; }                // a touch on the snow takes the scene back, and does nothing else
   toArt(ev);
   if (ev.pointerType === 'touch') {
     // one finger places (or pans with the Move tool); two fingers always pan
@@ -1951,6 +2041,7 @@ cv.addEventListener('pointerdown', ev => {
   act(false);
 });
 cv.addEventListener('pointermove', ev => {
+  if (watching) return;
   if (ev.pointerType === 'touch') { if (touches.has(ev.pointerId)) touches.set(ev.pointerId, [ev.clientX, ev.clientY]); }
   else cur.on = true;
   if (drag && drag.mode === 'pan2') {
@@ -1992,6 +2083,7 @@ cv.addEventListener('contextmenu', ev => ev.preventDefault());
 cv.addEventListener('blur', () => { cur.on = false; });
 cv.addEventListener('wheel', ev => {
   ev.preventDefault();
+  if (watching) return;
   const k = ev.deltaMode === 1 ? 16 : 1;
   if (ev.shiftKey && !ev.deltaX) panBy(ev.deltaY * k / PX, 0);
   else panBy(ev.deltaX * k / PX, ev.deltaY * k / PX);
@@ -2186,8 +2278,76 @@ const PRESET = { dawn: 7.8, day: 12, dusk: 16.45, night: 21 };
 function fromHash() {
   const h = location.hash.replace('#', '');
   if (h in PRESET) { time = PRESET[h]; setPlaying(false); slider.value = String(time); shownMin = -1; showTime(); }
+  if (h === 'kiosk') watch(true);
 }
 window.addEventListener('hashchange', fromHash);
+
+/* ---------- watching: the scene builds itself and the view goes looking (src/kiosk.js) ---------- */
+// Watch, or #kiosk in the address, hands the clearing over: the controls go, the clock runs, the screen is kept awake.
+// A touch on the snow or any key takes it back. Moving the pointer brings the top bar up for a moment, for the sound,
+// the time, and Watch itself.
+const btnWatch = $('btn-watch'), WATCH = 'winter-diorama-watch';
+let wentFull = false, wakeLock = null, stirT = 0;
+function keepAwake() {
+  if (!watching || wakeLock || document.visibilityState !== 'visible' || !navigator.wakeLock) return;
+  navigator.wakeLock.request('screen').then(l => {
+    wakeLock = l;
+    l.addEventListener('release', () => { if (wakeLock === l) wakeLock = null; });
+    if (!watching) l.release();
+  }, () => { /* not allowed here; the screen will sleep when it likes */ });
+}
+function watch(yes, byHand) {
+  if (yes === watching) return;
+  watching = yes;
+  document.body.classList.toggle('watching', yes);
+  document.body.classList.remove('stirred');
+  btnWatch.setAttribute('aria-pressed', String(yes));
+  try { if (yes) sessionStorage.setItem(WATCH, '1'); else sessionStorage.removeItem(WATCH); } catch (e) { /* only matters for the next world */ }
+  layout();
+  if (yes) {
+    cur.on = false; drag = null; held.clear(); touches.clear();
+    worldPanels.close();
+    if (!notesEl.hidden) showNotes(false);
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();      // so that the next key is nobody's in particular
+    setPlaying(true);
+    kiosk.start();
+    keepAwake();
+    // the whole screen, when it was asked for by hand (a browser will not allow it otherwise)
+    const el = document.documentElement;
+    if (byHand && el.requestFullscreen && !document.fullscreenElement) el.requestFullscreen().then(() => { wentFull = true; }, () => { /* refused: it runs in the window */ });
+    say('Watching. The clearing looks after itself now.', 5000);
+  } else {
+    kiosk.stop();
+    clearTimeout(stirT);
+    if (wakeLock) wakeLock.release();
+    if (wentFull && document.fullscreenElement) document.exitFullscreen();
+    wentFull = false;
+    if (location.hash === '#kiosk') history.replaceState(null, '', location.pathname + location.search);
+    setCursor();
+    say('Yours again.', 3000);
+  }
+}
+// The pointer has moved: show the top bar, and put it away again once it has been left alone.
+function stir() {
+  if (!watching) return;
+  document.body.classList.add('stirred');
+  clearTimeout(stirT);
+  stirT = setTimeout(function calm() {
+    if (document.querySelector('.bar.top:hover')) stirT = setTimeout(calm, 1500);
+    else document.body.classList.remove('stirred');
+  }, 3200);
+}
+btnWatch.addEventListener('click', () => { Snd.tick(); watch(!watching, true); });
+window.addEventListener('pointermove', stir, true);
+window.addEventListener('keydown', ev => {
+  if (!watching || ev.metaKey || ev.ctrlKey || ev.altKey || ['Shift', 'Control', 'Alt', 'Meta'].includes(ev.key)) return;
+  // keys pressed on the controls work the controls; anywhere else, and Escape anywhere, they take the scene back
+  if (ev.key !== 'Escape' && ev.target instanceof Element && ev.target.closest('.bar, .notes')) { stir(); return; }
+  ev.preventDefault(); ev.stopImmediatePropagation();
+  watch(false);
+}, true);
+document.addEventListener('fullscreenchange', () => { if (watching && wentFull && !document.fullscreenElement) { wentFull = false; watch(false); } });
+document.addEventListener('visibilitychange', keepAwake);
 
 /* ---------- go ---------- */
 buildSnow();
@@ -2199,6 +2359,7 @@ dirty = false;
 for (let i = 0; i < WW * WH / 1300; i++) sparkles.push({ x: Math.floor(rand() * WW), y: Math.floor(rand() * WH), sp: 0.9 + rand() * 1.6, ph: rand() * 6.283 });
 if (still) setPlaying(false);
 fromHash();
+try { if (sessionStorage.getItem(WATCH)) watch(true); } catch (e) { /* it starts in your hands */ }      // still watching, after a change of world
 showTime();
 layout();
 hud();
@@ -2214,11 +2375,13 @@ if (import.meta.env.DEV) window.diorama = {
   toPage(x, y) { const r = cv.getBoundingClientRect(); return [r.left + (x - camX + 0.5) * PX, r.top + (y - camY + 0.5) * PX]; },
   // centre the view on a world pixel
   lookAt(x, y) { cam.x = x - LW / 2; cam.y = y - LH / 2; clampCam(); },
-  info: () => ({ items: items.map(i => i.type + ':' + i.form), flakes, earned: { ...earned }, villagers: people.length, birds: birds.length, fox: !!fox, pathCells: pathN, found: found.size, time: +time.toFixed(2), deer: herd.length, dogs: dogs.filter(d => !d.hide).length,
+  info: () => ({ items: items.map(i => i.type + ':' + i.form), flakes, plots: nClaimed, day: sky.day, unlocked: [...unlocked], earned: { ...earned }, villagers: people.length, birds: birds.length, fox: !!fox, pathCells: pathN, found: found.size, time: +time.toFixed(2), deer: herd.length, dogs: dogs.filter(d => !d.hide).length,
     folk: people.map(v => v.name + (v.kid ? ' (child)' : '') + ': ' + (v.hide ? 'indoors' : v.doing) + ' @' + Math.round(v.x) + ',' + Math.round(v.y)),
     wood: items.filter(i => i.type === 'woodpile').map(i => i.uses), worn: wear.reduce((n, w) => n + (w > 0.55), 0) }),
   // run the scene for a while without drawing it, so a script does not have to wait for things to happen
-  step(secs) { for (let t = 0; t < secs; t += 1 / 30) { if (playing) passTime(1 / 30); update(1 / 30); } bakeTrails(9999); showTime(); },
+  step(secs) { for (let t = 0; t < secs; t += 1 / 30) { if (playing) passTime(1 / 30); update(1 / 30); kiosk.update(1 / 30); } bakeTrails(9999); showTime(); },
+  // hand the scene over to itself (true) or take it back (false); says what the builder and the view are doing
+  watch(yes) { if (yes !== undefined) watch(!!yes); return kiosk.info(); },
   wonder: k => k ? wonders.force(k) : wonders.act(), buried: () => wonders.spots(), at: () => ({ act: wonders.act(), cats: cats.filter(c => !c.hide).length, who: wonders.entities().map(e => [Math.round(e.x), Math.round(e.y)]) }),
   ride: go => go ? sleigh.force() : sleigh.info(),
   weather(kind) { sky.set(kind); return WEATHERS; },
@@ -2248,11 +2411,12 @@ function frame(now) {
     panBy(dx * 190 * dt, dy * 190 * dt);
   }
   update(dt);
+  kiosk.update(dt);
   render();
   hud();
-  const who = cur.on && !drag ? personAt(wx(), wy()) || sleigh.who(wx(), wy()) : null;      // point at someone to see what they are up to
+  const who = cur.on && !drag && !watching ? personAt(wx(), wy()) || sleigh.who(wx(), wy()) : null;      // point at someone to see what they are up to
   if (who && who.doing) setStatus(who.name + ', ' + who.doing + '.');
-  else if (now > sayUntil) setStatus(hint());
+  else if (now > sayUntil) setStatus(watching ? kiosk.caption() : hint());      // nobody to give hints to: say who the view is on
   else if (sayText) setStatus(sayText);
   if (notesStale && !notesEl.hidden) buildNotes();
   if (dirty && now - lastSave > 2000) { lastSave = now; save(); }

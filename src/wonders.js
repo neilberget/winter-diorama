@@ -387,6 +387,15 @@ export function makeWonders(G) {
     tonight: k => !!tonight[k], carolled() { tonight.carols = false; last.carols = G.day(); },
     earlyBed: () => !!tonight.sleigh || (act && act.kind === 'sleigh') || (last.sleigh === G.day() - 1 && G.hour() < 8),
     act: () => act && act.kind,
+    // For whoever builds without being told where anything is (src/kiosk.js): something the shovel would turn up, on
+    // your land and in the open; the warm patch, until it has been dug; and everything still under the snow.
+    lead() {
+      if (!spots) return null;
+      const s = left().find(clear);
+      return s ? { x: s.x, y: s.y } : overSpring(spring.x, spring.y) ? { x: spring.x, y: spring.y, spring: true } : null;
+    },
+    warm: () => spots && !G.items().some(i => i.type === 'spring') ? spring : null,
+    hidden: () => spots ? spots.filter(s => !G.found('find:' + s.key)) : [],
     // while something is going on the small hours all but stop; and they wait for the last person to get home to bed
     slow: () => !act && (tonight.walk || tonight.bear) && G.hour() > 0.9 && G.hour() < 2.6 && G.storm() < 0.5 && !nobody() ? 0.03 : act ? { sleigh: 0.03, walk: 0.05, bear: 0.04 }[act.kind] : 0,
     // for the test drivers

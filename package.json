@@ -12,7 +12,8 @@
     "worlds": "node tools/worlds.mjs",
     "purse": "node tools/purse.mjs",
     "works": "node tools/works.mjs",
-    "sleigh": "node tools/sleigh.mjs"
+    "sleigh": "node tools/sleigh.mjs",
+    "kiosk": "node tools/kiosk.mjs"
   },
   "devDependencies": {
     "vite": "^7.0.0"
