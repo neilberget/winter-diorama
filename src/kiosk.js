@@ -3,10 +3,11 @@
 // Two things run side by side while it is on.
 //
 // The builder is a player in no hurry. It has the same purse and the same rules as you: it unlocks what it can afford,
-// puts things down a few at a time, lays paths between doors, buys the next plot once the land it has is full, and digs
-// where something is buried. It only ever adds. It works by day, and stands back while something is going on. Everything
-// it does is a "job", a generator that yields once a frame, as in src/folk.js: ask the view over, wait for it, show
-// faintly what is about to be put down, put it down.
+// puts things down a few at a time, lays a street and the lanes off it, buys the next plot once the land it has is full,
+// and digs where something is buried. It only ever adds, so it works toward a plan of the whole map (src/plan.js) and
+// what it puts down early is still in the right place hours later. It works by day, and stands back while something is
+// going on. Everything it does is a "job", a generator that yields once a frame, as in src/folk.js: ask the view over,
+// wait for it, show faintly what is about to be put down, put it down.
 //
 // The director moves the view. It keeps a "shot": someone or something to look at, for a while. Shots are chosen by
 // weight from what is about (the sleigh, deer, a bonfire, somebody skating, a lit window) and the view glides from one to
@@ -15,7 +16,8 @@
 // otherwise works unseen.
 //
 // G is the game's side of things, passed in by main.js.
-import { clamp, hash2 } from './util.js';
+import { clamp } from './util.js';
+import { makePlan } from './plan.js';
 
 // How much someone out of doors is worth watching, by what they are doing (the first that their label contains).
 const KEEN = [['carolling', 8], ['presents', 7], ['bonfire', 6.5], ['snowball', 6], ['by the fire', 6], ['sled', 6], ['skating', 5.5], ['dance', 5], ['fort', 5], ['snowman', 5],
@@ -43,6 +45,11 @@ export function makeKiosk(G) {
   let on = false, dt = 0, now = 0;
 
   /* ---------- the builder: where things go ---------- */
+  // Everything is put down toward a plan of the whole map (src/plan.js): a street, two lanes and the lots along them,
+  // ground kept open for what the village builds, and where the woods are to be. It is this world's own, and made the
+  // first time it is wanted. What is there already is worked round, so a scene you began is carried on with as it is.
+  let planOf = null, planFor = null;
+  const plan = () => { if (planFor !== G.world()) { planFor = G.world(); planOf = makePlan(planFor, G.COLS, G.ROWS, G.CW, G.CH); woodN = -1; } return planOf; };
   const landMid = () => { const b = G.bounds(); return { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }; };
   function plots() {
     const out = [];
@@ -50,38 +57,66 @@ export function makeKiosk(G) {
     return out;
   }
   let mine = [];                                         // the plots that are yours, as of the job in hand
+  let woodOf = [], woodN = -1;                           // the planned wood on them
+  const myWood = () => { if (woodN !== G.plots()) { woodN = G.plots(); woodOf = plan().cells.filter(c => G.owned(c.x, c.y)); } return woodOf; };
   // one of a list, and more likely one near where the view is
   const handy = list => list.slice().sort((a, b) => Math.hypot(a.x - cam.x, a.y - cam.y) - Math.hypot(b.x - cam.x, b.y - cam.y))[Math.floor(rand() * rand() * list.length)];
   const anywhere = () => { const [c, r] = pick(mine); return { x: c * G.CW + rand() * G.CW, y: r * G.CH + rand() * G.CH }; };
   const ring = (o, r0, r1) => () => { const a = rand() * 6.283, d = span(r0, r1); return { x: o.x + Math.cos(a) * d, y: o.y + Math.sin(a) * d * 0.62 }; };
+  // Has a lot a house on it (or been found to have no room for one, for the time being)?
+  const taken = l => l.dead > now || G.cabins().some(c => Math.abs(c.x - l.x) < 44 && Math.abs(c.y - l.y) < 34);
+  // What would hide what. Each tall thing: how far up the screen it stands once grown, and half its width. Each thing
+  // that lies flat, drawn into the ground: half its width, and how far its picture goes above its middle and below.
+  const TALL = { pine: [38, 10], oak: [36, 13], cabin: [68, 38] }, FLAT = { pond: [50, 26, 26], hill: [44, 46, 22], spring: [32, 18, 18], square: [46, 22, 22] };
+  const covers = (x, y, t, fx, fy, f) => Math.abs(x - fx) < f[0] + t[1] - 4 && y - t[0] < fy + f[2] - 3 && y > fy - f[1] + 3;
+  // the footprints of the big things, a little over: half width, half depth, and how far the middle is from the anchor
+  const FOOT = { pond: [46, 25, 0], hill: [42, 31, -7], cabin: [36, 14, -8] };
   // Is this a fair place for one, beyond there being room? Doors are left clear, and so is the yard in front of each
-  // house (people stack wood and lay fires there, and the house should stay in view), the middle of the village (which
-  // it will want to build on), any path, and the one patch of snow that is warm underneath.
-  function fair(type, x, y) {
+  // house (people stack wood and lay fires there, and the house should stay in view), any path, and the one patch of
+  // snow that is warm underneath. Nothing tall goes in front of a pond or a hill, where it would stand across it. And
+  // the plan is kept to: the green and the ground along the street are left for the village, a lot for its house, and
+  // the line of a lane for the lane. `planned` is for the few things the plan itself has a place for.
+  function fair(type, x, y, planned) {
     const big = type === 'cabin' || type === 'pond' || type === 'hill', tall = type === 'pine' || type === 'oak' || type === 'rock';
+    const small = type === 'lantern' || type === 'snowman' || type === 'feeder' || type === 'well';
     if (!G.offPaths(type, x, y)) return false;
     const w = G.warm();
     if (w && Math.abs(x - w.x) < (big ? 78 : 36) && Math.abs(y - w.y) < (big ? 40 : 21)) return false;
     if (big) for (const s of G.hidden()) if (Math.abs(x - s.x) < 46 && Math.abs(y - s.y) < 28) return false;
+    const P = plan(), foot = FOOT[type];
+    if (!planned) {
+      const z = P.keep(x, y);
+      if (z === 'civic' || z === 'green' || (z === 'verge' && !small)) return false;
+      if (foot) for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) if (P.keep(x + dx * foot[0], y + foot[2] + dy * foot[1])) return false;
+      if (foot ? P.ways.some(k => k.pts.some(p => ((p.x - x) / foot[0]) ** 2 + ((p.y - y - foot[2]) / foot[1]) ** 2 < 1)) : small ? P.onWay(x, y, 5, 4) : P.onWay(x, y)) return false;
+      if (!G.ponds().length && ((x - P.pond.x) / 50) ** 2 + ((y - P.pond.y) / 27) ** 2 < 1) return false;      // where the first pond is to go
+      for (const l of P.lots) {
+        if (taken(l)) continue;
+        const dx = Math.abs(x - l.x), dy = y - l.y;
+        if (foot ? dx < 40 + foot[0] && dy > -30 - foot[1] && dy < 24 + foot[1] : (dx < 42 && dy > -26 && dy < 20) || (tall && dx < 58 && dy > -5 && dy < 46)) return false;
+      }
+    }
+    if (TALL[type]) for (const it of G.items()) if (FLAT[it.type] && covers(x, y, TALL[type], it.x, it.y, FLAT[it.type])) return false;
+    if (FLAT[type]) for (const it of G.items()) {
+      const t = TALL[it.type] || (it.type !== 'square' && G.works().includes(it) ? [48, 28] : null);
+      if (t && covers(it.x, it.y, t, x, y, FLAT[type])) return false;
+    }
     const homes = G.cabins();
     for (const c of homes) {
       const dx = x - c.x, dy = y - c.y;
       if (Math.abs(dx - c.dx) < 9 && dy > -2 && dy < 34) return false;
       if (tall && Math.abs(dx) < (type === 'oak' ? 50 : 60) && dy > -5 && dy < 46) return false;
-      if ((type === 'pond' || type === 'hill') && Math.abs(dx) < 84 && dy > -14 && dy < 58) return false;
+      if ((type === 'pond' || type === 'hill') && !planned && Math.abs(dx) < 84 && dy > -14 && dy < 58) return false;
       if (type === 'hill' && Math.abs(dx) < 70 && dy > -64 && dy < 0) return false;                  // nor with a house hard behind it
       if (type === 'cabin' && Math.abs(dx) < 74 && Math.abs(dy) < 62) return false;      // not in front of a neighbour, nor behind one
     }
-    for (const k of G.works()) if ((tall || big) && Math.abs(x - k.x) < 62 && y - k.y > -8 && y - k.y < 42) return false;
+    for (const k of G.works()) if ((tall || big) && Math.abs(x - k.x) < 62 && y - k.y > -8 && y - k.y < 56) return false;
     if (type === 'cabin') {                              // and a yard of its own
-      if (!G.owned(x, y + 30)) return false;
+      if (!planned && !G.owned(x, y + 30)) return false;
       for (const it of G.items()) {
         const dx = it.x - x, dy = it.y - y;
-        if (it.type === 'pond' ? Math.abs(dx) < 84 && dy > -14 && dy < 58 : (isTree(it) || it.type === 'rock') && Math.abs(dx) < 56 && dy > -5 && dy < 44) return false;
+        if (it.type === 'pond' ? !planned && Math.abs(dx) < 84 && dy > -14 && dy < 58 : (isTree(it) || it.type === 'rock') && Math.abs(dx) < 56 && dy > -5 && dy < 44) return false;
       }
-    } else if ((tall || type === 'pond' || type === 'hill') && homes.length > 1) {
-      const g = middle(homes);
-      if (far(g, x, y - 12) < (tall ? 52 : 84)) return false;
     }
     return true;
   }
@@ -101,48 +136,46 @@ export function makeKiosk(G) {
     }
     return b;
   }
-  // Pines go in stands, out toward the edge of the land, a few at a time. Now and then one is put by a house, where
-  // somebody will hang lights on it, or out on its own, which is how a pine gets old.
+  // Pines go where the plan has wood: the bands behind the houses first, then the groves, each grown outward from the
+  // trees that are there so that it comes up as one mass and not a scatter. Now and then one is put out on the open
+  // snow on its own, which is how a pine gets old.
   let alone = [];
   const wood = () => G.items().filter(isTree);
   function beside(t) {
-    const all = wood(), homes = G.cabins(), old = alone.concat(all.filter(i => i.form === 'ancient'));
-    return best('pine', ring(t, 11, 20), (x, y) => {
-      if (nearest(old, x, y) < 38 || around(all, x, y, 24) > 4) return null;
-      return Math.min(nearest(homes, x, y), 140) / 70 - Math.abs(nearest(all, x, y) - 15) / 8 + rand() * 0.8;
-    }, 40);
+    const all = wood(), P = plan(), old = alone.concat(all.filter(i => i.form === 'ancient'));
+    if (!P.wood(t.x, t.y)) return null;
+    return best('pine', ring(t, 11, 20), (x, y) => !P.wood(x, y) || nearest(old, x, y) < 38 || around(all, x, y, 24) > 4 ? null : -Math.abs(nearest(all, x, y) - 15) / 8 + rand() * 0.8, 40);
   }
   function pineSpot() {
-    const all = wood(), homes = G.cabins(), mid = landMid(), r = rand();
-    if (all.length > 4 && r < 0.12) {
-      const s = best('pine', anywhere, (x, y) => nearest(all, x, y) < 40 || nearest(homes, x, y) < 60 ? null : rand());
+    const all = wood(), homes = G.cabins(), P = plan(), cells = myWood(), old = alone.concat(all.filter(i => i.form === 'ancient'));
+    if (all.length > 4 && alone.length < 1 + G.plots() / 10 && rand() < 0.1) {
+      const s = best('pine', anywhere, (x, y) => !P.meadow(x, y) || P.onWay(x, y - 18, 12, 24) || nearest(all, x, y) < 40 || nearest(homes, x, y) < 60 ? null : rand());
       if (s) return { ...s, alone: true };
     }
-    if (r < 0.34) {
-      const bare = homes.filter(c => around(all.filter(i => i.type === 'pine'), c.x, c.y, 100) < 2);
-      if (bare.length) {
-        const c = handy(bare), s = best('pine', () => ({ x: c.x + (rand() < 0.5 ? -1 : 1) * span(62, 80), y: c.y + span(-12, 12) }), () => rand(), 30);
-        if (s) return { ...s, one: true };
-      }
-    }
-    if (all.length && r > 0.42) {
-      for (let k = 0; k < 4; k++) { const s = beside(handy(all)); if (s) return s; }
-    }
-    return best('pine', anywhere, (x, y) => all.length && nearest(all, x, y) < 30 ? null : Math.min(nearest(homes, x, y), 150) / 60 + far(mid, x, y) / 120 + rand());
+    if (homes.length && nearest(all, P.tree.x, P.tree.y) > 24 && G.canPlace('pine', P.tree.x, P.tree.y) && fair('pine', P.tree.x, P.tree.y, true)) return { ...P.tree, one: true };
+    if (!cells.length) return null;
+    return best('pine', () => { const c = pick(cells); return { x: c.x + span(-4, 4), y: c.y + span(-4, 4) }; }, (x, y) => {
+      const k = P.wood(x, y), d = nearest(all, x, y);
+      if (!k || d < 9 || around(all, x, y, 24) > 4 || nearest(old, x, y) < 38) return null;
+      return (k > 1 ? 2.2 : 0) + (d < 26 ? 1.6 - Math.abs(d - 15) / 9 : 0) + rand() * 0.7;
+    }, 120);
   }
-  // An oak beside a house gets a swing; one that people leave alone gets an owl, or a nest.
+  // The first oak stands between the first two houses. After that, one beside a house gets a swing; one at the edge of
+  // a wood or out on the open snow, where people leave it alone, gets an owl, or a nest.
   function oakSpot() {
-    const all = wood(), homes = G.cabins(), oaks = all.filter(i => i.type === 'oak'), lamps = G.lanterns();
+    const all = wood(), homes = G.cabins(), oaks = all.filter(i => i.type === 'oak'), lamps = G.lanterns(), P = plan(), cells = myWood();
+    if (nearest(oaks, P.oak.x, P.oak.y) > 40 && G.canPlace('oak', P.oak.x, P.oak.y) && fair('oak', P.oak.x, P.oak.y, true)) return P.oak;
     const bare = homes.filter(c => nearest(oaks, c.x, c.y) > 70);
     if (bare.length && rand() < 0.6) {
       const c = handy(bare), s = best('oak', () => ({ x: c.x + (rand() < 0.5 ? -1 : 1) * span(52, 60), y: c.y + span(-7, 6) }), () => rand(), 24);
       if (s) return s;
     }
-    return best('oak', anywhere, (x, y) => nearest(homes, x, y) < 96 || nearest(lamps, x, y) < 76 || nearest(oaks, x, y) < 26 ? null : -Math.abs(nearest(all, x, y) - 22) / 20 + rand());
+    return best('oak', cells.length && rand() < 0.6 ? () => ring(pick(cells), 12, 34)() : anywhere,
+      (x, y) => !P.meadow(x, y) || P.onWay(x, y - 18, 12, 24) || nearest(homes, x, y) < 96 || nearest(lamps, x, y) < 76 || nearest(oaks, x, y) < 38 ? null : -Math.abs(nearest(all, x, y) - 24) / 40 + rand());
   }
   // A boulder by a path becomes a cairn, one among trees a den, one out in the open a mound.
   function rockSpot() {
-    const trees = wood(), homes = G.cabins(), rocks = G.items().filter(i => i.type === 'rock'), r = rand();
+    const trees = wood(), homes = G.cabins(), rocks = G.items().filter(i => i.type === 'rock'), r = rand(), P = plan();
     const lone = (x, y) => nearest(rocks, x, y) < 44;
     if (r < 0.4) {
       const s = best('rock', () => { const p = G.pathSpot(); return p && ring(p, 9, 12)(); }, (x, y) => G.onPath(x, y, 5) || lone(x, y) || nearest(homes, x, y) > 190 ? null : rand(), 40);
@@ -152,7 +185,7 @@ export function makeKiosk(G) {
       const s = best('rock', () => ring(pick(trees), 10, 22)(), (x, y) => around(trees, x, y, 36) < 3 || nearest(homes, x, y) < 88 || lone(x, y) ? null : rand(), 60);
       if (s) return s;
     }
-    return best('rock', anywhere, (x, y) => nearest(homes, x, y) < 64 || lone(x, y) ? null : Math.min(60, nearest(trees, x, y)) / 30 + rand());
+    return best('rock', anywhere, (x, y) => !P.meadow(x, y) || nearest(homes, x, y) < 64 || lone(x, y) ? null : Math.min(60, nearest(trees, x, y)) / 30 + rand());
   }
   // Snowmen want neighbours to look after them, and do best between two houses.
   function snowmanSpot() {
@@ -163,43 +196,56 @@ export function makeKiosk(G) {
       return d < 40 || d > 96 || nearest(men, x, y) < 34 ? null : around(homes, x, y, 135) * 1.2 + rand();
     }, 160);
   }
-  // A lantern by a path near a house is kept burning; failing a path, one goes beside a door.
+  // A lantern by a path near a house is kept burning, and the street is lit before the lanes (a lit street is what
+  // brings shops); failing a path, one goes beside a door.
   function lanternSpot() {
-    const homes = G.cabins(), lamps = G.lanterns();
-    const s = best('lantern', () => { const p = G.pathSpot(); return p && ring(p, 7, 10)(); }, (x, y) => G.onPath(x, y, 5) || nearest(lamps, x, y) < 60 ? null : (nearest(homes, x, y) < 125 ? 2 : 0) + rand(), 60);
+    const homes = G.cabins(), lamps = G.lanterns(), P = plan();
+    const s = best('lantern', () => { const p = G.pathSpot(); return p && ring(p, 7, 10)(); },
+      (x, y) => G.onPath(x, y, 5) || nearest(lamps, x, y) < 60 ? null : (nearest(homes, x, y) < 125 ? 2 : 0) + (Math.abs(y - P.street(x)) < 14 && Math.abs(x - P.gx) < 310 ? 1.5 : 0) + rand(), 60);
     if (s) return s;
     const bare = homes.filter(c => nearest(lamps, c.x, c.y) > 70);
     if (!bare.length) return null;
     const c = handy(bare);
     return best('lantern', () => ({ x: c.x + c.dx + (rand() < 0.5 ? -1 : 1) * span(12, 16), y: c.y + span(7, 11) }), () => rand(), 14);
   }
-  // Houses keep together, with a yard each. Most like a pond or a snowman in reach (a family moves in); one in three
-  // or four goes in among the trees, away from water, and turns to timber.
+  // A house goes on the next of the plan's lots that there is the land for, which is what makes rows of them. Only
+  // when there is no lot left (a scene somebody else began, say) is one found a place the old way: near the others,
+  // with a yard of its own.
   function cabinSpot() {
-    const homes = G.cabins(), trees = wood(), ponds = G.ponds(), men = G.snowmen(), mid = homes.length ? middle(homes) : landMid();
-    const woods = homes.length > 1 && rand() < 0.3;
+    const P = plan();
+    let wait = false;
+    for (const l of P.lots) {
+      if (taken(l)) continue;
+      for (const [dx, dy] of [[0, 0], [-3, 0], [3, 0], [0, -3], [-6, -2], [6, -2]]) if (G.canPlace('cabin', l.x + dx, l.y + dy) && fair('cabin', l.x + dx, l.y + dy, true)) return { x: l.x + dx, y: l.y + dy };
+      if ([[-33, -8], [33, -8], [0, -19], [0, 3]].every(([dx, dy]) => G.owned(l.x + dx, l.y + dy))) l.dead = now + 600;      // the land is yours, and something is in the way
+      else wait = true;                                  // it wants more land first
+    }
+    if (wait) return null;
+    const homes = G.cabins(), mid = homes.length ? middle(homes) : landMid();
     return best('cabin', anywhere, (x, y) => {
       let s = -far(mid, x, y) / 70 + rand() * 0.6;
       if (homes.length) { const d = nearest(homes, x, y); s += d < 100 ? -1.5 : d < 190 ? 1 : -(d - 190) / 60; }
-      if (woods) s += Math.min(10, around(trees, x, y, 110)) * 0.25 - (nearest(ponds, x, y) < 140 ? 3 : 0);
-      else s += (nearest(ponds, x, y) < 135 ? 0.8 : 0) + (nearest(men, x, y) < 95 ? 0.5 : 0);
       return s;
     }, 240);
   }
+  // The first pond is the village's, on the green. The rest lie out on the open snow beyond the houses, well apart,
+  // each with a wood behind it for choice.
   function pondSpot() {
-    const homes = G.cabins(), ponds = G.ponds();
+    const homes = G.cabins(), ponds = G.ponds(), P = plan();
+    if (!ponds.length && G.canPlace('pond', P.pond.x, P.pond.y) && fair('pond', P.pond.x, P.pond.y, true)) return P.pond;
     return best('pond', anywhere, (x, y) => {
-      if (nearest(ponds, x, y) < 170) return null;
-      const d = nearest(homes, x, y);
-      return (homes.length ? d < 80 ? -1 : d < 132 ? 2 : -(d - 132) / 50 : 0) + rand() * 0.8;
-    }, 240);
+      if (nearest(ponds, x, y) < 180) return null;
+      for (const [dx, dy] of [[0, 0], [-40, 0], [40, 0], [0, -20], [0, 20], [-28, 30], [28, 30]]) if (!P.meadow(x + dx, y + dy)) return null;
+      return (homes.length ? -Math.abs(nearest(homes, x, y) - 170) / 80 : 0) + (P.wood(x, y - 36) ? 0.7 : 0) + rand() * 0.8;
+    }, 300);
   }
-  // A well goes where several doors can reach it, beside a path for choice: it is the village's, not one house's.
+  // A well goes where several doors can reach it, beside a path, and for choice where two ways meet: it is the
+  // village's, not one house's.
   function wellSpot() {
-    const homes = G.cabins(), wells = G.items().filter(i => i.type === 'well'), mid = homes.length ? middle(homes) : landMid();
-    return best('well', ring(mid, 20, 120), (x, y) => {
+    const homes = G.cabins(), wells = G.items().filter(i => i.type === 'well'), mid = homes.length ? middle(homes) : landMid(), P = plan();
+    return best('well', () => rand() < 0.6 ? ring(pick(P.meets), 8, 22)() : ring(mid, 20, 120)(), (x, y) => {
       const d = nearest(homes, x, y);
-      return d < 46 || d > 150 || nearest(wells, x, y) < 260 || G.onPath(x, y, 6) ? null : around(homes, x, y, 200) * 0.8 + (G.onPath(x, y, 16) ? 1 : 0) - far(mid, x, y) / 120 + rand() * 0.5;
+      return d < 46 || d > 150 || nearest(wells, x, y) < 260 || G.onPath(x, y, 6) ? null : around(homes, x, y, 200) * 0.8 + (G.onPath(x, y, 16) ? 1 : 0) + (nearest(P.meets, x, y) < 30 ? 1.5 : 0) - far(mid, x, y) / 120 + rand() * 0.5;
     }, 140);
   }
   // A bird table goes within sight of a house (someone has to fill it), with a tree or two close by for the birds to wait in.
@@ -210,31 +256,78 @@ export function makeKiosk(G) {
     const c = handy(bare);
     return best('feeder', ring({ x: c.x, y: c.y + 16 }, 44, 80), (x, y) => y < c.y + 4 || nearest(tables, x, y) < 120 || G.onPath(x, y, 6) ? null : Math.min(3, around(trees, x, y, 80)) * 0.7 + rand(), 80);
   }
-  // A hill goes at the edge of the houses, where the children can get to it, with flat snow at the bottom to run out on.
+  // A hill goes out past the houses, where the children can get to it, with flat snow at the bottom to run out on and,
+  // for choice, a wood behind it: white on white, it wants something dark to stand against.
   function hillSpot() {
-    const homes = G.cabins(), hills = G.items().filter(i => i.type === 'hill'), big = G.items().filter(i => i.type === 'pond' || i.type === 'cabin' || G.works().includes(i));
+    const homes = G.cabins(), hills = G.items().filter(i => i.type === 'hill'), big = G.items().filter(i => i.type === 'pond' || i.type === 'cabin' || G.works().includes(i)), P = plan();
     return best('hill', anywhere, (x, y) => {
       const d = nearest(homes, x, y);
-      if (d < 90 || d > 230 || nearest(hills, x, y) < 300 || !G.owned(x, y + 40) || nearest(big, x, y + 34) < 44 || G.onPath(x, y + 30, 8)) return null;
-      return -Math.abs(d - 130) / 60 + rand() * 0.8;
-    }, 240);
+      if (d < 90 || d > 260 || nearest(hills, x, y) < 300 || !G.owned(x, y + 40) || nearest(big, x, y + 34) < 44 || G.onPath(x, y + 30, 8) || P.onWay(x, y + 34, 30, 12)) return null;
+      for (const [dx, dy] of [[0, -4], [-36, -4], [36, -4], [0, -30], [0, 18], [0, 40], [-24, 34], [24, 34]]) if (!P.meadow(x + dx, y + dy)) return null;
+      return -Math.abs(d - 150) / 70 + (P.wood(x, y - 44) ? 1 : 0) + (P.wood(x - 30, y - 40) ? 0.4 : 0) + (P.wood(x + 30, y - 40) ? 0.4 : 0) + rand() * 0.8;
+    }, 300);
   }
   const SPOT = { hill: hillSpot, oak: oakSpot, rock: rockSpot, snowman: snowmanSpot, lantern: lanternSpot, cabin: cabinSpot, pond: pondSpot, well: wellSpot, feeder: feederSpot };
 
-  // Two spots that ought to have a path between them: a door with none, to the nearest door (one that has a path, for
-  // choice); the bank of a pond, from the nearest door; the front of anything the village has built.
+  // The next stretch of a planned way to lay, as a list of points: the street as far along as anything stands on it
+  // (and right across, once all the land is yours), a lane as far as the houses on it and back to the cross lane that
+  // joins it to the street. Null when all that is wanted is down.
+  let epoch = 1;                                         // a stretch that would not go down is not tried again until there is more land
+  function wantedWay() {
+    const P = plan(), homes = G.cabins();
+    if (!homes.length) return null;
+    const [street, crossW, crossE, north, south] = P.ways, things = homes.concat(G.works(), G.ponds());
+    const reach = G.signs().length ? Math.max(112, ...things.filter(t => Math.abs(t.y - P.street(t.x)) < 80).map(t => Math.abs(t.x - P.gx) + 64)) : 1e9;
+    const meet = [crossW.pts[0].x, crossE.pts[0].x];
+    const row = f => {
+      const hs = homes.filter(c => Math.abs(c.y + 15 - f(c.x)) < 16);
+      if (!hs.length) return null;
+      let lo = Math.min(...hs.map(c => c.x)) - 34, hi = Math.max(...hs.map(c => c.x)) + 44;
+      const j = Math.abs(meet[0] - (lo + hi) / 2) < Math.abs(meet[1] - (lo + hi) / 2) ? meet[0] : meet[1];
+      return [Math.min(lo, j - 6), Math.max(hi, j + 6)];
+    };
+    const n = row(P.north), s = row(P.south), within = (r, x) => r && x >= r[0] && x <= r[1];
+    const jobs = [[street, p => Math.abs(p.x - P.gx) <= reach], [crossW, p => p.y < P.street(p.x) ? within(n, meet[0]) : within(s, meet[0])], [crossE, p => p.y < P.street(p.x) ? within(n, meet[1]) : within(s, meet[1])],
+      [north, p => within(n, p.x)], [south, p => within(s, p.x)]];
+    let pickOf = null, bd = 1e9;
+    for (const [way, wanted] of jobs) {
+      const open = p => wanted(p) && p.tried !== epoch && G.owned(p.x, p.y) && !G.onPath(p.x, p.y, 3);
+      for (let i = 0; i < way.pts.length; i++) {
+        if (!open(way.pts[i])) continue;
+        let j = i;
+        while (j + 1 < way.pts.length && j - i < 40 && open(way.pts[j + 1])) j++;
+        let run = way.pts.slice(i, j + 1);
+        const before = way.pts[i - 1], after = way.pts[j + 1], laid = p => p && G.onPath(p.x, p.y, 3);
+        // begun from where there is path already, so that it is one line; failing that, from the end nearer the middle
+        if (laid(before)) run.unshift(before);
+        else if (laid(after)) { run.push(after); run.reverse(); }
+        else if (Math.abs(run[run.length - 1].x - P.gx) < Math.abs(run[0].x - P.gx)) run.reverse();
+        const d = Math.hypot(run[0].x - cam.x, run[0].y - cam.y) + (laid(before) || laid(after) ? 0 : 300);
+        if (d < bd) { bd = d; pickOf = run; }
+        i = j;
+      }
+      if (pickOf) return pickOf;                         // the street before the lanes
+    }
+    return null;
+  }
+  // Two spots that ought to have a path between them, once the ways are down: a door with none, to the nearest way (or
+  // failing that the nearest door); the bank of a pond; the front of anything the village has built.
   let dead = new Set();                                  // links that could not be laid, so as not to keep trying
   function wantedLink() {
     const homes = G.cabins(), gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-    const ok = (a, b) => a && b && gap(a, b) > 16 && gap(a, b) < 340 && !dead.has(key(a, b));
+    const ok = (a, b) => a && b && gap(a, b) > 5 && gap(a, b) < 340 && !dead.has(key(a, b));
+    const laid = plan().ways.flatMap(w => w.pts.filter(p => G.onPath(p.x, p.y, 3)));
+    const onto = p => laid.reduce((b, q) => !b || gap(q, p) < gap(b, p) ? q : b, null);
     for (const c of homes.slice().sort(() => rand() - 0.5)) {
       const d = G.doorOf(c);
       if (G.onPath(d.x, d.y, 7)) continue;
+      const q = onto(d);
+      if (q && gap(q, d) < 90 && ok(d, q)) return [d, q];
       const doors = homes.filter(o => o !== c).map(G.doorOf).sort((p, q) => gap(p, d) - gap(q, d));
       const to = doors.find(p => G.onPath(p.x, p.y, 7) && gap(p, d) < 260) || doors[0];
       if (ok(d, to)) return [d, to];
     }
-    const from = p => homes.map(G.doorOf).sort((a, b) => gap(a, p) - gap(b, p))[0];
+    const from = p => onto(p) || homes.map(G.doorOf).sort((a, b) => gap(a, p) - gap(b, p))[0];
     for (const p of G.ponds()) {
       const d = from(p);
       if (!d) continue;
@@ -243,20 +336,18 @@ export function makeKiosk(G) {
     }
     for (const k of G.works()) {
       const e = { x: k.x, y: k.y + 6 }, d = from(e);
-      if (k.form === 'built' && d && !G.onPath(e.x, e.y, 12) && ok(d, e)) return [d, e];
+      if (k.form === 'built' && k.type !== 'square' && d && !G.onPath(e.x, e.y, 12) && ok(d, e)) return [d, e];
     }
     return null;
   }
   const key = (a, b) => [a.x, a.y, b.x, b.y].map(Math.round).join();
-  // The plot to buy: one that keeps the land in one piece, not far from the middle of the map; and the plot with the
-  // warm patch in it sooner than the rest.
+  // The plot to buy: the next the plan has a use for, of those on offer; and the plot with the warm patch in it
+  // sooner than the rest.
   function plotToBuy() {
-    const w = G.warm();
+    const w = G.warm(), P = plan();
     let pickOf = null, bs = -1e9;
     for (const s of G.signs()) {
-      let n = 0;
-      for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) if ((dr || dc) && G.own(s.c + dc, s.r + dr)) n += dr && dc ? 0.4 : 1.5;
-      const v = n - Math.hypot(s.c - 4.5, (s.r - 3.5) * 1.25) * 0.5 + hash2(G.world(), s.c * 13 + s.r) * 1.4 + (w && Math.floor(w.x / G.CW) === s.c && Math.floor(w.y / G.CH) === s.r ? 1.5 : 0);
+      const v = -P.rank(s.c, s.r) + (w && Math.floor(w.x / G.CW) === s.c && Math.floor(w.y / G.CH) === s.r ? 4 : 0);
       if (v > bs) { bs = v; pickOf = s; }
     }
     return pickOf;
@@ -296,12 +387,26 @@ export function makeKiosk(G) {
     }
     return any;
   }
-  // A path is drawn the way you would draw one, from one end to the other, with the view following the pen.
+  // A path is drawn the way you would draw one, from one end to the other, with the view following the pen. The
+  // planned ways come first, a stretch at a time, and are drawn just as planned; then whatever wants joining to them,
+  // which finds its own way there.
   function* lane() {
+    const run = wantedWay();
+    if (run) {
+      yield* draw(run.map(p => [p.x, p.y]));
+      for (const p of run) p.tried = epoch;
+      did.path = (did.path || 0) + 1;
+      return true;
+    }
     const link = wantedLink();
     if (!link) return false;
     const pts = G.pathLine(link[0], link[1]);
     if (!pts) { dead.add(key(link[0], link[1])); return false; }
+    if (!(yield* draw(pts))) dead.add(key(link[0], link[1]));           // it was there already, or there was nowhere to put it
+    did.path = (did.path || 0) + 1;
+    return true;
+  }
+  function* draw(pts) {
     const pen = { x: pts[0][0], y: pts[0][1] };
     yield* show(pen);
     hand = { type: 'path', x: pen.x, y: pen.y, t: 0 };
@@ -316,9 +421,7 @@ export function makeKiosk(G) {
       yield;
     }
     hand = null;
-    if (!laid) dead.add(key(link[0], link[1]));           // it was there already, or there was nowhere to put it
-    did.path = (did.path || 0) + 1;
-    return true;
+    return laid;
   }
   function* buy() {
     const s = plotToBuy();
@@ -328,7 +431,7 @@ export function makeKiosk(G) {
     yield* pause(2.2);
     if (G.flakes() < G.landCost() || G.own(s.c, s.r)) return false;
     G.claim(s);
-    did.land = (did.land || 0) + 1; dead = new Set(); stuck = {};
+    did.land = (did.land || 0) + 1; dead = new Set(); stuck = {}; epoch++;
     yield* pause(2);
     return true;
   }
@@ -340,12 +443,13 @@ export function makeKiosk(G) {
     yield* pause(3);
     return true;
   }
-  // How much of each the land should hold before it is time for more land. Cabins and ponds: all there is room for.
+  // How much of each the land should hold before it is time for more land. Pines: what the plan's wood comes to on
+  // the plots that are yours, and one on its own here and there. Cabins and ponds: all there is room for.
   function want(t) {
     const n = G.plots(), homes = G.count('cabin');
     switch (t) {
-      case 'pine': return Math.min(200, n * 3);
-      case 'oak': return Math.min(44, Math.round(n * 0.55));
+      case 'pine': return Math.min(232, Math.round(mine.reduce((k, [c, r]) => k + plan().room(c, r), 0)) + Math.floor(1 + n / 10));
+      case 'oak': return Math.min(56, Math.round(n * 0.7));
       case 'rock': return Math.min(30, Math.round(n * 0.3) + 1);
       case 'snowman': return Math.min(12, homes + 1);
       case 'lantern': return Math.min(16, Math.ceil(homes * 1.2));
@@ -355,20 +459,25 @@ export function makeKiosk(G) {
       default: return G.cap(t);
     }
   }
-  const short = t => G.has(t) && !(stuck[t] > now) ? Math.max(0, Math.min(want(t), G.cap(t)) - G.count(t)) : 0;
+  // Something there was no room for is left alone until there is more land or another house (or a good while has
+  // gone by): it does not count as wanted meanwhile, so that it cannot hold up the buying of land it is waiting for.
+  const state = () => G.plots() + '/' + G.count('cabin');
+  const held = t => stuck[t] && stuck[t].until > now && stuck[t].state === state();
+  const short = t => G.has(t) && !held(t) ? Math.max(0, Math.min(want(t), G.cap(t)) - G.count(t)) : 0;
   // What next: something to buy, if there is the money for it; otherwise something to put down, chosen by how much
   // the land is still short of it. Null when there is nothing to do but wait.
   function choose() {
     mine = plots();
     const flakes = G.flakes(), next = ORDER.find(t => !G.has(t)), land = G.landCost();
-    const gap = ['pine', 'oak', 'rock', 'snowman', 'lantern', 'cabin', 'pond', 'well', 'feeder', 'hill'].reduce((n, t) => n + short(t), 0);
-    const open = G.has('cabin') && G.signs().length > 0 && gap <= 3;      // the land is as good as full
+    const home = short('cabin') ? cabinSpot() : null;      // a house waits for the land its lot is on
+    const gap = ['pine', 'oak', 'rock', 'snowman', 'lantern', 'pond', 'well', 'feeder', 'hill'].reduce((n, t) => n + short(t), home ? short('cabin') : 0);
+    const open = G.has('cabin') && G.signs().length > 0 && gap <= 3 + Math.floor(G.plots() / 8);      // the land is as good as full (and the more of it there is, the less a few gaps matter)
     if (next && flakes >= G.cost(next) && (!open || G.cost(next) <= land)) return ['unlock ' + next, function* () { G.unlock(next); did.unlock = (did.unlock || 0) + 1; yield* pause(2); return true; }];
     if (open && flakes >= land && (!next || land < G.cost(next))) return ['land', buy];
     const jobs = [], add = (w, name, run) => jobs.push([w, name, run]);
-    if (short('cabin')) add(7, 'cabin', null);
+    if (home) add(7, 'cabin', function* () { return !!(yield* put('cabin', home)); });
     if (short('pond')) add(4, 'pond', null);
-    if (short('pine')) add(Math.min(5, 1 + short('pine') / 3), 'pine', () => stand(Math.min(short('pine'), 2 + Math.floor(rand() * 3))));
+    if (short('pine')) add(Math.min(6, 1 + short('pine') / 3), 'pine', () => stand(Math.min(short('pine'), 3 + Math.floor(rand() * 4))));
     if (short('oak')) add(2, 'oak', null);
     if (short('rock')) add(1.5, 'rock', null);
     if (short('snowman')) add(2, 'snowman', null);
@@ -376,9 +485,12 @@ export function makeKiosk(G) {
     if (short('well')) add(3, 'well', null);
     if (short('hill')) add(3, 'hill', null);
     if (short('feeder')) add(2, 'feeder', null);
-    if (G.has('path') && !(stuck.path > now) && wantedLink()) add(4, 'path', lane);
-    const s = now - dugAt > 240 && !(stuck.dig > now) && G.lead();
+    if (G.has('path') && !held('path')) { if (wantedWay()) add(7, 'path', lane); else if (wantedLink()) add(4, 'path', lane); }
+    const s = now - dugAt > 240 && !held('dig') && G.lead();
     if (s && (!s.spring || G.canPlace('spring', s.x, s.y))) add(1.2, 'dig', () => digUp(s));
+    // and whatever lies under the next house, or under the pond, comes up first: nothing big goes down on top of a find
+    const under = !held('dig') && G.hidden().find(f => G.owned(f.x, f.y) && [...plan().lots.filter(l => !G.cabins().some(c => Math.abs(c.x - l.x) < 44 && Math.abs(c.y - l.y) < 34)), ...(G.ponds().length ? [] : [plan().pond])].some(l => Math.abs(l.x - f.x) < 46 && Math.abs(l.y - f.y) < 28));
+    if (under) add(8, 'dig', () => digUp(under));
     if (!jobs.length) return null;
     let r = rand() * jobs.reduce((n, j) => n + j[0], 0);
     const [, name, run] = jobs.find(j => (r -= j[0]) <= 0) || jobs[0];
@@ -394,7 +506,7 @@ export function makeKiosk(G) {
       doing = job[0];
       const done = yield* job[1]();
       hand = null; lead = null; doing = '';
-      if (!done) stuck[job[0]] = now + 90;                // no room for one of those just now; try something else
+      if (!done) stuck[job[0]] = { until: now + (job[0] === 'path' || job[0] === 'dig' ? 90 : 420), state: state() };      // no room for one of those just now; try something else
       yield* pause(done ? span(PACE[0], PACE[1]) : 1);
     }
   }
@@ -528,7 +640,7 @@ export function makeKiosk(G) {
       const v = G.view();
       on = true; gen = builder();
       cam.x = v.x + v.w / 2; cam.y = v.y + v.h / 2; cam.vx = cam.vy = 0;
-      shot = cue = lead = led = hand = aim = null; linger = 1.5; seen = []; stuck = {}; dead = new Set();
+      shot = cue = lead = led = hand = aim = null; linger = 1.5; seen = []; stuck = {}; dead = new Set(); epoch++; woodN = -1;
     },
     stop() { if (gen) gen.return(); on = false; gen = hand = lead = shot = cue = null; doing = ''; },
     update(step) {
@@ -545,6 +657,6 @@ export function makeKiosk(G) {
     // who the view is on, and what they are up to, in the words used when you point at someone
     caption: () => on && shot && shot.what === 'person' && shot.age > 2.5 && !shot.o.hide && shot.o.doing ? shot.o.name + ', ' + shot.o.doing + '.' : '',
     // for the test drivers
-    info: () => ({ on, doing, did: { ...did }, shot: shot ? shot.what + (shot.o.name ? ' ' + shot.o.name : shot.o.type ? ' ' + shot.o.type + ':' + shot.o.form : '') : lead ? 'builder' : '', at: [Math.round(cam.x), Math.round(cam.y)], speed: +Math.hypot(cam.vx, cam.vy).toFixed(1) })
+    info: () => ({ on, doing, did: { ...did }, short: on && mine.length ? Object.fromEntries(['pine', 'oak', 'rock', 'snowman', 'lantern', 'cabin', 'pond', 'well', 'feeder', 'hill'].map(t => [t, (held(t) ? '~' : '') + Math.max(0, Math.min(want(t), G.cap(t)) - G.count(t))]).filter(e => e[1] !== '0')) : {}, shot: shot ? shot.what + (shot.o.name ? ' ' + shot.o.name : shot.o.type ? ' ' + shot.o.type + ':' + shot.o.form : '') : lead ? 'builder' : '', at: [Math.round(cam.x), Math.round(cam.y)], speed: +Math.hypot(cam.vx, cam.vy).toFixed(1) })
   };
 }

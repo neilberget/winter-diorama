@@ -393,6 +393,9 @@ export function makeFolk(W) {
   // make a barn; the world's own number settles a close call (TIE: what it is mixed with for each, which for the
   // first three is the length of the name, as it always was, so that no world changes its mind).
   const TIE = { belfry: 6, hall: 4, sauna: 5, barn: 9 };
+  // What there was nowhere to put, and when to look again: so that a hall with no room does not keep the village from
+  // getting on with its tower, or a shop.
+  const nowhere = {};
   function nextWork() {
     const items = W.items(), have = W.works();
     // Two things may be going up at once: one for the street (a shop, or the square) and one of the rest.
@@ -401,11 +404,11 @@ export function makeFolk(W) {
     if (street && other) return null;
     const rocks = items.filter(i => i.type === 'rock').length, trees = W.trees().length, water = W.ponds().length + 2 * items.filter(i => i.type === 'spring').length;
     // a square comes of having shops, and is over and above the rest: two of them, and stone to pave it with
-    if (!street && !have.some(w => w.type === 'square') && shops.filter(w => w.form === 'built').length >= 2 && rocks) return 'square';
+    if (!street && !have.some(w => w.type === 'square') && shops.filter(w => w.form === 'built').length >= 2 && rocks && !(nowhere.square > W.clock())) return 'square';
     const most = (can, want, tie) => {
       let best = null, bs = -1;
       for (const k in can) {
-        if (!can[k] || have.some(w => w.type === k)) continue;
+        if (!can[k] || have.some(w => w.type === k) || nowhere[k] > W.clock()) continue;
         const s = want[k] + hash2(W.world(), tie[k]) * 0.4;
         if (s > bs) { bs = s; best = k; }
       }
@@ -437,26 +440,27 @@ export function makeFolk(W) {
     if (SHOPS.includes(kind)) {
       // On the street: beside a laid path, near a lamp, and a door or two along from the last shop, which is what makes
       // a row of them. It stands on the far side of the path for choice, so that its door faces it.
-      const lamps = W.lanterns(), nearest = (list, p) => list.reduce((d, o) => Math.min(d, dist(o, p)), 1e9);
-      let best = null, bs = -1e9;
+      // The best stretch of path may have no room beside it (a tree, a house too close): then the next best, and so on.
+      // Only when there is no room facing a path anywhere does it settle for the nearest gap to the best of them.
+      const lamps = W.lanterns(), nearest = (list, p) => list.reduce((d, o) => Math.min(d, dist(o, p)), 1e9), tries = [];
       for (let k = 0; k < 60; k++) {
         const p = W.pathSpot();
         if (!p) return null;
-        const s = -Math.min(nearest(lamps, p), 140) / 35 - (shops.length ? Math.abs(nearest(shops, p) - 62) / 26 : dist(mid, p) / 70) - (nearest(cs, p) < 46 ? 2.5 : 0) + rand() * 0.3;
-        if (s > bs) { bs = s; best = p; }
+        tries.push({ p, s: -Math.min(nearest(lamps, p), 140) / 35 - (shops.length ? Math.abs(nearest(shops, p) - 62) / 26 : dist(mid, p) / 70) - (nearest(cs, p) < 46 ? 2.5 : 0) + rand() * 0.3 });
       }
-      for (const [dx, dy] of [[0, -16], [-12, -16], [12, -16], [-24, -17], [24, -17], [0, -22], [-36, -18], [36, -18]]) { const at = W.siteSpot(kind, best.x + dx, best.y + dy, 0); if (at) return at; }
-      return W.siteSpot(kind, best.x, best.y - 18, 70);
+      tries.sort((a, b) => b.s - a.s);
+      for (const { p } of tries) for (const [dx, dy] of [[0, -16], [-12, -16], [12, -16], [-24, -17], [24, -17], [0, -22], [-36, -18], [36, -18]]) { const at = W.siteSpot(kind, p.x + dx, p.y + dy, 0); if (at) return at; }
+      return W.siteSpot(kind, tries[0].p.x, tries[0].p.y - 18, 70);
     }
-    if (kind !== 'sauna') return W.siteSpot(kind, mid.x, mid.y);
+    if (kind !== 'sauna') return W.siteSpot(kind, mid.x, mid.y) || W.siteSpot(kind, mid.x, mid.y, 320);      // out at the edge of the village, if the middle is full
     const p = W.ponds().concat(W.items().filter(i => i.type === 'spring')).sort((a, b) => dist(a, mid) - dist(b, mid))[0];
     if (!p) return null;
     const side = mid.x < p.x ? -1 : 1;
     return W.siteSpot(kind, p.x + side * (p.type === 'spring' ? 52 : 70), p.y + 4);
   }
   function* stakeOut(v, kind) {
-    const s = nextWork() === kind && whereFor(kind);
-    if (!s) return;
+    const mine = nextWork() === kind, s = mine && whereFor(kind);
+    if (!s) { if (mine) nowhere[kind] = W.clock() + 120; return; }
     for (const dx of [-9, 9]) {                           // a stake at this end, a stake at that
       if (!(yield* walk(v, s.x + dx, s.y + 3))) return;
       yield* bend(v, 1.6);

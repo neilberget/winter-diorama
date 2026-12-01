@@ -85,7 +85,7 @@ export function makeStock(G) {
     a.hop = a.kind === 'hen' ? 0.5 : 0.36; a.shy = 2;
     if (from !== undefined && Math.abs(from - a.x) > 1 && !a.perch) a.dir = from < a.x ? -1 : 1;
     voice(a, 1);
-    if (a.kind === 'hen') { a.wait = 0; a.goal = null; G.burst(a.x, a.y, 2); }      // hens do not wait to find out
+    if (a.kind === 'hen') { a.wait = 0; a.goal = null; a.eats = null; G.burst(a.x, a.y, 2); }      // hens do not wait to find out (and one on its way to the hay sets off for it afresh)
   }
 
   function make(b, kind, n) {

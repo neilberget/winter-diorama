@@ -90,6 +90,7 @@ All sound is synthesised in the browser with Web Audio; there are no audio files
 - `src/sleigh.js`: the horse and sleigh that comes by, and the rounds it takes
 - `src/worlds.js`: the saved worlds, and the New and Open panels
 - `src/kiosk.js`: Watch: the builder that plays the scene by itself, and the director that moves the view
+- `src/plan.js`: the layout Watch builds toward: a street, lanes and house lots, a green, where the woods go
 - `src/life.js`: what each item turns into over time, and when
 - `src/route.js`: route finding (A*) for people and animals
 - `src/cabins.js`: the house designs

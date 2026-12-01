@@ -1017,7 +1017,11 @@ const folk = makeFolk({
       if (!canPlace(type, px, py) || blocked(px, py) || blockG[cellOf(px, py + 5)] || (type !== 'square' && onPath(px, py - 3, s.ry + 3))) continue;      // (a square may lie across the paths: that is what makes it one)
       if (blockG[cellOf(px - s.rx + 2, py + 2)] || blockG[cellOf(px + s.rx - 2, py + 2)]) continue;
       if (cabins.some(c => Math.abs(c.x + c.dx - px) < s.rx + 12 && py > c.y && py - c.y < s.ry * 2 + 26)) continue;
-      if (cabins.concat(works).some(c => Math.abs(c.x - px) < s.rx + 30 && c.y > py && c.y - py < c.ay + 6)) continue;      // not tucked behind a roof
+      const beside = c => px + s.rx < c.x - c.ax - 4 || px - s.rx > c.x - c.ax + c.img.width + 4;      // clear of its picture, side to side
+      if (cabins.concat(works).some(c => !beside(c) && c.y > py && c.y - py < c.ay + 6)) continue;      // not tucked behind a roof
+      if (type !== 'square' && cabins.concat(works).some(c => c.type !== 'square' && !beside(c) && c.y < py && py - c.y < 40)) continue;      // nor hard in front of one, where it would hide it
+      if (type !== 'square' && trees.filter(t => Math.abs(t.x - px) < s.rx + 6 && t.y > py + 4 && t.y - py < 44).length > 1) continue;      // nor behind a stand of trees
+      if (type !== 'square' && ponds.concat(springs).some(p => Math.abs(p.x - px) < s.rx + 40 && py > p.y && py - p.y < 60)) continue;      // nor across the front of a pond
       return { x: px, y: py };
     }
     return null;
@@ -2584,7 +2588,7 @@ if (import.meta.env.DEV) window.diorama = {
   setDay(d, aurora) { sky.day = d; if (aurora !== undefined) sky.force = aurora; },
   saveKey: () => Worlds.key,
   moments: () => [...found].filter(k => k.startsWith('moment:')),
-  items: () => items.map(i => ({ type: i.type, form: i.form, x: i.x, y: i.y, uses: i.uses, style: i.style }))
+  items: () => items.map(i => ({ type: i.type, form: i.form, x: i.x, y: i.y, uses: i.uses, style: i.style, w: i.img.width, h: i.img.height, ax: i.ax, ay: i.ay }))
 };
 
 // The evening takes its time, since that is when people are out round the fire; the small hours hurry by.
