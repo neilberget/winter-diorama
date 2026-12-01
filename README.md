@@ -2,6 +2,8 @@
 
 A small build-your-own winter scene in pixel art. You start with an empty snowfield and place pines, oaks, rocks, a cabin, lanterns, a snowman and a pond. What you place brings the scene to life.
 
+![A village on a winter afternoon: cabins joined by paths, a hall, two frozen ponds with skaters, and a red barn with its animals round a heap of hay](docs/village.png)
+
 ## Run it
 
 ```sh
@@ -82,7 +84,8 @@ All sound is synthesised in the browser with Web Audio; there are no audio files
 - `src/sprites.js`: the rest of the pixel art, drawn in code
 - `src/audio.js`: the music and sound effects
 - `src/util.js`: drawing and noise helpers
-- `tools/`: scripts that drive the game in headless Chrome and take screenshots (`npm run snap`, `npm run village`, `npm run worlds`, `npm run purse`, `npm run works`, `npm run sleigh`, `npm run barn` and `npm run kiosk`, with the dev server running)
+- `tools/`: scripts that drive the game in headless Chrome and take screenshots (`npm run snap`, `npm run village`, `npm run worlds`, `npm run purse`, `npm run works`, `npm run sleigh`, `npm run barn`, `npm run kiosk` and `npm run picture`, with the dev server running)
+- `docs/village.png`: the picture above
 - `legacy/artifact-v2.html`: the earlier single-file diorama, kept for reference
 
 `CLAUDE.md` has the working notes: how the code fits together, how to check a change, and how to add a new item or form.

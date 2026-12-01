@@ -14,7 +14,8 @@
     "works": "node tools/works.mjs",
     "sleigh": "node tools/sleigh.mjs",
     "barn": "node tools/barn.mjs",
-    "kiosk": "node tools/kiosk.mjs"
+    "kiosk": "node tools/kiosk.mjs",
+    "picture": "node tools/picture.mjs"
   },
   "devDependencies": {
     "vite": "^7.0.0"
