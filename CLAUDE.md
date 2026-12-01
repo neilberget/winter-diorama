@@ -44,7 +44,7 @@ npm run village             # six households through a day -> tools/out/village-
 - To check lifecycles, start with `#fast` and wait, or write the wanted `form`, `age` and `uses` into the save.
 - Sound can't be heard this way. Say so when a change touches `src/audio.js`.
 
-Not yet checked by anyone: touch gestures (two-finger pan, tap-twice to claim), the Move tool, right-drag and W A S D panning, the keyboard cursor, shovelling up a path, how lifecycles pace at normal speed, and the `pond:drifted` form.
+Not yet checked by anyone: touch gestures (two-finger pan, tap-twice to claim), dragging the view with the Move tool, right-drag and W A S D panning, the keyboard cursor, shovelling up a path, how lifecycles pace at normal speed, the `pond:drifted` form, any of the sound, the key opening the box, a dog digging up a find, storms blowing lanterns out and people relighting them, touching the bear or hare, a blizzard at normal pace, the look of the aurora, mist and splats since they were toned down, and frame rate on a village that has been running for a long time. The moon may be a phase off: one picture showed about half on what was probably day 5.
 
 ## Where things are
 
@@ -74,7 +74,7 @@ Sections of `src/main.js`, in order (search for the `/* ---------- name` banners
 4. placing, removing, claiming; lifecycles; saving
 5. getting around, what the villagers can see and do (the `W` object handed to `folk.js`), the fox, deer, birds, everything else that moves (`update`)
 6. light, drawing (`render`), camera
-7. pointer and keyboard, field notes, time of day, go (start-up and the frame loop)
+7. touching things (`poke`, `touch`), pointer and keyboard, field notes, time of day, go (start-up and the frame loop)
 
 ## How it works
 
@@ -90,7 +90,7 @@ Sections of `src/main.js`, in order (search for the `/* ---------- name` banners
 
 **Drawing paths.** `pathF` is never drawn cell by cell. `pathField()` blurs it into a smooth field; a pixel is path where the field is above `P_EDGE`, and `pathColour()` picks the colour from the field's height (middle or side), its slope (near or far edge) and noise (how worn this stretch is). `redrawPaths()` bakes that into the `pathC` layer. Tune the look with `P_EDGE` (width), `P_KEEP` (how much bare ground shows) and the colour constants beside them. The edge shading is baked for a southern sun and does not move with the time of day.
 
-**Light.** Standing things' shadows are kept in `maskC` until the sun (in small steps), camera or scene changes (`sceneStamp`), and each item keeps its own tinted copy (`drawKept`); redoing either every frame halves the frame rate in a busy scene. Lights that move or change (windows, fires, hand lanterns) are gathered in `gatherLights`. Each frame, `render()` builds a lightmap the size of the view: ambient colour from the time-of-day keyframes (`KEYS`), cast shadows (sprite silhouettes sheared by the sun's direction, `standingShadows` and `drawShadows`), and pools of light from lanterns and windows (`LIGHTS`, `poolAt`). It is multiplied onto the ground; sprites are tinted individually (`drawTinted`). Draw order in `render()`: ground, wear, footprints, lightmap, sparkles, entities sorted by y, smoke, lit windows and lamps, glows, signpost prices, earn pops, the placement ghost, snowfall.
+**Light.** Standing things' shadows are kept in `maskC` until the sun (in small steps), camera or scene changes (`sceneStamp`), and each item keeps its own tinted copy (`drawKept`); redoing either every frame halves the frame rate in a busy scene. Lights that move or change (windows, fires, hand lanterns) are gathered in `gatherLights`. Each frame, `render()` builds a lightmap the size of the view: ambient colour from the time-of-day keyframes (`KEYS`), cast shadows (sprite silhouettes sheared by the sun's direction, `standingShadows` and `drawShadows`), and pools of light from lanterns and windows (`LIGHTS`, `poolAt`). It is multiplied onto the ground; sprites are tinted individually (`drawTinted`). Draw order in `render()`: ground, drift, wear, angels and dug holes, footprints, lightmap (with the aurora in it), reflections in the ice, sparkles, entities sorted by y, smoke, mist, lit windows and lamps, strings of lights, sparks and notes, `wonders.over`, signpost prices, earn pops, the placement ghost, snowfall, splats.
 
 **People.** Each villager runs a generator (`life` in `folk.js`) that yields once a frame: wait indoors, come out, pick a job from `options()` by weight, carry it out, perhaps another, go home. A job is a generator that reads as a list of steps (`walk`, `bend`, `swing`, `rest`). Rules for jobs: check the target again at the start (someone may have taken it between choosing and setting out), claim it with `it.by` and release it in `finally` (never yield in a `finally`), and pass the target to `walk` so a shovelled item ends the job. Household progress lives in items, not people: `pine:felled` with `uses` logs left, `woodpile` with `uses` pieces stacked, `fire` with `uses` armfuls laid. `woodpile` and `fire` are ordinary items that only people make; `changed()` gives each to its nearest cabin (`c.pile`, `c.fire`; neighbours share a fire). `mayFell` keeps the wood from being cut down.
 
@@ -115,7 +115,7 @@ Sections of `src/main.js`, in order (search for the `/* ---------- name` banners
 **A new form for an existing item**
 1. `src/life.js`: add the form (name, clue) and a `next` entry on the form it grows from. Order matters: the first entry that passes wins.
 2. `src/sprites.js`: add a `case 'type:form'` in `look()`.
-3. If it changes behaviour (somewhere to walk, a light, a perch), add that in `main.js`: `chooseDest`, `changed()`.
+3. If it changes behaviour (somewhere to walk, a light, a perch), add that: `options()` in `folk.js`, `changed()` in `main.js`.
 4. Check it with `#fast`, or by putting the form in `tools/scene.mjs`. Update the form count in `README.md`.
 
 **A new job for villagers**

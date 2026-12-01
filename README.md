@@ -15,7 +15,7 @@ Then open the address Vite prints (http://localhost:5173 by default). `npm run b
 
 - You start with a small staked-out patch of snow and one thing to plant: the pine.
 - Pick an item in the bottom tray (or press its number), then click the snow inside the stakes. Drag to plant trees and rocks in a row. The Shovel removes whatever you click.
-- Life earns snowflakes: a bird landing, the fox reaching a tree, a villager coming back from an outing (skating pays best), and each new thing that takes the clearing past its fullest so far.
+- Life earns snowflakes: a bird landing, the fox reaching a tree, a villager coming back from an outing (some pay more than others), and each new thing that takes the clearing past its fullest so far.
 - Snowflakes unlock the other items (the price is on each tray button) and buy more land: click a signpost on a plot next to yours.
 - Paths: with the Path tool, drag to lay a path; the Shovel digs it up again. Villagers plan their walks to use paths and move faster on them.
 - Trails: wherever people, dogs, deer and the fox keep walking, the snow packs down into a visible trail. The more worn it is, the quicker it is to walk and the more traffic it draws; unused ones slowly snow over. Trails are saved.
@@ -25,7 +25,7 @@ Then open the address Vite prints (http://localhost:5173 by default). `npm run b
 - Lanterns light up at dusk, and cabin windows go on and off as the people inside move from room to room and turn in for the night.
 - Touch things: click a person, an animal or anything already placed (with the Move tool, anything at all) and it answers.
 - The Shovel also digs. Now and then something glints in the snow.
-- Weather comes and goes: clear, flurries, snow, blizzards, mist. Snow settles on paths, and people dig out the stretch by their door; in a blizzard they stay in and the lamps are lit at noon.
+- Weather comes and goes: clear, flurries, snow, blizzards, mist. Snow settles on paths, and people dig out the stretch by their door; in a blizzard they stay in and the lamps are lit at noon. Nights have a moon that waxes and wanes, mirrored in the ice, and some clear ones have northern lights.
 - The evening runs slowly and the small hours quickly. The slider sets the time of day; Pause holds it.
 - Keyboard: focus the field, move the cursor with the arrow keys (Shift for bigger steps), Enter to place.
 - The game saves itself in the browser. New (top left) starts over.

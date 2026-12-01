@@ -1035,7 +1035,7 @@ function updateDeer(dt) {
   if (herd.some(d => d.gone)) { herd = herd.filter(d => !d.gone); if (!herd.length) herdT = 45 + rand() * 60; }
 }
 
-/* ---------- birds: one for every three pines, up to six; they perch on treetops and chimneys ---------- */
+/* ---------- birds: one for every three pines, up to eight; they perch on treetops and chimneys ---------- */
 const perchPos = it => it.type === 'cabin' ? [it.x + it.chim[0], it.y + it.chim[1]] : [it.x, it.y - it.h + 1];
 function freePerch(not) {
   const all = conifers.concat(cabins).filter(p => p !== not && !birds.some(b => b.at === p || b.to === p));
