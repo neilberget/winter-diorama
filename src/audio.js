@@ -334,6 +334,22 @@ export const Snd = {
     TUNE[k].forEach(([b, m], j) => { const end = TUNE[k][j + 1] ? TUNE[k][j + 1][0] : 3, len = (end - b) * BEAT * 0.92; voice(m - 12, b * BEAT, len, 0.06, 0.002); if (n > 2) voice(m - 12, b * BEAT + 0.015, len, 0.04, -0.004); });
     ch[1].slice(0, Math.min(3, n - 1)).forEach((m, j) => voice(m - 12, j * 0.03, BEAT * 2.7, 0.026, 0.003 * (j - 1)));
   },
+  // One bar of the waltz as the hall plays it: a fiddle, and feet on the boards.
+  reel(i, x) {
+    if (!live()) return;
+    const k = i % 16, t = ac.currentTime + 0.03, pan = pos(x);
+    TUNE1[k].forEach(([b, m], j) => {
+      const end = TUNE1[k][j + 1] ? TUNE1[k][j + 1][0] : 3, len = (end - b) * BEAT * 0.9, f = mtof(m - 12);
+      tone('sawtooth', f, t + b * BEAT, 0.05, 0.022, len, sfxG, sfxWet, pan); tone('triangle', f * 1.005, t + b * BEAT, 0.06, 0.03, len, sfxG, null, pan);
+    });
+    for (const b of [0, 1, 2]) noise(t + b * BEAT, 0.004, 0.07, b ? 0.02 : 0.045, 'lowpass', 280, 120, 0.8, sfxG, pan);
+  },
+  toll(x) {                                               // the tower bell: low, and a long time dying away
+    if (!live()) return;
+    const t = ac.currentTime + 0.01, pan = pos(x);
+    bell(50, t, 1.1, sfxG, sfxWet, pan); bell(57, t + 0.01, 0.4, sfxG, sfxWet, pan);
+    tone('sine', mtof(50), t, 0.006, 0.16, 3.2, sfxG, sfxWet, pan); tone('sine', mtof(50) * 2.4, t, 0.004, 0.04, 1.1, sfxG, null, pan);
+  },
   sleigh(x, v) {
     if (!live()) return;
     const t = ac.currentTime + 0.01, pan = pos(x);

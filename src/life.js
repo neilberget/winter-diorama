@@ -180,6 +180,32 @@ export const LIFE = {
       spring: { name: 'Hot spring', clue: 'Somewhere near your land the snow is thin and the air is warm. Dig.', next: [{ to: 'bath', after: 90, when: (it, w) => it.uses >= 3 }] },
       bath: { name: 'Stone bath', clue: 'A spring people keep coming back to.' }
     }
+  },
+  // What a village of three households or more builds for itself, a load at a time (src/works.js, and `build` in
+  // src/folk.js). Which comes first depends on what there is most of within reach: boulders, trees or water.
+  belfry: {
+    title: 'Bell tower', start: 'site',
+    forms: {
+      site: { name: 'A plot and a heap of stones', clue: 'Three households, and more boulders about than anything else.' },
+      rising: { name: 'Half a tower', clue: 'A stone at a time, carried from the nearest boulder.' },
+      built: { name: 'Bell tower', clue: 'The last stone, and then the bell.' }
+    }
+  },
+  hall: {
+    title: 'Village hall', start: 'site',
+    forms: {
+      site: { name: 'A plot and a stack of timber', clue: 'Three households with a wood behind them.' },
+      rising: { name: 'A hall going up', clue: 'Posts first, then rafters, then walls.' },
+      built: { name: 'Village hall', clue: 'A roof on it, and a fire inside.' }
+    }
+  },
+  sauna: {
+    title: 'Sauna', start: 'site',
+    forms: {
+      site: { name: 'A plot by the water', clue: 'Three households, and ice or warm water close by.' },
+      rising: { name: 'Log walls', clue: 'One course of logs on another.' },
+      built: { name: 'Sauna', clue: 'A stove, a bench, and a bucket of snow.' }
+    }
   }
 };
 
@@ -216,7 +242,10 @@ export const MOMENTS = {
   splat: { name: 'Got you', clue: 'So do children.' },
   knock: { name: 'Nobody there', clue: 'Knock, and wait.' },
   squirrel: { name: 'Squirrel', clue: 'Shake enough trees.' },
-  box: { name: 'The box opened', clue: 'Two things under the snow that belong together.' }
+  box: { name: 'The box opened', clue: 'Two things under the snow that belong together.' },
+  toll: { name: 'The bell', clue: 'Noon, and every bird in the air at once.' },
+  dance: { name: 'A dance at the hall', clue: 'Some evenings everyone has somewhere to be.' },
+  plunge: { name: 'Out of the heat', clue: 'Very hot, then very cold, on purpose.' }
 };
 
 // Things lost under the snow. Each is somewhere on the map, and gives itself away with a glint once the land is yours.

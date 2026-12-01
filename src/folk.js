@@ -8,10 +8,14 @@
 // A household's unfinished work is kept in the scene itself, not in the person: a felled tree with logs still on it,
 // a half-stacked woodpile, a laid fire. Whoever is free next takes it up, and it survives a reload.
 //
+// What the village builds together works the same way: the site is an item, and `uses` is how many loads have gone
+// into it (see "the village's own work" below, and src/works.js).
+//
 // W is the game's side of things, passed in by main.js (see "what the villagers can see and do" there).
 import { hash2 } from './util.js';
 import { person, dog as dogSprite, cat as catSprite, NAMES, treeLights } from './sprites.js';
 import { Snd } from './audio.js';
+import { WORKS } from './works.js';
 
 const BASE = { z: 0, imgF: null, small: true, sh: true, box: null, born: -9 };
 const PILE_MAX = 12, FIRE_LOAD = 3;
@@ -23,6 +27,7 @@ export function makeFolk(W) {
   const balls = [];                                      // snowballs in the air
   const doorOf = c => ({ x: c.x + c.dx, y: c.y + 5 });
   let recent = new Map();                                // pairs who talked lately, so they do not stop every time they pass
+  let dancing = false;                                   // somebody is in the hall, and the fiddle is going
 
   /* ---------- who lives where ---------- */
   function newPerson(c, who, kid) {
@@ -118,7 +123,7 @@ export function makeFolk(W) {
     const c = v.c;
     let sit = 1.5 + rand() * 3;
     for (;;) {
-      v.hide = true; v.doing = ''; v.carry = null; v.at = null; v.crumbs.length = 0;
+      v.hide = true; v.doing = ''; v.carry = null; v.at = null; v.steam = 0; v.crumbs.length = 0;
       v.room = Math.floor(rand() * c.panes.length); v.roomT = 2 + rand() * 4;
       while (sit > 0 || asleep(v)) { sit -= v.dt; if (v.asked && !asleep(v)) break; yield; }
       let job = v.asked && !v.asked.off ? v.asked : choose(v);
@@ -180,6 +185,9 @@ export function makeFolk(W) {
       if (h < 20.3) add((busy ? 1.2 : 3) * (eve ? 0.5 : 1), 'out skating', () => skate(v, p));
     }
     for (const o of W.trees()) if (o.form === 'swing' && near(o) && !o.by && h < 20) add(v.kid ? 5 : 1.2, 'on the swing', () => swingRide(v, o));
+    const built = t => W.works().find(w => w.type === t && w.form === 'built' && near(w, 420));
+    const hall = built('hall');
+    if (hall && danceNight() && h > 17.9 && h < 20.2) add(v.kid ? 30 : 50, 'off to the dance', () => dance(v, hall));
 
     if (v.kid) {
       if (h < 19) add(1.4, 'making a snow angel', () => angel(v));
@@ -213,6 +221,12 @@ export function makeFolk(W) {
       const t = strung < 3 && W.trees().filter(o => o.type === 'pine' && o.form === 'grown' && !o.by && near(o, 88)).sort((a, b) => dist(a, c) - dist(b, c))[0];
       if (t) add(strung ? 3 : 9, 'hanging lights on a pine', () => hangLights(v, t));
     }
+    // the village's own work: carry on with what is going up, or pace out the next thing; and the sauna, once there is one
+    const site = W.works().find(w => w.form !== 'built' && near(w, 420));
+    if (site && day && h < 16.6 && supply(v, site)) add(12, WORDS[site.type][0], () => build(v, site));
+    else if (!site && day && h < 16) { const kind = nextWork(); if (kind) add(6, 'pacing out a plot', () => stakeOut(v, kind)); }
+    const sauna = built('sauna');
+    if (sauna && h > 13.5 && h < 21 && W.people().filter(o => o.guest === sauna).length < 3) add(eve ? 6 : 2.5, 'off to the sauna', () => steamBath(v, sauna));
     const stump = day && items.find(i => i.type === 'pine' && i.form === 'stump' && i.age > 45 && near(i) && !i.by);
     if (stump) add(2.5, 'planting a seedling', () => replant(v, stump));
 
@@ -269,7 +283,7 @@ export function makeFolk(W) {
     return best;
   }
   // (every job that claims something checks first: between deciding and setting out, someone else may have taken it)
-  function* fell(v, tree) {
+  function* fell(v, tree, leave) {
     if (tree.by || tree.dead || tree.fall || (tree.form !== 'grown' && tree.form !== 'snag')) return;
     tree.by = v; v.carry = 'axe';
     try {
@@ -283,7 +297,7 @@ export function makeFolk(W) {
       W.moment('timber', tree.x, tree.y - 20, 'Timber.');
       yield* rest(v, 2, 'side', 2);
     } finally { tree.by = null; }
-    if (!tree.dead) { v.doing = 'bringing firewood home'; yield* haul(v, tree); }
+    if (!tree.dead && !leave) { v.doing = 'bringing firewood home'; yield* haul(v, tree); }
   }
   function* haul(v, tree) {
     while (!tree.dead && (tree.form === 'felled' ? tree.uses > 0 : tree.form === 'log')) {
@@ -330,6 +344,141 @@ export function makeFolk(W) {
       W.moment('plant', stump.x, stump.y - 12, 'Someone has planted a seedling where they cut a tree.');
       W.earn(3, v.x, v.y - 12);
     } finally { stump.by = null; }
+  }
+
+  /* the village's own work: a bell tower, a hall, a sauna. One at a time, a load at a time, and anyone near may help */
+  const WORDS = { belfry: ['fetching stone for the tower', 'laying stone'], hall: ['fetching timber for the hall', 'raising the hall'], sauna: ['fetching logs for the sauna', 'building the sauna'] };
+  // What to build next, if anything: one thing for every three households, and whichever there is most to build it
+  // from. Boulders make a tower, a wood makes a hall, water makes a sauna; the world's own number settles a close call.
+  function nextWork() {
+    const items = W.items(), have = W.works();
+    if (have.some(w => w.form !== 'built') || have.length >= Math.floor(W.cabins().length / 3)) return null;
+    const rocks = items.filter(i => i.type === 'rock').length, trees = W.trees().length, water = W.ponds().length + 2 * items.filter(i => i.type === 'spring').length;
+    const can = { belfry: rocks >= 3, hall: trees >= 12, sauna: water >= 1 }, want = { belfry: rocks / 4, hall: trees / 25, sauna: water / 1.2 };
+    let best = null, bs = -1;
+    for (const k in WORKS) {
+      if (!can[k] || have.some(w => w.type === k)) continue;
+      const s = want[k] + hash2(W.world(), k.length) * 0.4;
+      if (s > bs) { bs = s; best = k; }
+    }
+    return best;
+  }
+  // Where it would go: the middle of the village, or for a sauna the bank of the nearest water on the village's side.
+  function whereFor(kind) {
+    const cs = W.cabins(), mid = { x: cs.reduce((s, c) => s + c.x, 0) / cs.length, y: cs.reduce((s, c) => s + c.y, 0) / cs.length + 12 };
+    if (kind !== 'sauna') return W.siteSpot(kind, mid.x, mid.y);
+    const p = W.ponds().concat(W.items().filter(i => i.type === 'spring')).sort((a, b) => dist(a, mid) - dist(b, mid))[0];
+    if (!p) return null;
+    const side = mid.x < p.x ? -1 : 1;
+    return W.siteSpot(kind, p.x + side * (p.type === 'spring' ? 52 : 70), p.y + 4);
+  }
+  function* stakeOut(v, kind) {
+    const s = nextWork() === kind && whereFor(kind);
+    if (!s) return;
+    for (const dx of [-9, 9]) {                           // a stake at this end, a stake at that
+      if (!(yield* walk(v, s.x + dx, s.y + 3))) return;
+      yield* bend(v, 1.6);
+      Snd.tap(W.pan(v.x));
+    }
+    if (nextWork() !== kind) return;                      // somebody else got there first
+    const site = W.make(kind, s.x, s.y);
+    if (!site) return;
+    W.say({ belfry: v.name + ' is pacing out a plot. The village means to build a tower.', hall: v.name + ' is pacing out a plot. The village means to build a hall.', sauna: v.name + ' is pacing out a plot by the water.' }[kind], 7000);
+    W.earn(5, site.x, site.y - 12);
+    yield* rest(v, 1.5, 'side', 2);
+  }
+  // Fetch a load and build it in, up to three times an outing. Stone is broken off the nearest boulder (which is none
+  // the worse for it); timber is a log from a tree already down, or a tree felled for the purpose while there are plenty.
+  // Where the next load would come from: a boulder, a tree that is down, or one to fell. Nothing, and the work waits.
+  function supply(v, site) {
+    if (WORKS[site.type].needs === 'stone') return W.items().filter(i => i.type === 'rock' && !i.dead && dist(i, site) < 420).sort((a, b) => dist(a, site) - dist(b, site))[0] || null;
+    return W.items().filter(i => i.type === 'pine' && (i.form === 'felled' || i.form === 'log') && (dist(i, site) < 300 || dist(i, v.c) < 220) && (i.form === 'log' || i.uses > W.people().filter(o => o.at === i).length)).sort((a, b) => dist(a, site) - dist(b, site))[0]
+      || (W.mayFell() && toFell(v.c)) || null;
+  }
+  function* build(v, site) {
+    const K = WORKS[site.type], open = () => !site.dead && site.form !== 'built';
+    for (let n = 0; n < 3 && open(); n++) {
+      if (W.hour() > 17.2 || W.hour() < 6.5 || W.storm() > 0.5) return;
+      v.doing = WORDS[site.type][0];
+      if (K.needs === 'stone') {
+        const rock = supply(v, site);
+        if (!rock) return;
+        if (!(yield* walk(v, rock.x + (v.x < rock.x ? -7 : 7), rock.y + 2, rock))) return;
+        v.carry = 'axe';
+        if (!(yield* swing(v, 3, rock, () => { Snd.tap(W.pan(rock.x)); W.grit(rock.x, rock.y - 4); }))) return;
+        v.carry = 'stone';
+      } else {
+        const down = supply(v, site);
+        if (!down) return;                                // no trees to spare: the work waits
+        if (down.form !== 'felled' && down.form !== 'log') { yield* fell(v, down, true); n--; continue; }
+        v.at = down;
+        if (!(yield* walk(v, down.x + (down.form === 'felled' ? (down.seed % 2 ? -1 : 1) * (6 + down.uses * 5) : 9), down.y + 2, down))) return;
+        v.at = null;
+        if (!W.takeLog(down)) continue;                   // somebody else had the last one
+        yield* bend(v, 0.9, down);
+        v.carry = 'log';
+      }
+      if (!open()) return;
+      const side = rand() < 0.5 ? -1 : 1;
+      if (!(yield* walk(v, site.x + side * (site.hw + 5), site.y + 2, site))) return;
+      v.carry = null;
+      yield* bend(v, 0.8, site);
+      if (!open()) return;
+      v.doing = WORDS[site.type][1];
+      if (!(yield* swing(v, 3, site, () => { if (K.needs === 'stone') { Snd.stack(W.pan(site.x)); W.grit(v.x - side * 5, site.y - 5); } else { Snd.split(W.pan(site.x)); W.chips(v.x - side * 5, site.y - 5); } }))) return;
+      if (!open()) return;
+      W.addLoad(site);
+      W.earn(2, v.x, v.y - 12);
+    }
+  }
+  // In at a door of something the village has built, and out of sight for as long as stay() says.
+  function* goIn(v, w, stay) {
+    const d = { x: w.x + w.stand[0], y: w.y + w.stand[1] };
+    if (!(yield* walk(v, d.x + (rand() - 0.5) * 4, d.y + 1, w))) return false;
+    w.door = 1; Snd.door(W.pan(w.x));
+    while (!toward(v, d.x, w.y - 1, 8 * v.dt)) { pose(v, 'back', Math.floor(W.clock() * 5) % 2); w.door = 1; yield; }
+    v.hide = true; v.guest = w;
+    try { for (let t = 0; !w.dead && w.form === 'built' && stay(t); t += v.dt) yield; } finally { v.guest = null; v.hide = false; }
+    v.x = d.x; v.y = w.y - 1;
+    if (w.dead) return false;
+    w.door = 1; Snd.door(W.pan(w.x));
+    while (!toward(v, d.x, d.y, 8 * v.dt)) { pose(v, 'front', Math.floor(W.clock() * 5) % 2); w.door = 1; yield; }
+    return true;
+  }
+  // Every third evening there is a dance at the hall. The clock dawdles while it lasts (see slow()).
+  const danceNight = () => W.day() % 3 === 1 && W.storm() < 0.5;
+  function* dance(v, hall) {
+    const stay = 40 + rand() * 40;
+    if (yield* goIn(v, hall, t => t < stay && W.hour() > 17.5 && W.hour() < 20.8 && !asleep(v))) W.earn(4, v.x, v.y - 12);
+  }
+  let reel = { t: 0, bar: 0 };
+  function updateDance(dt) {
+    const hall = W.works().find(w => w.type === 'hall' && w.form === 'built' && w.inside > 1);
+    if (!hall) { reel.t = 0; return false; }
+    if ((reel.t -= dt) <= 0) { reel.t = 1.957; Snd.reel(reel.bar++, W.pan(hall.x)); }
+    if (rand() < dt * 1.2) W.note(hall.x + (rand() - 0.5) * 40, hall.y - 22 - rand() * 8);
+    if (hall.inside > 2) W.moment('dance', hall.x, hall.y - 44, 'There is a dance at the hall tonight.');
+    return true;
+  }
+  // The sauna: in for a while, then out in a cloud of steam, and for the brave a roll in the snow.
+  function* steamBath(v, sa) {
+    if (W.people().filter(o => o.guest === sa).length >= 3) return;
+    const stay = 14 + rand() * 10;
+    if (!(yield* goIn(v, sa, t => t < stay && !asleep(v)))) return;
+    v.steam = 10;
+    const x = W.fitX(v.x + (rand() < 0.5 ? -1 : 1) * (16 + rand() * 12)), y = W.fitY(v.y + 7 + rand() * 7);
+    if (rand() < 0.6 && W.storm() < 0.5 && W.reach(x, y) && !W.onIce(x, y) && !W.blocked(x, y)) {
+      v.doing = 'cooling off in the snow';
+      while (!toward(v, x, y, 34 * v.dt)) { walkPose(v, x - v.x, y - v.y); yield; }
+      W.moment('plunge', v.x, v.y - 10, v.name + ' is out of the sauna and into the snow.');
+      for (let t = 0; t < 2.6; t += v.dt) { v.dir = Math.floor(t / 0.45) % 2 ? -1 : 1; pose(v, 'lie', 0); if (rand() < v.dt * 9) W.burst(v.x + (rand() - 0.5) * 8, v.y, 1); yield; }
+      W.mark('angel', v.x, v.y);
+      yield* rest(v, 1.4, 'front', 2);
+    } else {
+      v.doing = 'cooling off';
+      if (yield* walk(v, sa.x + 20, sa.y + 3, sa)) { v.dir = -1; for (let t = 6 + rand() * 5; t > 0 && !sa.dead; t -= v.dt) { pose(v, 'sit', 2); v.z = 1; yield; } v.z = 0; }
+    }
+    W.earn(5, v.x, v.y - 12);
   }
 
   /* the bonfire: ring the spot with stones, carry wood over, light it at dusk, sit round it */
@@ -980,6 +1129,7 @@ export function makeFolk(W) {
     for (const v of all) {
       v.dt = dt;
       if (v.bubble > 0) v.bubble -= dt;
+      if (v.steam > 0) { v.steam -= dt; if (!v.hide && rand() < dt * 5) W.steam(v.x + (rand() - 0.5) * 3, v.y - 12); }
       // touched: whatever they were doing waits while they look up and wave (or, being seven, throw something)
       if (v.greet > 0 && !v.hide) {
         v.greet -= dt;
@@ -992,6 +1142,7 @@ export function makeFolk(W) {
       v.gen.next();
     }
     for (const c of W.cabins()) { if (c.dog) updateDog(c.dog, dt); if (c.cat) updateCat(c.cat, dt); updateWindows(c, dt); }
+    dancing = updateDance(dt);
     // two people who pass close by stop for a word
     for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
       const a = all[i], b = all[j];
@@ -1012,5 +1163,6 @@ export function makeFolk(W) {
     }
   }
 
-  return { update, settle, leave, balls, doorOf, asleep, knock, slow: () => carol && W.hour() > 17 ? 0.035 : 0 };
+  // the evening waits for carol singers, and for a dance
+  return { update, settle, leave, balls, doorOf, asleep, knock, slow: () => carol && W.hour() > 17 ? 0.035 : dancing && W.hour() > 17 ? 0.022 : 0 };
 }

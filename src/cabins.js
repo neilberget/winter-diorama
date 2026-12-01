@@ -11,8 +11,9 @@ export const STYLES = ['log', 'cottage', 'aframe', 'stone', 'chalet', 'porch'];
 const SN = '#eaf1f9', SS = '#c4d4ea', S2 = '#d7e3f2', S3 = '#b4c7e2', SW = '#f6f9fe';
 
 /* ---------- shared parts ---------- */
+// (exported because the things a village builds for itself, in works.js, are made of the same parts)
 // A slope of roof under snow: bright, with drifts picked out in dither, darker toward the right.
-function slope(g, x, y, w, h, seed, span) {
+export function slope(g, x, y, w, h, seed, span) {
   R(g, x, y, w, h, SW);
   for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) snowAt(g, i, j, x, span || w, seed);
 }
@@ -21,7 +22,7 @@ function snowAt(g, i, j, x, span, seed) {
   if (n > 0.72 + bayer(i, j) * 0.1) R(g, i, j, 1, 1, SS);
   else if (n > 0.5 + bayer(i, j) * 0.22) R(g, i, j, 1, 1, S2);
 }
-function eaves(g, x, y, w, dark = '#2f221b', mid = '#4e3a2e') {      // the roof's lower edge, with snow hanging over it
+export function eaves(g, x, y, w, dark = '#2f221b', mid = '#4e3a2e') {      // the roof's lower edge, with snow hanging over it
   R(g, x, y, w, 2, mid); R(g, x, y + 2, w, 1, dark);
   for (let i = 0; i < w; i++) {
     const d = Math.max(0, Math.min(2, Math.round(1.1 + Math.sin(i * 0.9 + x) * 0.7 + Math.sin(i * 0.37 + 1) * 0.6)));
@@ -39,12 +40,12 @@ function drift(g, x0, x1, gap0, gap1) {                  // snow blown up agains
   }
 }
 function step(g, x, w) { R(g, x, 66, w, 2, '#6f6f7a'); R(g, x, 66, w, 1, '#9a9aa6'); }
-function windowAt(g, p, frame, sill = true) {
+export function windowAt(g, p, frame, sill = true) {
   const [x, y, w, h] = p;
   R(g, x - 1, y - 1, w + 2, h + 2, frame);
   if (sill) { R(g, x - 2, y + h + 1, w + 4, 1, SN); R(g, x - 2, y + h + 2, w + 4, 1, SS); }
 }
-function doorAt(g, d, c, edge, dark, knob = '#c9a86a') {
+export function doorAt(g, d, c, edge, dark, knob = '#c9a86a') {
   const [x, y, w, h] = d;
   R(g, x - 1, y - 1, w + 2, h + 1, edge);
   R(g, x, y, w, h, c);
@@ -59,7 +60,7 @@ function boards(g, x, y, w, h, c, gap = 3) {             // clapboard: light lip
   R(g, x, y, w, h, c[1]);
   for (let j = y; j < y + h; j += gap) { R(g, x, j, w, 1, c[0]); R(g, x, j + gap - 1, w, 1, c[2]); }
 }
-function stones(g, x, y, w, h, seed) {
+export function stones(g, x, y, w, h, seed) {
   R(g, x, y, w, h, '#6b6a72');
   for (let j = 0, row = 0; j < h; j += 4, row++) for (let i = (row % 2) * -3; i < w; ) {
     const len = 5 + Math.floor(hash2(i + seed * 31, j + 7) * 4), k = hash2(i + 5, j * 3 + seed);
@@ -71,7 +72,7 @@ function stones(g, x, y, w, h, seed) {
     i += len;
   }
 }
-function chimney(g, x, y, h, brick, w = 7) {
+export function chimney(g, x, y, h, brick, w = 7) {
   const a = brick ? '#9a5a48' : '#85858f', b = brick ? '#7a4438' : '#63636e';
   R(g, x - 1, y + h, w + 2, 1, SS);
   R(g, x, y, w, h, a); R(g, x + w - 2, y, 2, h, b);
@@ -82,7 +83,7 @@ function chimney(g, x, y, h, brick, w = 7) {
   return [x + (w >> 1), y - 5];
 }
 // A roof whose gable end faces us, running back (up the screen) by `depth`: lit on the left, in shade on the right.
-function gableRoof(g, cx, top, hw, rows, depth, seed) {
+export function gableRoof(g, cx, top, hw, rows, depth, seed) {
   for (let d = depth; d >= 1; d--) for (let j = 0; j < rows; j++) {
     const w = Math.round(hw * (j + 1) / rows), y = top + j - d;
     for (let i = -w; i < w; i++) {
@@ -93,7 +94,7 @@ function gableRoof(g, cx, top, hw, rows, depth, seed) {
   }
   for (let d = 1; d < depth; d++) R(g, cx - 1, top - d, 1, 1, '#ffffff');
 }
-function gableEdge(g, cx, top, hw, rows, wood, woodDark) {      // bargeboards along the front, with the snow's thickness on top
+export function gableEdge(g, cx, top, hw, rows, wood, woodDark) {      // bargeboards along the front, with the snow's thickness on top
   for (let j = 0; j < rows; j++) {
     const w = Math.round(hw * (j + 1) / rows), y = top + j;
     R(g, cx - w, y - 2, 3, 2, SN); R(g, cx + w - 3, y - 2, 3, 2, SS);

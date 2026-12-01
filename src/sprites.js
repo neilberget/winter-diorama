@@ -1,6 +1,7 @@
 // Every piece of pixel art in the scene: natural colours, no outlines. Light comes from the left.
 import { rng, mk, R, disc, sprite, flip, fbm, bayer, hash2 } from './util.js';
 import { house } from './cabins.js';
+import { WORKS, workLook } from './works.js';
 
 const GREENS = ['#12272a', '#1a3632', '#2a4f42', '#3a6650'];
 function makeConifer(seed, H, minHW = 5, { greens = GREENS, snow = 0, wide = 0.23 } = {}) {
@@ -171,6 +172,7 @@ export function person(who, kid, pose, f, dir, carry) {
   const front = base === 'front' || base === 'sit', side = base === 'side';
   if (carry === 'log') { R(g, 3, sh - 2, 11, 2, wood); R(g, 3, sh - 2, 11, 1, '#85684f'); R(g, 13, sh - 2, 1, 2, light); R(g, 3, sh - 2, 1, 2, light); }
   if (carry === 'wood' && base !== 'back') { const x = side ? 9 : 6; R(g, x, sh, side ? 4 : 5, 2, wood); R(g, x, sh, side ? 4 : 5, 1, '#85684f'); R(g, x + 1, sh, 1, 1, light); R(g, x + 3, sh + 1, 1, 1, light); }
+  if (carry === 'stone' && base !== 'back') { const x = side ? 9 : 7; R(g, x, sh + 1, 4, 3, '#8c877f'); R(g, x, sh + 1, 4, 1, '#aaa6a8'); R(g, x + 3, sh + 2, 1, 2, '#5f5e68'); }
   if (carry === 'axe' && base !== 'bend') { R(g, 10, sh + 1, 1, 1, '#8a6a52'); R(g, 11, sh, 1, 1, '#8a6a52'); R(g, 12, sh - 2, 1, 2, '#8a6a52'); R(g, 12, sh - 3, 2, 2, steel); }
   if (carry === 'box' && base !== 'back') { const x = side ? 9 : 7; R(g, x, sh, 4, 3, '#8d6743'); R(g, x, sh, 1, 1, '#e2574c'); R(g, x + 1, sh, 1, 1, '#ffd98a'); R(g, x + 2, sh, 1, 1, '#6fb7ff'); R(g, x + 3, sh, 1, 1, '#7fd08a'); }
   if (carry === 'sapling') { R(g, 11, sh + 2, 1, 2, '#3f2f27'); R(g, 10, sh + 1, 3, 1, '#2a4f42'); R(g, 11, sh - 1, 1, 2, '#3a6650'); }
@@ -570,6 +572,7 @@ export function look(type, form, seed, n, style) {
     }
   }
   if (type === 'cabin') return house(style || 0, form, seed);
+  if (WORKS[type]) return workLook(type, form, n);
   if (type === 'spring') {
     const p = memo('spring' + seed + form, () => makeSpring(seed, form));
     return { img: p.img, ph: p.ph, ax: 32, ay: 18, flat: true };

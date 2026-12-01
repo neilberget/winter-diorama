@@ -33,6 +33,7 @@ npm run snap dusk           # or dawn, day, night  -> tools/out/snap-dusk.png
 npm run village             # six households through a day -> tools/out/village-*.png, and what everyone did
 npm run worlds              # making, opening, renaming and deleting worlds -> tools/out/worlds-*.png; fails if any check does
 npm run purse               # what the land will hold (fails if a check does), then snowflakes by source over twenty minutes
+npm run works               # six households build a hall and a sauna -> tools/out/works-*.png (rocks: tower first; three: one thing)
 ```
 
 - `tools/snap.mjs` loads a ready-made scene, lays two paths with real mouse drags, waits, saves a screenshot and prints the game's state. It exits with an error if the page logged one. Read the PNG to see the result.
@@ -46,7 +47,7 @@ npm run purse               # what the land will hold (fails if a check does), t
 - To check lifecycles, start with `#fast` and wait, or write the wanted `form`, `age` and `uses` into the save.
 - Sound can't be heard this way. Say so when a change touches `src/audio.js`.
 
-Not yet checked by anyone: touch gestures (two-finger pan, tap-twice to claim), dragging the view with the Move tool, right-drag and W A S D panning, the keyboard cursor, shovelling up a path, how lifecycles pace at normal speed, the `pond:drifted` form, any of the sound, the key opening the box, a dog digging up a find, storms blowing lanterns out and people relighting them, touching the bear or hare, a blizzard at normal pace, the look of the aurora, mist and splats since they were toned down, frame rate on a village that has been running for a long time, twelve households on a phone (in headless Chrome on a laptop they hold 60 frames a second), and how the purse paces a real first hour (it was tuned from `npm run purse`, which only simulates). The moon may be a phase off: one picture showed about half on what was probably day 5.
+Not yet checked by anyone: touch gestures (two-finger pan, tap-twice to claim), dragging the view with the Move tool, right-drag and W A S D panning, the keyboard cursor, shovelling up a path, how lifecycles pace at normal speed, the `pond:drifted` form, any of the sound, the key opening the box, a dog digging up a find, storms blowing lanterns out and people relighting them, touching the bear or hare, a blizzard at normal pace, the look of the aurora, mist and splats since they were toned down, frame rate on a village that has been running for a long time, twelve households on a phone (in headless Chrome on a laptop they hold 60 frames a second), how the purse paces a real first hour (it was tuned from `npm run purse`, which only simulates), the bell and the hall's fiddle (never heard), how village works pace at normal speed (only simulated), a work site shovelled up or a hall removed with people in it, and a village too crowded to find room for one. The moon may be a phase off: one picture showed about half on what was probably day 5.
 
 ## Where things are
 
@@ -62,6 +63,7 @@ No framework and no runtime dependencies. No image or audio files either: every 
 | `src/worlds.js` | `Worlds`: the list of saved worlds and which is open. `makeWorldPanels`: the New and Open panels |
 | `src/life.js` | Lifecycle data: every form of every item, what it turns into, when, its name and clue. `MOMENTS`: things that happen, `FINDS`: things buried, for the field notes |
 | `src/cabins.js` | The six house designs: `house(style, form, seed)`, window glass, open doors |
+| `src/works.js` | What the village builds for itself: `WORKS` (loads and material for the bell tower, hall and sauna), `workLook(type, form, n)` (the picture after n loads) |
 | `src/sprites.js` | All other pixel art. `look(type, form, seed, n, style)` returns the sprite and stance for a form; `person(...)` composes a figure in a pose carrying something; `ICONS` are the tray icons |
 | `src/audio.js` | `Snd`: the music-box waltz, wind, and every sound effect (Web Audio) |
 | `src/route.js` | `findRoute`: A* over a grid, used by people, the fox and deer |
@@ -97,6 +99,8 @@ Sections of `src/main.js`, in order (search for the `/* ---------- name` banners
 
 **People.** Each villager runs a generator (`life` in `folk.js`) that yields once a frame: wait indoors, come out, pick a job from `options()` by weight, carry it out, perhaps another, go home. A job is a generator that reads as a list of steps (`walk`, `bend`, `swing`, `rest`). Rules for jobs: check the target again at the start (someone may have taken it between choosing and setting out), claim it with `it.by` and release it in `finally` (never yield in a `finally`), and pass the target to `walk` so a shovelled item ends the job. Household progress lives in items, not people: `pine:felled` with `uses` logs left, `woodpile` with `uses` pieces stacked, `fire` with `uses` armfuls laid. `woodpile` and `fire` are ordinary items that only people make; `changed()` gives each to its nearest cabin (`c.pile`, `c.fire`; neighbours share a fire). `mayFell` keeps the wood from being cut down.
 
+**Village works.** One thing for every three households, one at a time. `nextWork()` in `folk.js` picks what (whichever of boulders, trees and water there is most of; `worldN` settles a close call), `whereFor` and `W.siteSpot` pick where (the middle of the village, or the bank of the nearest water for a sauna), and the `stakeOut` job makes the item. From then on it is an ordinary item whose `uses` is the loads carried so far: the `build` job fetches one (`supply`: a boulder, a tree that is down, or one to fell under `mayFell`) and calls `W.addLoad`, which moves it through `site`, `rising` and `built` (`workForm`). Once it has walls it blocks routing like a cabin (`it.wall`, `inWall`). Built, each does something: `ring` in `main.js` tolls the bell at the hours in `TOLLS` and puts the birds up; `dance` fills the hall every third evening (`danceNight`) while `slow()` holds the clock; `steamBath` is the sauna. Anyone inside one has `v.guest` set to it, which is what lights its windows (`w.lit`) and makes its smoke.
+
 **Windows.** Everyone indoors is in a `room` (an index into the house's `panes`) and moves about; `updateWindows` fades each window's lamp up and down to follow and sends a shape across the glass now and then.
 
 **Weather.** `sky` holds a handful of amounts (`fall`, `wind`, `mist`, `over`, `storm`) that ease from one kind of weather to the next. `lightNow()` is the hour's light with the weather and moon applied: use it, not `lighting()`. Snow settles on laid paths in `drift` (4 px grid, only on and beside paths), which slows walking and is drawn by `bakeDust` as the snow underneath showing through. Footsteps and `digOut` clear it. `sky.day` counts midnights; the moon is full on day 4 of 8.
@@ -129,6 +133,12 @@ Sections of `src/main.js`, in order (search for the `/* ---------- name` banners
 3. A pose or something to carry: `person()` in `sprites.js`. A sound: `audio.js`.
 4. Worth noting the first time? An entry in `MOMENTS` (`life.js`), one in `MOMENT_PIC` (`main.js`), and a `W.moment(...)` call. Update the count in `README.md`.
 5. Check with `npm run village`.
+
+**Something new for the village to build**
+1. `src/works.js`: an entry in `WORKS`, a drawing for each of `site`, `rising` (by loads) and `built`, and a branch in `workLook`.
+2. `src/life.js`: the three forms with names and clues. `src/main.js`: a `SPEC` entry (the footprint, with room to work round it).
+3. `src/folk.js`: when it qualifies and how much it is wanted in `nextWork()`, the words in `WORDS`, and a job for what people do with it once built.
+4. Check with `npm run works`, and look at every stage by putting `uses` and `form` in a save. Update the counts in `README.md`.
 
 **A new house design**: a name in `STYLES` and a function in `DRAW` (`cabins.js`). Draw every gable roof with an edge: bright snow on bright snow disappears.
 

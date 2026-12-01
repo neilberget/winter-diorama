@@ -4,6 +4,7 @@
 import { mk, R, disc, hash2, fbm, bayer, css, mix, clamp, tag, text, textW } from './util.js';
 import { FOXI, BIRD, pondD, pondR, PRX, PRY, springD, SRX, SRY, ICONS, FLAKE_URL, SIGN, SIGN_ON, FIND_PIC, look, person, dog, deer, cat, hare, bear, squirrel, sled, flames } from './sprites.js';
 import { STYLES, panes, openDoor } from './cabins.js';
+import { WORKS, workForm, BELL } from './works.js';
 import { makeFolk } from './folk.js';
 import { LIFE, MOMENTS, FINDS, FORM_COUNT } from './life.js';
 import { Snd } from './audio.js';
@@ -45,7 +46,11 @@ const SPEC = {
   fire:     { rx: 18, ry: 10, cy: -1, max: 12 },
   fort:     { rx: 14, ry: 5, cy: -2, max: 2 },
   gifts:    { rx: 5,  ry: 2, cy: -1, max: 12 },
-  spring:   { rx: 26, ry: 14, cy: 0, max: 1 }
+  spring:   { rx: 26, ry: 14, cy: 0, max: 1 },
+  // built by the village as a whole (src/works.js); the footprint leaves room to work round it
+  belfry:   { rx: 16, ry: 8,  cy: -3, max: 1 },
+  hall:     { rx: 42, ry: 14, cy: -8, max: 1 },
+  sauna:    { rx: 24, ry: 10, cy: -5, max: 1 }
 };
 // What each kind costs to unlock, in snowflakes. Placing is free once it is unlocked.
 const COST = { pine: 0, oak: 8, rock: 12, snowman: 20, cabin: 30, path: 35, lantern: 40, pond: 60 };
@@ -69,6 +74,7 @@ function applyLook(it) {
   it.glow = L.glow && L.glow.length ? L.glow : null; it.lamps = L.lamps || null;
   if (L.ph) it.ph = L.ph;
   if (it.type === 'cabin') { it.panes = L.panes; it.doorAt = L.doorAt; it.dx = L.dx; it.chim = L.chim; it.win = null; }
+  else if (WORKS[it.type]) { it.wall = L.wall || null; it.stand = L.at; it.panes = L.panes || null; it.doorAt = L.doorAt || null; it.chim = L.chim || null; }
 }
 
 /* ---------- state ---------- */
@@ -76,7 +82,7 @@ let LW = 480, LH = 320, PX = 2.5;                       // viewport in art pixel
 const cam = { x: 0, y: 0 };                             // top-left of the view, in world art pixels
 let camX = 0, camY = 0, camSet = false;
 const items = [];
-let trees = [], conifers = [], cabins = [], ponds = [], springs = [], cats = [], lanterns = [], snowmen = [], LIGHTS = [], birdRoom = 0;
+let works = [], trees = [], conifers = [], cabins = [], ponds = [], springs = [], cats = [], lanterns = [], snowmen = [], LIGHTS = [], birdRoom = 0;
 const counts = {};
 let seedN = 1, tool = 'pine', ghost = null, housed = 0, stumps = 0;
 let clock = 0, time = 9.5, playing = true;
@@ -401,6 +407,9 @@ function hint() {
   if (locked.length) return 'Birds, foxes and villagers earn snowflakes. The ' + NAME[locked[0]].toLowerCase() + ' costs ' + COST[locked[0]] + '.';
   if (signs.length && flakes >= landCost()) return 'You can afford more land. Tap a gold signpost past the stakes.';
   if (signs.length && counts.cabin >= cap('cabin') && cap('cabin') < SPEC.cabin.max) return 'A bigger clearing has room for another cabin. The next plot costs ' + landCost() + ' snowflakes.';
+  const site = works.find(w => w.form !== 'built');
+  if (site && site.type === 'belfry' && !items.some(i => i.type === 'rock')) return 'The tower wants stone, and there is no boulder to take it from.';
+  if (site && site.type !== 'belfry' && (trees.length < 5 || stumps * 4 >= trees.length) && !items.some(i => i.form === 'felled' || i.form === 'log')) return 'The builders are short of timber. They only cut where there are trees to spare.';
   if (found.size < FORM_COUNT) return 'Things change with time and company. The field notes keep track: ' + found.size + ' of ' + FORM_COUNT + ' found.';
   if (signs.length) return 'More land costs ' + landCost() + ' snowflakes.';
   return '';
@@ -467,6 +476,7 @@ function composeGround() {
   for (const it of items) {                             // contact shade where things meet the snow
     if (it.flat) continue;
     if (it.type === 'cabin') R(g, it.x + it.box.dx, it.y, it.box.w + 1, 1, SHADE);
+    else if (WORKS[it.type]) { if (it.wall) R(g, it.x - it.wall[0] + 1, it.y, it.wall[0] * 2 - 1, 1, SHADE); }
     else if (it.type === 'fire') { R(g, it.x - 18, it.y - 1, 7, 1, SHADE); R(g, it.x + 12, it.y - 1, 7, 1, SHADE); }
     else if (it.type === 'woodpile') R(g, it.x - 10, it.y, 21, 1, SHADE);
     else disc(g, it.x, it.y - 1, it.type === 'oak' || it.type === 'lantern' ? 2 : 4, 1, SHADE);
@@ -495,6 +505,7 @@ function changed() {
   for (const k in SPEC) counts[k] = 0;
   for (const it of items) counts[it.type]++;
   const of = t => items.filter(i => i.type === t);
+  works = items.filter(i => WORKS[i.type]);
   cabins = of('cabin'); ponds = of('pond'); springs = of('spring'); lanterns = of('lantern'); snowmen = of('snowman');
   for (const c of cabins) folk.settle(c);
   people = cabins.flatMap(c => c.vils);
@@ -521,6 +532,7 @@ function changed() {
     else LIGHTS.push({ x: l.x, y: l.y + 1, rx: 36, ry: 18, c: [206, 138, 34] });
   }
   for (const it of items) if (it.form === 'festive') LIGHTS.push({ x: it.x, y: it.y, rx: 20, ry: 10, c: [104, 66, 22] });
+  for (const it of works) if (it.type === 'belfry' && it.form === 'built') LIGHTS.push({ x: it.x, y: it.y + 2, rx: 26, ry: 13, c: [120, 82, 26] });      // the lamp in the belfry
   // cabins wall off the routing grid, ponds mark it as ice, and neither keeps a path underneath
   blockG.fill(0);
   const mark = (x0, y0, x1, y1, v, inside) => {
@@ -529,10 +541,11 @@ function changed() {
         if (inside(c * CELL + 2, r * CELL + 2)) blockG[r * GW + c] = v;
   };
   for (const c of cabins) mark(c.x - 34, c.y - 20, c.x + 34, c.y + 4, 1, (x, y) => ((x - c.x) / 33) ** 2 + ((y - c.y + 8) / 11) ** 2 < 1);
+  for (const w of works) if (w.wall) mark(w.x - w.wall[0] - 1, w.y - w.wall[2] - w.wall[1] - 1, w.x + w.wall[0] + 1, w.y + 4, 1, (x, y) => inWall(w, x, y));
   softG.fill(0);
   for (const it of items) {
-    if (it.flat || it.type === 'cabin' || it.form === 'sapling' || it.form === 'stump') continue;
-    const w = it.type === 'fire' || it.type === 'woodpile' ? 9 : it.type === 'fort' ? 11 : 1;
+    if (it.flat || it.type === 'cabin' || it.wall || it.form === 'sapling' || it.form === 'stump') continue;
+    const w = it.type === 'fire' || it.type === 'woodpile' ? 9 : it.type === 'fort' ? 11 : WORKS[it.type] ? SPEC[it.type].rx - 6 : 1;
     for (let dx = -w; dx <= w; dx += 2) softG[cellOf(it.x + dx, it.y - 1)] = 1;
   }
   for (const p of ponds) mark(p.x - 50, p.y - 26, p.x + 50, p.y + 26, 2, (x, y) => pondD(p, x, y) < 1);
@@ -800,8 +813,10 @@ function load() {
 }
 
 /* ---------- getting around ---------- */
-// Only cabins block the way; walking behind a tree just looks right.
+// Only cabins, and what the village has built, block the way; walking behind a tree just looks right.
+const inWall = (w, x, y) => ((x - w.x) / w.wall[0]) ** 2 + ((y - w.y + w.wall[2]) / w.wall[1]) ** 2 < 1;
 function blocked(x, y) {
+  for (const w of works) if (w.wall && inWall(w, x, y)) return true;
   for (const c of cabins) {
     const dx = (x - c.x) / 33, dy = (y - (c.y - 8)) / 11;
     if (dx * dx + dy * dy < 1) return true;
@@ -859,6 +874,7 @@ function bankOf(p, x, y) {
 function addMark(kind, x, y) { marks.push({ kind, x: Math.round(x), y: Math.round(y), age: 0 }); if (marks.length > 24) marks.shift(); }
 const folk = makeFolk({
   items: () => items, people: () => people, cabins: () => cabins, ponds: () => ponds, trees: () => trees, snowmen: () => snowmen, lanterns: () => lanterns,
+  works: () => works, day: () => sky.day, world: () => worldN,
   hour: () => time, dark: () => lightNow().L, clock: () => clock, count: t => counts[t], near: (it, kind, r) => world.count(it, kind, r),
   nextPerson: () => housed++, later: fn => setTimeout(fn, 0),
   routeTo, pace, tread, earn: (n, x, y) => earn(n, x, y, 'people'), say, moment, burst, pan, blocked, onPath, yardSpot, setWood, relook: applyLook,
@@ -897,7 +913,35 @@ const folk = makeFolk({
     if (!still) for (let i = 0; i < 4; i++) plops.push({ x: tree.x + Math.round((rand() - 0.5) * tree.hw * 1.4), y: tree.y - tree.h * (0.3 + rand() * 0.5), vy: rand() * 6, end: tree.y - 1 + rand() * 2 });
     for (const b of birds) if (b.at === tree) { const p = freePerch(tree); fly(b, p, p ? null : away(b)); }
   },
-  chips: (x, y) => burst(x, y, 3, [196, 160, 116]),
+  chips: (x, y) => burst(x, y, 3, [196, 160, 116]), grit: (x, y) => burst(x, y, 3, [150, 148, 158]),
+  steam: (x, y) => puffs.push({ x, y, age: 1.5, vx: 1 + rand() * 2, ph: rand() * 6 }),
+  // Somewhere for the village to build a `type`, as near (x, y) as there is room: on your land, clear of paths and of
+  // everybody's front door, with ground to stand on in front of it. The rings go outward, so the first fit is the nearest.
+  siteSpot(type, x, y) {
+    if (counts[type] >= cap(type)) return null;
+    const s = SPEC[type];
+    for (let r = 0; r <= 180; r += 8) for (let a = 0.4; a < 6.68; a += Math.max(0.25, 10 / (r + 1))) {
+      const px = Math.round(x + Math.cos(a) * r), py = Math.round(y + Math.sin(a) * r * 0.7);
+      if (!canPlace(type, px, py) || blocked(px, py) || blockG[cellOf(px, py + 5)] || onPath(px, py - 3, s.ry + 3)) continue;
+      if (blockG[cellOf(px - s.rx + 2, py + 2)] || blockG[cellOf(px + s.rx - 2, py + 2)]) continue;
+      if (cabins.some(c => Math.abs(c.x + c.dx - px) < s.rx + 12 && py > c.y && py - c.y < s.ry * 2 + 26)) continue;
+      if (cabins.concat(works).some(c => Math.abs(c.x - px) < s.rx + 30 && c.y > py && c.y - py < c.ay + 6)) continue;      // not tucked behind a roof
+      return { x: px, y: py };
+    }
+    return null;
+  },
+  // One more load into something the village is building. The picture follows every load; the last one finishes it.
+  addLoad(w) {
+    w.uses++; dirty = true;
+    const form = workForm(w.type, w.uses);
+    if (form === w.form) { applyLook(w); return; }
+    setForm(w, form); changed();
+    if (form === 'built') {
+      say({ belfry: 'The bell tower is finished. Listen at noon.', hall: 'The village hall is finished.', sauna: 'The sauna is finished, and the stove is lit.' }[w.type], 8000);
+      for (let i = 0; i < 24; i++) burst(w.x + (rand() - 0.5) * w.hw * 2, w.y - rand() * w.ay * 0.6, 1);
+      earn(10, w.x, w.y - w.ay - 2, 'people');
+    }
+  },
   topple(tree, dir) { tree.fall = { t: 0, dir }; tree.sh = false; falling.push(tree); Snd.timber(pan(tree.x)); changed(); },
   takeLog(tree) {
     if (tree.form === 'felled') {
@@ -1111,6 +1155,16 @@ function updateBirds(dt, t) {
 }
 
 /* ---------- everything else that moves ---------- */
+// The bell rings at seven, at noon and at five: three strokes, and at the first of them every bird in the trees goes up.
+const TOLLS = [7, 12, 17];
+let wasHour = 99;
+function ring(w) {
+  Snd.toll(pan(w.x));
+  if (still) return;
+  for (let k = 0; k < 2; k++) notes.push({ kind: 'note', x: w.x + (rand() - 0.5) * 12, y: w.y - 40, age: 0, ph: rand() * 6 });
+  for (const b of birds) if (b.at) { const p = freePerch(b.at); fly(b, p, p ? null : away(b)); }
+  moment('toll', w.x, w.y - 58, 'The bell rings out, and the birds go up.');
+}
 function update(dt) {
   clock += dt;
   const t = clock;
@@ -1120,6 +1174,19 @@ function update(dt) {
     const home = c.vils.some(v => v.hide);               // a full hearth when someone is in, a wisp when not
     if (c.smokeT <= 0) { c.smokeT = home ? 0.5 : 1.6; puffs.push({ x: c.x + c.chim[0], y: c.y + c.chim[1] - 1, age: 0, vx: 2 + rand() * 3, ph: rand() * 6 }); }
   }
+  // what the village has built: a door that swings, lamps and smoke while someone is in, and the bell
+  for (const w of works) {
+    if (w.form !== 'built') continue;
+    w.door = Math.max(0, (w.door || 0) - dt * 1.2);
+    w.inside = 0;
+    for (const v of people) if (v.guest === w) w.inside++;
+    w.lit = (w.lit || 0) + ((w.inside ? 1 : 0) - (w.lit || 0)) * Math.min(1, dt * 2.5);
+    if (w.chim && w.inside && (w.smokeT = (w.smokeT || 0) - dt) <= 0) { w.smokeT = w.type === 'sauna' ? 0.35 : 0.5; puffs.push({ x: w.x + w.chim[0], y: w.y + w.chim[1] - 1, age: 0, vx: 2 + rand() * 3, ph: rand() * 6 }); }
+    if (w.type !== 'belfry') continue;
+    if (playing && TOLLS.some(h => wasHour < h && time >= h && time - wasHour < 0.5)) w.toll = { n: 3, t: 0 };
+    if (w.toll && (w.toll.t -= dt) <= 0) { ring(w); if (--w.toll.n > 0) w.toll.t = 1.9; else w.toll = null; }
+  }
+  wasHour = time;
   sky.update(dt);
   if (sky.star && sky.star.t < 0.1) { const p = ponds.find(p => p.form !== 'drifted' && p.x > camX && p.x < camX + LW && p.y > camY && p.y < camY + LH); if (p) moment('star', p.x, p.y - 10, 'Something fell, in the ice.'); }
   folk.update(dt);
@@ -1236,6 +1303,7 @@ function gatherLights(t) {
     if (k < 0.05 || c.y - 66 + y + h < c.y - 16) return;  // upstairs windows do not reach the snow
     lightsNow.push({ x: c.x - c.ax + x + (w >> 1), y: c.y + 7, rx: 18, ry: 9, c: [150 * k, 98 * k, 26 * k] });
   });
+  for (const w of works) if (w.panes && w.lit > 0.05) for (const [x, y, pw, ph] of w.panes) if (y + ph > w.ay - 18) lightsNow.push({ x: w.x - w.ax + x + (pw >> 1), y: w.y + 7, rx: 18, ry: 9, c: [150 * w.lit, 98 * w.lit, 26 * w.lit] });
   for (const it of items) if (it.type === 'fire') {
     const f = 0.88 + 0.07 * Math.sin(t * 11 + it.x) + 0.05 * Math.sin(t * 17.3);
     if (it.form === 'lit') lightsNow.push({ x: it.x, y: it.y - 1, rx: 74 + 2 * Math.sin(t * 8), ry: 37 + Math.sin(t * 8), c: [215 * f, 120 * f, 14 * f], n: 11 });
@@ -1483,7 +1551,7 @@ function render() {
     const size = pop(e);
     if (size === 1 && e.type) drawKept(e, img, Math.round(e.x) - e.ax + jog, e.y - e.ay, col);
     else drawTinted(ctx, img, Math.round(e.x) - e.ax + jog, Math.round(e.y - e.z) - e.ay, col, size);
-    if (e.type === 'cabin' && e.door > 0) drawTinted(ctx, openDoor(e.doorAt[2], e.doorAt[3]), e.x - e.ax + e.doorAt[0], e.y - e.ay + e.doorAt[1], lit);
+    if ((e.type === 'cabin' || e.doorAt) && e.door > 0) drawTinted(ctx, openDoor(e.doorAt[2], e.doorAt[3]), e.x - e.ax + e.doorAt[0], e.y - e.ay + e.doorAt[1], lit);
     if (e.type === 'fire' && e.form === 'lit') flames(ctx, e.x, e.y - 2, t, Math.min(1, e.age / 2 + 0.35));
     if (e.deco) {                                        // a string of lights on its way up the tree
       const gl = e.lightsAll || [], from = img.height * (1 - e.deco);
@@ -1540,6 +1608,19 @@ function render() {
           if (r > l) R(ctx, ox + l, oy + p[1] + 2, r - l, p[3] - 2, '#7a4a2c');
           if (sx + 1 >= p[0] && sx + 1 < p[0] + p[2]) R(ctx, ox + sx + 1, oy + p[1] + 1, 1, 1, '#7a4a2c');
         }
+        ctx.globalAlpha = 1;
+      });
+    }
+    for (const w of works) {                             // and of the hall and the sauna, while anyone is in
+      if (!w.panes || !(w.lit > 0.03) || !vis(w)) continue;
+      const ox = w.x - w.ax, oy = w.y - w.ay;
+      w.panes.forEach((p, i) => {
+        const mx = ox + p[0] + (p[2] >> 1), my = oy + p[1] + (p[3] >> 1);
+        disc(ctx, mx, my, p[2], p[3], warm(0.15 * w.lit)); disc(ctx, mx, my, Math.ceil(p[2] * 0.7), Math.ceil(p[3] * 0.7), warm(0.16 * w.lit));
+        ctx.globalAlpha = w.lit * Math.min(1, li.L * 1.4);
+        panes(ctx, ox, oy, [p], true);
+        const ph = (t * 0.55 + i * 0.37 + w.x) % 1.7;     // with a few in there, shapes keep crossing the light
+        if (w.inside > 1 && ph < 1 && p[2] > 3) R(ctx, ox + p[0] + Math.min(p[2] - 2, Math.floor(ph * p[2])), oy + p[1] + 2, 2, p[3] - 2, '#7a4a2c');
         ctx.globalAlpha = 1;
       });
     }
@@ -1752,6 +1833,8 @@ function touch(it, x, y) {
     case 'woodpile': Snd.stack(P); it.shake = clock; break;
     case 'gifts': Snd.paper(P); it.shake = clock; break;
     case 'fort': burst(it.x, it.y, 5); Snd.plop(P); break;
+    case 'belfry': if (it.form === 'built') { if (!it.toll) it.toll = { n: 1, t: 0 }; } else { Snd.stack(P); it.shake = clock; } break;
+    case 'hall': case 'sauna': if (it.form === 'built') Snd.knock(P); else { Snd.stack(P); it.shake = clock; } break;
     case 'pond': {                                        // a crack runs out across the ice
       Snd.ice(P); wonders.startle(it);
       for (let n = 0; n < 3; n++) { let a = rand() * 6.283, px = x, py = y; for (let k = 0; k < 14; k++) { a += (rand() - 0.5) * 0.9; px += Math.cos(a) * 1.4; py += Math.sin(a) * 0.8; if (pondD(it, px, py) < 0.95) trail.push({ x: Math.round(px), y: Math.round(py), age: 0 }); } }
@@ -1946,7 +2029,8 @@ const MOMENT_PIC = {
   snowball: () => person(8, true, 'throw', 0, 1), mist: () => look('pine', 'grown', 3).img, storm: () => look('pine', 'grown', 12).img,
   dugout: () => person(4, false, 'scoop', 0, 1), aurora: () => look('pine', 'young', 2).img, star: () => look('lantern', 'twin', 1).img, carols: () => person(1, false, 'front', 2, 1, 'book'), sleigh: () => look('gifts', 'wrapped', 1).img,
   walk: () => look('snowman', 'dapper', 2).img, together: () => person(6, false, 'side', 0, 1), sled: () => sled(1), cat: () => cat(1, 'sit', 1), bathe: () => person(2, false, 'bath', 0, 1), hare: () => hare('sit', 1), chase: () => FOXI[0],
-  bear: () => bear('soak', 1), pike: () => person(3, false, 'front', 2, 1, 'pike'), wave: () => person(9, false, 'up', 0, 1), splat: () => person(2, true, 'throw', 0, 1), knock: () => look('cabin', 'new', 3, 0, 1).img, squirrel: () => squirrel(0, 1), box: () => FIND_PIC.box, deer: () => deer(true, 'up', 1), startle: () => deer(false, 'step', 1)
+  bear: () => bear('soak', 1), pike: () => person(3, false, 'front', 2, 1, 'pike'), wave: () => person(9, false, 'up', 0, 1), splat: () => person(2, true, 'throw', 0, 1), knock: () => look('cabin', 'new', 3, 0, 1).img, squirrel: () => squirrel(0, 1), box: () => FIND_PIC.box, deer: () => deer(true, 'up', 1), startle: () => deer(false, 'step', 1),
+  toll: () => BELL, dance: () => person(11, false, 'up', 0, 1), plunge: () => person(6, false, 'lie', 0, 1)
 };
 function buildNotes() {
   notesStale = false;
