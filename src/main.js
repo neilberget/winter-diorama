@@ -36,21 +36,26 @@ const SPEC = {
   pine:    { rx: 6,  ry: 3,  cy: -1, max: 240, drag: true },
   oak:     { rx: 5,  ry: 3,  cy: -1, max: 80,  drag: true },
   rock:    { rx: 6,  ry: 3,  cy: -1, max: 60,  drag: true },
-  cabin:   { rx: 33, ry: 11, cy: -8, max: 6 },
+  cabin:   { rx: 33, ry: 11, cy: -8, max: 12 },
   lantern: { rx: 3,  ry: 2,  cy: -1, max: 16 },
   snowman: { rx: 5,  ry: 3,  cy: -1, max: 16 },
   pond:    { rx: 42, ry: 21, cy: 0,  max: 6 },
   // made by the people who live here, never placed by you
-  woodpile: { rx: 11, ry: 3, cy: -2, max: 6 },
-  fire:     { rx: 18, ry: 10, cy: -1, max: 6 },
+  woodpile: { rx: 11, ry: 3, cy: -2, max: 12 },
+  fire:     { rx: 18, ry: 10, cy: -1, max: 12 },
   fort:     { rx: 14, ry: 5, cy: -2, max: 2 },
-  gifts:    { rx: 5,  ry: 2, cy: -1, max: 8 },
+  gifts:    { rx: 5,  ry: 2, cy: -1, max: 12 },
   spring:   { rx: 26, ry: 14, cy: 0, max: 1 }
 };
 // What each kind costs to unlock, in snowflakes. Placing is free once it is unlocked.
 const COST = { pine: 0, oak: 8, rock: 12, snowman: 20, cabin: 30, path: 35, lantern: 40, pond: 60 };
 const NAME = { pine: 'Pine', oak: 'Oak', rock: 'Rock', snowman: 'Snowman', cabin: 'Cabin', path: 'Path', lantern: 'Lantern', pond: 'Pond', move: 'Move', shovel: 'Shovel' };
 const landCost = () => 15 + 5 * (nClaimed - START.length);
+// How many of a type the clearing will hold. Cabins and ponds go by how much land is yours, so that more land means
+// more village: [how many the starting plots hold, further plots for each one more], up to the type's `max`.
+const LAND = { cabin: [2, 3], pond: [1, 6] };
+const cap = t => LAND[t] ? Math.min(SPEC[t].max, LAND[t][0] + Math.max(0, Math.floor((nClaimed - START.length) / LAND[t][1]))) : SPEC[t].max;
+const COUNT = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
 const SHADE = '#bfcfe6', GOLD = '#ffd98a';
 
 // Give an item the sprite and stance of its current form.
@@ -77,6 +82,7 @@ let seedN = 1, tool = 'pine', ghost = null, housed = 0, stumps = 0;
 let clock = 0, time = 9.5, playing = true;
 let worldN = 1 + Math.floor(rand() * 1e6);                // this world's own number: decides what lies under its snow, and which nights are which
 let flakes = 0, best = 0, dirty = false;
+const FIRST_PAID = 10;                                   // how many placements earn a snowflake of their own
 const unlocked = new Set(['pine']);
 const seen = { bird: false, fox: false, skate: false, seed: false };
 const found = new Set();                                // every 'type:form' seen so far, for the field notes
@@ -394,14 +400,16 @@ function hint() {
   if (trees.length < 6) return 'Six standing trees is enough cover for a fox.';
   if (locked.length) return 'Birds, foxes and villagers earn snowflakes. The ' + NAME[locked[0]].toLowerCase() + ' costs ' + COST[locked[0]] + '.';
   if (signs.length && flakes >= landCost()) return 'You can afford more land. Tap a gold signpost past the stakes.';
+  if (signs.length && counts.cabin >= cap('cabin') && cap('cabin') < SPEC.cabin.max) return 'A bigger clearing has room for another cabin. The next plot costs ' + landCost() + ' snowflakes.';
   if (found.size < FORM_COUNT) return 'Things change with time and company. The field notes keep track: ' + found.size + ' of ' + FORM_COUNT + ' found.';
   if (signs.length) return 'More land costs ' + landCost() + ' snowflakes.';
   return '';
 }
 
 /* ---------- snowflakes ---------- */
-function earn(n, x, y) {
-  flakes += n; dirty = true;
+const earned = {};                                        // how much each source has paid since the page loaded, for tuning (info().earned)
+function earn(n, x, y, why = 'other') {
+  flakes += n; dirty = true; earned[why] = (earned[why] || 0) + n;
   pops.push({ x: Math.round(x), y: Math.round(y), n, age: 0 });
   Snd.coin(pan(x));
 }
@@ -606,7 +614,7 @@ function discover(it, quiet) {
   const name = LIFE[it.type].forms[it.form].name;
   say('New in your field notes: ' + name + '.', 6000);
   Snd.arrive();
-  earn(3, it.x, it.y - (it.flat ? 8 : it.ay + 4));
+  earn(3, it.x, it.y - (it.flat ? 8 : it.ay + 4), 'notes');
 }
 // Something worth noting that happened: goes in the field notes the first time it is seen.
 function moment(key, x, y, words) {
@@ -614,7 +622,7 @@ function moment(key, x, y, words) {
   found.add('moment:' + key); dirty = true; notesStale = true;
   say(words, 6000);
   Snd.arrive();
-  earn(3, x, y);
+  earn(3, x, y, 'notes');
 }
 function setForm(it, form) {
   it.form = form; it.age = 0;
@@ -629,7 +637,7 @@ function setForm(it, form) {
 // Seedlings land close in, under the old tree's reach, so they never have the room to turn ancient themselves:
 // each old pine gathers a small grove of up to three and the forest does not run away with the clearing.
 function sow(it) {
-  if (counts.pine >= SPEC.pine.max || world.count(it, 'tree', 20) >= 3) return false;
+  if (counts.pine >= cap('pine') || world.count(it, 'tree', 20) >= 3) return false;
   const a = rand() * 6.283, d = 13 + rand() * 4, x = Math.round(it.x + Math.cos(a) * d), y = Math.round(it.y + Math.sin(a) * d * 0.6);
   if (!canPlace('pine', x, y) || pathG[cellOf(x, y)]) return false;
   makeItem('pine', x, y, seedN++, still ? -9 : clock);
@@ -674,8 +682,9 @@ function burst(x, y, n, colour) {
 }
 function tryPlace(x, y, quiet) {
   x = Math.round(x); y = Math.round(y);
-  if (counts[tool] >= SPEC[tool].max) {
-    if (!quiet) { Snd.nope(); say('The clearing has no room for more of those.'); }
+  if (counts[tool] >= cap(tool)) {
+    const n = cap(tool);
+    if (!quiet) { Snd.nope(); say(n < SPEC[tool].max ? 'This much land has room for ' + COUNT[n] + ' ' + NAME[tool].toLowerCase() + (n > 1 ? 's' : '') + '. More land, more room.' : 'The clearing has no room for more of those.'); }
     return false;
   }
   if (!canPlace(tool, x, y)) {
@@ -688,8 +697,9 @@ function tryPlace(x, y, quiet) {
   if (first) say('Smoke from the chimney. Someone has moved in.');
   burst(x, y, it.flat ? 0 : it.type === 'cabin' ? 14 : 6);
   Snd.place(it.type, pan(x));
-  // one snowflake for every thing that takes the clearing past its fullest so far (so digging up and replanting earns nothing)
-  if (items.length > best) { best = items.length; earn(1, x, y - (it.flat ? 6 : it.ay + 4)); }
+  // a snowflake each for the first few things, to get a new clearing going; after that it is the life they bring that pays.
+  // Counted against the clearing's fullest so far, so digging up and replanting earns nothing.
+  if (items.length > best) { best = items.length; if (best <= FIRST_PAID) earn(1, x, y - (it.flat ? 6 : it.ay + 4), 'placing'); }
   changed();
   return true;
 }
@@ -813,7 +823,7 @@ function tread(m, ox, oy, k = 1) {
 const onPath = (x, y, r) => world.path({ x, y, type: '' }, r);
 // Somewhere in a cabin's yard for something its people want to make; null if there is no room.
 function yardSpot(c, type) {
-  if (counts[type] >= SPEC[type].max) return null;
+  if (counts[type] >= cap(type)) return null;
   const tries = [], dx = c.x + c.dx, flipIt = hash2(c.seed, 3) < 0.5 ? 1 : -1;
   if (type === 'woodpile') for (const [x, y] of [[46, 2], [-46, 2], [47, 9], [-47, 9], [48, -5], [-48, -5], [54, 4], [-54, 4], [40, 18], [-40, 18], [52, 22], [-52, 22]]) tries.push([c.x + x * flipIt, c.y + y]);
   else for (let k = 0; k < 40; k++) {
@@ -851,7 +861,7 @@ const folk = makeFolk({
   items: () => items, people: () => people, cabins: () => cabins, ponds: () => ponds, trees: () => trees, snowmen: () => snowmen, lanterns: () => lanterns,
   hour: () => time, dark: () => lightNow().L, clock: () => clock, count: t => counts[t], near: (it, kind, r) => world.count(it, kind, r),
   nextPerson: () => housed++, later: fn => setTimeout(fn, 0),
-  routeTo, pace, tread, earn, say, moment, burst, pan, blocked, onPath, yardSpot, setWood, relook: applyLook,
+  routeTo, pace, tread, earn: (n, x, y) => earn(n, x, y, 'people'), say, moment, burst, pan, blocked, onPath, yardSpot, setWood, relook: applyLook,
   storm: () => sky.storm, snowing: () => sky.fall, settling: () => sky.settling(), aurora: () => sky.aurora, dogs: () => dogs,
   tonight: () => wonders.tonight('carols') ? 'carols' : '', earlyBed: () => wonders.earlyBed(), carolled: () => wonders.carolled(),
   seen: k => found.has('moment:' + k) || found.has(k), buriedNear: (x, y, r) => wonders.buriedNear(x, y, r), unearth: (s, dog) => wonders.unearth(s, dog),
@@ -875,7 +885,7 @@ const folk = makeFolk({
   fitX: x => clamp(x, 8, WW - 8), fitY: y => clamp(y, 14, WH - 6),
   setForm(it, form) { setForm(it, form); changed(); },
   make(type, x, y) {
-    if (!canPlace(type, x, y) || counts[type] >= SPEC[type].max) return null;
+    if (!canPlace(type, x, y) || counts[type] >= cap(type)) return null;
     const it = makeItem(type, x, y, seedN++, still ? -9 : clock);
     changed();
     return it;
@@ -900,7 +910,7 @@ const folk = makeFolk({
     return true;
   },
   bank: bankOf,
-  firstSkate(v) { if (!seen.skate) { seen.skate = true; say('Someone is out skating.'); Snd.arrive(); earn(5, v.x, v.y - 12); } },
+  firstSkate(v) { if (!seen.skate) { seen.skate = true; say('Someone is out skating.'); Snd.arrive(); earn(5, v.x, v.y - 12, 'notes'); } },
   scratch(x, y) {
     const lx = Math.round(x), ly = Math.round(y), last = trail[trail.length - 1];
     if (!last || last.x !== lx || last.y !== ly) trail.push({ x: lx, y: ly, age: 0 });
@@ -913,13 +923,13 @@ const wonders = makeWonders({
   items: () => items, cabins: () => cabins, people: () => people, dogs: () => dogs, ponds: () => ponds, trees: () => trees, fox: () => fox,
   found: k => found.has(k), owned, bounds: () => bb, view: () => ({ x: camX, y: camY, w: LW, h: LH }), pointer: () => cur.on ? { x: wx(), y: wy() } : null,
   fitX: x => clamp(x, 8, WW - 8), fitY: y => clamp(y, 14, WH - 6), later: (fn, ms) => setTimeout(fn, ms),
-  say, moment, earn, burst, pan, blocked, routeTo, addWear, relook: applyLook, bank: (p, x, y) => bankOf(p, x, y), stamp() { sceneStamp++; },
+  say, moment, earn: (n, x, y) => earn(n, x, y, 'wonders'), burst, pan, blocked, routeTo, addWear, relook: applyLook, bank: (p, x, y) => bankOf(p, x, y), stamp() { sceneStamp++; },
   mark: addMark, print(x, y, size) { prints.push({ x: Math.round(x), y: Math.round(y), age: 0, size }); },
   gold(x, y) { if (!still) sparks.push({ x, y, vx: (rand() - 0.5) * 5, vy: 8 + rand() * 9, age: 0, life: 1.2 + rand() * 1.4 }); },
   steam(x, y) { puffs.push({ x, y, age: 1.6, vx: 1 + rand() * 2, ph: rand() * 6 }); },
-  find(key, words, x, y, n) { found.add('find:' + key); dirty = true; notesStale = true; say(words, 7000); Snd.glint(pan(x)); earn(n, x, y); },
+  find(key, words, x, y, n) { found.add('find:' + key); dirty = true; notesStale = true; say(words, 7000); Snd.glint(pan(x)); earn(n, x, y, 'finds'); },
   make(type, x, y, quiet) {
-    if (counts[type] >= SPEC[type].max || !canPlace(type, Math.round(x), Math.round(y))) return null;
+    if (counts[type] >= cap(type) || !canPlace(type, Math.round(x), Math.round(y))) return null;
     const it = makeItem(type, Math.round(x), Math.round(y), seedN++, still ? -9 : clock);
     discover(it, quiet);
     changed();
@@ -948,7 +958,7 @@ function updateFox(dt) {
       fox = { img: FOXI[left ? 0 : 1], imgF: null, x: left ? bb.x0 - 140 : bb.x1 + 140, y: bb.y0 + 10 + rand() * (bb.y1 - bb.y0 - 20), ax: 5, ay: 5, z: 0,
         small: true, sh: true, box: null, born: -9, p: 1, pause: 0, fx: 0, fy: 0, hx: 0, hy: 0, tx: 0, ty: 0, side: 0, hops: 0, leaving: false, nap: false };
       foxGoal();
-      if (!seen.fox) { seen.fox = true; say('A fox has wandered in.'); Snd.arrive(); earn(5, fox.tx, fox.ty - 10); }
+      if (!seen.fox) { seen.fox = true; say('A fox has wandered in.'); Snd.arrive(); earn(5, fox.tx, fox.ty - 10, 'notes'); }
     }
     return;
   }
@@ -969,7 +979,7 @@ function updateFox(dt) {
   if (d < 2 || fox.hops > 220 || (d < 7 && blocked(fox.tx, fox.ty))) {
     if (fox.leaving) { fox = null; foxT = 6; return; }
     const napped = fox.nap;
-    if (d < 2) earn(napped ? 2 : 1, fox.x, fox.y - 9);
+    if (d < 2) earn(napped ? 2 : 1, fox.x, fox.y - 9, 'fox');
     foxGoal(); fox.pause = napped ? 8 + rand() * 6 : 2 + rand() * 4;                // stops to listen
     return;
   }
@@ -1036,7 +1046,7 @@ function updateDeer(dt) {
     d.img = deer(d.stag, Math.floor(clock * (d.run ? 8 : 4)) % 2 ? 'step' : 'up', d.dir);
     if (!d.route.length) {
       if (d.goal === d.gate) d.gone = true;
-      else { d.wait = 8 + rand() * 9; earn(1, d.x, d.y - 14); }
+      else { d.wait = 8 + rand() * 9; earn(1, d.x, d.y - 14, 'deer'); }
     }
   }
   if (herd.some(d => d.gone)) { herd = herd.filter(d => !d.gone); if (!herd.length) herdT = 45 + rand() * 60; }
@@ -1056,6 +1066,9 @@ function fly(b, to, exit) {
   b.dir = tp[0] >= b.x ? 1 : -1;
   Snd.chirp(pan(b.x));
 }
+// A landing is worth a snowflake only now and then: about one a minute for each bird about, however often they hop
+// from tree to tree or are shooed off and come back. Paid for every landing, eight birds out-earned six households.
+let birdPay = 0;
 function updateBirds(dt, t) {
   birdT -= dt;
   if (birdT <= 0) {
@@ -1067,7 +1080,7 @@ function updateBirds(dt, t) {
         const pp = perchPos(p);
         const b = { x: pp[0] + (rand() - 0.5) * 320, y: pp[1] - 230, fx: 0, fy: 0, p: 1, dur: 1, pause: 0, dir: 1, at: null, to: null, exit: null, img: BIRD.up, gone: false };
         birds.push(b); fly(b, p);
-        if (!seen.bird) { seen.bird = true; say('A cardinal has found your pines.'); Snd.arrive(); earn(5, pp[0], pp[1] - 8); }
+        if (!seen.bird) { seen.bird = true; say('A cardinal has found your pines.'); Snd.arrive(); earn(5, pp[0], pp[1] - 8, 'notes'); }
       }
     } else if (birds.length > want) {
       const b = birds.find(o => o.at);
@@ -1084,7 +1097,7 @@ function updateBirds(dt, t) {
       b.img = Math.floor(t * 9) % 2 ? BIRD.up : BIRD.down;
       if (b.p >= 1) {
         if (b.exit) b.gone = true;
-        else { b.at = b.to; b.to = null; b.pause = 3 + rand() * 6; b.img = BIRD.sit[b.dir > 0 ? 0 : 1]; earn(1, b.x, b.y - 8); }
+        else { b.at = b.to; b.to = null; b.pause = 3 + rand() * 6; b.img = BIRD.sit[b.dir > 0 ? 0 : 1]; if (clock >= birdPay) { birdPay = clock + (45 + rand() * 30) / birds.length; earn(1, b.x, b.y - 8, 'birds'); } }
       }
     } else if (b.at) {
       if (b.at.dead || b.at.fall || (b.at.type === 'pine' && !conifers.includes(b.at))) { const p = freePerch(b.at); fly(b, p, p ? null : away(b)); continue; }
@@ -1604,7 +1617,7 @@ function render() {
       disc(ctx, Math.round(x / PC) * PC, Math.round(y / PC) * PC, 2, 2, ok ? 'rgba(150,168,204,0.8)' : 'rgba(232,96,84,0.5)');
     } else {
       const g = getGhost(), ax = g.ax ?? (g.img.width >> 1), ay = g.ay ?? g.img.height;
-      if (canPlace(tool, x, y) && counts[tool] < SPEC[tool].max) {
+      if (canPlace(tool, x, y) && counts[tool] < cap(tool)) {
         ctx.globalAlpha = 0.62;
         drawTinted(ctx, g.img, x - ax, y - ay, lit);
         ctx.globalAlpha = 1;
@@ -2094,7 +2107,7 @@ if (import.meta.env.DEV) window.diorama = {
   toPage(x, y) { const r = cv.getBoundingClientRect(); return [r.left + (x - camX + 0.5) * PX, r.top + (y - camY + 0.5) * PX]; },
   // centre the view on a world pixel
   lookAt(x, y) { cam.x = x - LW / 2; cam.y = y - LH / 2; clampCam(); },
-  info: () => ({ items: items.map(i => i.type + ':' + i.form), flakes, villagers: people.length, birds: birds.length, fox: !!fox, pathCells: pathN, found: found.size, time: +time.toFixed(2), deer: herd.length, dogs: dogs.filter(d => !d.hide).length,
+  info: () => ({ items: items.map(i => i.type + ':' + i.form), flakes, earned: { ...earned }, villagers: people.length, birds: birds.length, fox: !!fox, pathCells: pathN, found: found.size, time: +time.toFixed(2), deer: herd.length, dogs: dogs.filter(d => !d.hide).length,
     folk: people.map(v => v.name + (v.kid ? ' (child)' : '') + ': ' + (v.hide ? 'indoors' : v.doing) + ' @' + Math.round(v.x) + ',' + Math.round(v.y)),
     wood: items.filter(i => i.type === 'woodpile').map(i => i.uses), worn: wear.reduce((n, w) => n + (w > 0.55), 0) }),
   // run the scene for a while without drawing it, so a script does not have to wait for things to happen

@@ -32,20 +32,21 @@ npm run snap                # demo scene at midday -> tools/out/snap.png
 npm run snap dusk           # or dawn, day, night  -> tools/out/snap-dusk.png
 npm run village             # six households through a day -> tools/out/village-*.png, and what everyone did
 npm run worlds              # making, opening, renaming and deleting worlds -> tools/out/worlds-*.png; fails if any check does
+npm run purse               # what the land will hold (fails if a check does), then snowflakes by source over twenty minutes
 ```
 
 - `tools/snap.mjs` loads a ready-made scene, lays two paths with real mouse drags, waits, saves a screenshot and prints the game's state. It exits with an error if the page logged one. Read the PNG to see the result.
 - `tools/drive.mjs` is the library behind it: `open()`, then `start(save, hash)`, `tool(name)`, `click(x, y)`, `drag(points)`, `lookAt(x, y)`, `setTime(h)`, `info()`, `shot(file, clip)`, `close()`. Positions are world pixels. Write a new short script next to `snap.mjs` for anything specific.
 - `tools/scene.mjs` builds the save files those scripts start from (`demoSave({ flakes, items, plots })`, `villageSave()`).
 - `window.diorama.weather(kind)`, `setDay(n, aurora)`, `wonder('carols' | 'sleigh' | 'walk' | 'bear')`, `buried()` and `at()` force and report the sky and the rare nights. Rare nights still wait for their hour, and for everyone to be home.
-- `window.diorama.step(seconds)` runs the scene without drawing it, so a script can watch days go by in a moment. `info().folk` says what everyone is doing and where.
+- `window.diorama.step(seconds)` runs the scene without drawing it, so a script can watch days go by in a moment. `info().folk` says what everyone is doing and where, `info().earned` what each source of snowflakes has paid since the page loaded.
 - A thrown error stops the frame loop for good, and a stopped game looks like a fast one: always check `g.errors` when measuring frame rate.
 - The scripts use a throwaway browser profile, so they never touch a save in a real browser.
 - The game exposes `window.diorama` (`toPage`, `lookAt`, `info`, `step`, `items`, `moments`) for these scripts, under `npm run dev` only.
 - To check lifecycles, start with `#fast` and wait, or write the wanted `form`, `age` and `uses` into the save.
 - Sound can't be heard this way. Say so when a change touches `src/audio.js`.
 
-Not yet checked by anyone: touch gestures (two-finger pan, tap-twice to claim), dragging the view with the Move tool, right-drag and W A S D panning, the keyboard cursor, shovelling up a path, how lifecycles pace at normal speed, the `pond:drifted` form, any of the sound, the key opening the box, a dog digging up a find, storms blowing lanterns out and people relighting them, touching the bear or hare, a blizzard at normal pace, the look of the aurora, mist and splats since they were toned down, and frame rate on a village that has been running for a long time. The moon may be a phase off: one picture showed about half on what was probably day 5.
+Not yet checked by anyone: touch gestures (two-finger pan, tap-twice to claim), dragging the view with the Move tool, right-drag and W A S D panning, the keyboard cursor, shovelling up a path, how lifecycles pace at normal speed, the `pond:drifted` form, any of the sound, the key opening the box, a dog digging up a find, storms blowing lanterns out and people relighting them, touching the bear or hare, a blizzard at normal pace, the look of the aurora, mist and splats since they were toned down, frame rate on a village that has been running for a long time, twelve households on a phone (in headless Chrome on a laptop they hold 60 frames a second), and how the purse paces a real first hour (it was tuned from `npm run purse`, which only simulates). The moon may be a phase off: one picture showed about half on what was probably day 5.
 
 ## Where things are
 
@@ -82,7 +83,7 @@ Sections of `src/main.js`, in order (search for the `/* ---------- name` banners
 
 **World and view.** The world is 1120 x 640 art pixels: 10 x 8 plots of 112 x 80 (`COLS`, `ROWS`, `CW`, `CH`). Four centre plots are owned at the start (`START`); the rest are claimed with snowflakes at signposts. The canvas is the viewport in art pixels (`LW` x `LH`), scaled up by `PX` CSS pixels per art pixel (a whole number of device pixels, chosen in `layout()`), with `image-rendering: pixelated`. `camX`, `camY` is the view's top-left in the world. Everything is drawn at whole art pixels.
 
-**Items.** An item is `{ type, x, y, seed, form, age, luck, uses, idle, ... }` anchored at its base. `SPEC` holds each type's footprint and cap, `COST` the price to unlock it. `applyLook(it)` copies sprite and stance from `look()`. After anything is added, removed or changes form, `changed()` rebuilds the derived lists (trees, cabins, lights, blocked cells, signposts, the ground).
+**Items.** An item is `{ type, x, y, seed, form, age, luck, uses, idle, ... }` anchored at its base. `SPEC` holds each type's footprint and its most (`max`), `COST` the price to unlock it. `cap(type)` is how many the clearing holds right now: for cabins and ponds that follows the land owned (`LAND`), so always ask `cap`, not `SPEC.max`. `applyLook(it)` copies sprite and stance from `look()`. After anything is added, removed or changes form, `changed()` rebuilds the derived lists (trees, cabins, lights, blocked cells, signposts, the ground).
 
 **Lifecycles.** `lifeTick` runs every 2 seconds. For each item it walks `LIFE[type].forms[form].next` and takes the first entry whose `after` and `when` pass (`setForm`). The tests ask questions of `world` in `main.js` (`near`, `count`, `path`, `birds`). A form seen for the first time is added to `found` and pays 3 snowflakes; the Notes panel lists found forms and clues for the rest. The comment at the top of `src/life.js` explains the data format.
 
@@ -108,7 +109,7 @@ Sections of `src/main.js`, in order (search for the `/* ---------- name` banners
 
 **Other movers.** The fox appears with six trees, deer with eight (`updateDeer`: always in by the same gate, so they wear a game trail), birds with every three grown pines. All but the birds find their way with `routeTo` and leave wear with `tread`/`addWear`.
 
-**Economy.** Snowflakes come from life in the scene (`earn`): birds landing, the fox reaching a tree, villagers finishing what they set out to do, each placement that takes the scene past its fullest, first-time events and discoveries. They are spent on unlocking types (`chooseTool`) and claiming plots (`claim`, price from `landCost`).
+**Economy.** Snowflakes come from life in the scene (`earn`, which takes a source name for the tally in `info().earned`): villagers finishing what they set out to do, the fox reaching a tree, first-time events and discoveries. People are meant to be the main income. Birds land every few seconds, so a landing pays only about once a minute per bird (`birdPay`), and only the first `FIRST_PAID` placements pay at all; paid every time, either one swamps the rest. They are spent on unlocking types (`chooseTool`) and claiming plots (`claim`, price from `landCost`). Land is what the village grows on: `LAND` gives two cabins and a pond on the starting plots, another cabin for every three plots and another pond for every six. Run `npm run purse` after changing what anything pays.
 
 **Saving.** `save()` writes one JSON object to `localStorage` under `Worlds.key`, about every 2 seconds when something changed, and returns whether it worked. `load()` must keep reading old saves: items without a form come back as the type's `legacy` form, and the old coarse `paths` list is converted to `paths2`. If the format changes, extend `load()` the same way so existing scenes are not lost.
 

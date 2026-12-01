@@ -15,8 +15,9 @@ Then open the address Vite prints (http://localhost:5173 by default). `npm run b
 
 - You start with a small staked-out patch of snow and one thing to plant: the pine.
 - Pick an item in the bottom tray (or press its number), then click the snow inside the stakes. Drag to plant trees and rocks in a row. The Shovel removes whatever you click.
-- Life earns snowflakes: a bird landing, the fox reaching a tree, a villager coming back from an outing (some pay more than others), and each new thing that takes the clearing past its fullest so far.
+- Life earns snowflakes: a villager coming back from an outing (some pay more than others), the fox reaching a tree, a bird landing now and then, and everything new in the field notes. The first ten things you place earn one each, to get you started.
 - Snowflakes unlock the other items (the price is on each tray button) and buy more land: click a signpost on a plot next to yours.
+- More land means more village. The starting patch holds two cabins and one pond; every three plots after that make room for another cabin (up to twelve), every six for another pond (up to six).
 - Paths: with the Path tool, drag to lay a path; the Shovel digs it up again. Villagers plan their walks to use paths and move faster on them.
 - Trails: wherever people, dogs, deer and the fox keep walking, the snow packs down into a visible trail. The more worn it is, the quicker it is to walk and the more traffic it draws; unused ones slowly snow over. Trails are saved.
 - Three pines bring a cardinal (one more for every three grown pines, and for each ancient pine or nesting oak, up to eight). A cabin brings people. Six trees bring a fox; eight bring deer, early and late in the day.
@@ -66,7 +67,7 @@ All sound is synthesised in the browser with Web Audio; there are no audio files
 - `src/sprites.js`: the rest of the pixel art, drawn in code
 - `src/audio.js`: the music and sound effects
 - `src/util.js`: drawing and noise helpers
-- `tools/`: scripts that drive the game in headless Chrome and take screenshots (`npm run snap`, `npm run village` and `npm run worlds`, with the dev server running)
+- `tools/`: scripts that drive the game in headless Chrome and take screenshots (`npm run snap`, `npm run village`, `npm run worlds` and `npm run purse`, with the dev server running)
 - `legacy/artifact-v2.html`: the earlier single-file diorama, kept for reference
 
 `CLAUDE.md` has the working notes: how the code fits together, how to check a change, and how to add a new item or form.

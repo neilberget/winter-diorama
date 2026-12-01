@@ -123,7 +123,9 @@ const OUTFITS = [
   { H: '#2f565d', S: '#d8a0a8', J: '#8a4a68', j: '#6c3851' }
 ];
 export const N_PEOPLE = OUTFITS.length;
-export const NAMES = ['Maren', 'Ilo', 'Tove', 'Anders', 'Wren', 'Kaisa', 'Birk', 'Petra', 'Oskar', 'Linnea', 'Sable', 'Nils', 'Junia', 'Emmet', 'Runa', 'Hollis', 'Vera', 'Aksel', 'Perrin', 'Solveig', 'Teo', 'Marit', 'Edda', 'Jonas'];
+export const NAMES = ['Maren', 'Ilo', 'Tove', 'Anders', 'Wren', 'Kaisa', 'Birk', 'Petra', 'Oskar', 'Linnea', 'Sable', 'Nils', 'Junia', 'Emmet', 'Runa', 'Hollis', 'Vera', 'Aksel', 'Perrin', 'Solveig', 'Teo', 'Marit', 'Edda', 'Jonas',
+  // a second two dozen, for a village grown past six households, so that nobody has to share a name
+  'Signe', 'Rasmus', 'Alva', 'Corin', 'Greta', 'Lars', 'Idun', 'Matti', 'Freya', 'Osric', 'Liv', 'Halden', 'Saga', 'Elias', 'Ronja', 'Tobin', 'Astrid', 'Viggo', 'Mila', 'Soren', 'Inka', 'Bram', 'Ylva', 'Otso'];
 const HAIR = ['#5a4033', '#33272a', '#a87a45', '#7a4a30', '#8c8a90'], SKIN = [['#e0b592', '#c79a78'], ['#c48f6a', '#a87552'], ['#8f6148', '#754c38'], ['#eac4a4', '#d0a585']];
 // Every pose is a 5-wide figure drawn on a 17 x 17 sheet with its feet at (8, 15); children are a couple of pixels shorter.
 const ROWS = {

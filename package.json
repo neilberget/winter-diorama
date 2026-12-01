@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "snap": "node tools/snap.mjs",
     "village": "node tools/village.mjs",
-    "worlds": "node tools/worlds.mjs"
+    "worlds": "node tools/worlds.mjs",
+    "purse": "node tools/purse.mjs"
   },
   "devDependencies": {
     "vite": "^7.0.0"
