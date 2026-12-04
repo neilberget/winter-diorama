@@ -1,6 +1,6 @@
 // Every piece of pixel art in the scene: natural colours, no outlines. Light comes from the left.
 import { rng, mk, R, disc, sprite, flip, fbm, bayer, hash2 } from './util.js';
-import { house } from './cabins.js';
+import { house, LIGHT_SETS } from './cabins.js';
 import { WORKS, workLook } from './works.js';
 
 const GREENS = ['#12272a', '#1a3632', '#2a4f42', '#3a6650'];
@@ -86,6 +86,116 @@ const BIRCH = { a: '#a9a6aa', b: '#7a6c6c', hi: '#d5d4d8' }, ROWAN = { a: '#5448
 for (let i = 0; i < 6; i++) BARES.push([makeBare(40 + i, 10, 3, { spread: i < 3 ? 1.5 : 1.9 })]);                                      // 0 to 5: oaks
 for (let i = 0; i < 2; i++) BARES.push([makeBare(60 + i, 12, 3, { pal: BIRCH, birch: true, spread: 1 })]);                             // 6, 7: birches
 BARES.push([makeBare(82, 9, 3, { pal: ROWAN, berries: true, spread: 1.7 })]);                                                           // 8: a rowan, still in berry
+
+/* ---------- more kinds of tree, for whoever would like to choose ---------- */
+// A Scots pine: a long bare trunk, red toward the top, and its needles in a few flat pads high up.
+const SCOTS = ['#16302c', '#21443a', '#34604c', '#4a7a5c'];
+function makeScots(seed, H) {
+  const rnd = rng(seed), w = (Math.round(H * 0.66) | 1) + 2, c = mk(w, H), g = c.getContext('2d'), cx = w >> 1, lean = rnd() < 0.5 ? -1 : 1, top = Math.round(H * 0.2);
+  const tx = y => cx + Math.round(lean * Math.sin((H - 1 - y) / (H - top) * 1.5) * H * 0.045);
+  for (let y = H - 1; y >= top; y--) {
+    const x = tx(y), red = y < H * 0.62;
+    R(g, x - 1, y, 2, 1, red ? '#b06a40' : '#5e4a42'); R(g, x, y, 1, 1, red ? '#8a4c2e' : '#463632');
+    if (red && rnd() < 0.2) R(g, x - 1, y, 1, 1, '#c98856');
+  }
+  R(g, tx(H - 1) - 2, H - 1, 4, 1, '#463632');
+  const stub = Math.round(H * 0.56); R(g, tx(stub) - lean * 3, stub, 3, 1, '#5e4a42'); R(g, tx(stub) - lean * 3, stub - 1, 1, 1, '#eef4fb');      // a dead branch, part way up
+  const pad = (px, py, rx, ry) => {
+    for (let y = -ry; y <= ry; y++) {
+      const hw = Math.round(rx * Math.sqrt(1 - (y * y) / ((ry + 0.5) * (ry + 0.5))) + (rnd() - 0.5) * 1.2);
+      for (let x = -hw; x <= hw; x++) {
+        const side = x / (hw + 0.5), up = y / ry;
+        let col;
+        if (up < -0.2 && rnd() < (up < -0.6 ? 0.95 : 0.6)) col = side > 0.3 ? '#b4c7e2' : rnd() < 0.7 ? '#f4f8fd' : '#dbe7f5';
+        else if (up > 0.5) col = side > 0 ? SCOTS[0] : SCOTS[1];
+        else col = side > 0.25 ? (rnd() < 0.4 ? SCOTS[0] : SCOTS[1]) : side < -0.4 ? (rnd() < 0.5 ? SCOTS[3] : SCOTS[2]) : rnd() < 0.3 ? SCOTS[1] : SCOTS[2];
+        R(g, px + x, py + y, 1, 1, col);
+      }
+    }
+  };
+  const x0 = tx(top), k = H / 36;
+  // the boughs that carry the side pads, then the pads themselves, lowest first so that the crown sits on top
+  for (let i = 0; i < Math.round(5 * k); i++) { R(g, x0 - 1 - i, Math.round(H * 0.42) - Math.round(i * 0.7), 1, 1, '#8a4c2e'); R(g, x0 + 1 + i, Math.round(H * 0.36) - Math.round(i * 0.6), 1, 1, '#6d3c26'); }
+  pad(x0 - Math.round(7 * k), Math.round(H * 0.34), Math.round(4.5 * k), Math.max(2, Math.round(2.2 * k)));
+  pad(x0 + Math.round(7 * k), Math.round(H * 0.29), Math.round(4 * k), Math.max(2, Math.round(2 * k)));
+  pad(x0 + lean, Math.round(H * 0.17), Math.round(9 * k), Math.max(3, Math.round(3.6 * k)));
+  pad(x0 - lean * Math.round(2 * k), Math.round(H * 0.07), Math.round(5 * k), Math.max(2, Math.round(2.2 * k)));
+  return c;
+}
+// A weeping willow: a short stout trunk, and a dome of long yellow withies hanging almost to the snow.
+// (Drawn on the same sheet as the oaks, trunk and all, so that a swing or a nest goes where it would on one of them.)
+function makeWillow(seed, small) {
+  const rnd = rng(seed), c = mk(23, 30), g = c.getContext('2d'), base = small ? 12 : 0, s = small ? 0.6 : 1;
+  const topY = x => Math.round(base + 3 + ((x - 11) / (9.5 * s)) ** 2 * 7 * s);
+  // trunk and three limbs
+  for (let y = 29; y >= 17 + base * 0.6; y--) { R(g, 10, y, 3, 1, '#5a4b44'); R(g, 12, y, 1, 1, '#463a36'); R(g, 10, y, 1, 1, '#6b5a51'); }
+  R(g, 9, 29, 5, 1, '#463a36');
+  for (const d of [-1, 0, 1]) {
+    let x = 11 + d, y = 17 + base * 0.6;
+    for (let i = 0; i < 12 * s; i++) { y -= 1; x += d * (i < 8 * s ? 0.75 : 0.3); R(g, Math.round(x), Math.round(y), 1, 1, d > 0 ? '#463a36' : '#5a4b44'); if (Math.round(y) <= topY(Math.round(x)) + 1) break; }
+  }
+  const x0 = Math.round(11 - 9 * s), x1 = Math.round(11 + 9 * s);
+  for (let x = x0; x <= x1; x++) {
+    if (rnd() < 0.14 && x !== x0 && x !== x1) continue;
+    const side = (x - 11) / (9.5 * s), y0 = topY(x) + (rnd() < 0.4 ? 1 : 0);
+    let len = Math.round(((Math.abs(side) < 0.22 ? 7 : 13) + rnd() * 7 - Math.abs(side) * 2) * s), dx = 0;
+    for (let i = 0; i < len; i++) {
+      const y = y0 + i;
+      if (y > 27) break;
+      if (i > 3 && rnd() < 0.12) dx += side < 0 ? -1 : 1;                       // a withy swings out a little as it falls
+      const X = Math.max(0, Math.min(22, x + (Math.abs(dx) > 1 ? Math.sign(dx) : dx)));
+      const col = i === 0 ? (rnd() < 0.75 ? '#f4f8fd' : '#dbe7f5') : rnd() < 0.1 ? '#eef4fb' : side > 0.3 ? (rnd() < 0.5 ? '#7d7040' : '#93844c') : side < -0.3 ? (rnd() < 0.5 ? '#cdbf80' : '#b3a366') : rnd() < 0.5 ? '#a8985c' : '#93844c';
+      R(g, X, y, 1, 1, col);
+    }
+  }
+  return c;
+}
+// A holly: dark, glossy and green all winter, and full of berries.
+function makeHolly(seed, small) {
+  const rnd = rng(seed), c = mk(23, 30), g = c.getContext('2d'), cy = small ? 20 : 13, ry = small ? 6 : 11, rx = small ? 5 : 8;
+  R(g, 11, cy + ry - 2, 2, 31 - cy - ry, '#4a3d38'); R(g, 12, cy + ry - 2, 1, 31 - cy - ry, '#372d2a'); R(g, 10, 29, 4, 1, '#372d2a');
+  for (let y = -ry; y <= ry; y++) {
+    const t = (y + ry) / (2 * ry), hw = Math.round(rx * Math.sqrt(Math.max(0, 1 - (y * y) / ((ry + 0.5) * (ry + 0.5)))) * (0.7 + 0.42 * t) + (rnd() - 0.5) * 1.5);
+    for (let x = -hw; x <= hw; x++) {
+      const side = x / (hw + 0.5);
+      let col;
+      if (t < 0.16 && rnd() < 0.9) col = side > 0.3 ? '#b4c7e2' : '#f4f8fd';
+      else if (t < 0.6 && rnd() < 0.09) col = side > 0.2 ? '#b4c7e2' : '#eef4fb';                                // snow lodged on a bough
+      else if (t > 0.86) col = side > 0 ? '#0f2a20' : '#16382a';
+      else col = side > 0.3 ? (rnd() < 0.35 ? '#0f2a20' : '#16382a') : side < -0.45 ? (rnd() < 0.4 ? '#3f8058' : '#2f6644') : rnd() < 0.28 ? '#16382a' : '#1f4a34';
+      R(g, 11 + x, cy + y, 1, 1, col);
+    }
+  }
+  for (let k = 0; k < (small ? 4 : 11); k++) {             // berries, in twos and threes
+    const y = Math.round(cy + (rnd() * 1.5 - 0.62) * ry), t = (y - cy + ry) / (2 * ry), hw = rx * Math.sqrt(Math.max(0, 1 - ((y - cy) / ry) ** 2)) * (0.7 + 0.42 * t) - 1, x = Math.round(11 + (rnd() * 2 - 1) * hw);
+    if (hw < 1 || y >= cy + ry) continue;
+    R(g, x, y, 1, 1, '#e2574c'); R(g, x + 1, y, 1, 1, '#b8362f'); if (rnd() < 0.5) R(g, x, y + 1, 1, 1, '#b8362f');
+  }
+  return c;
+}
+const LARCH = ['#5c3d1c', '#8c6124', '#b98a30', '#dcae4a'];
+// How each kind of conifer is drawn at any size, and which of the grown ones are its own.
+const CONE = [
+  { name: 'Pine', from: 0, n: 10, opts: {} },
+  { name: 'Blue spruce', from: 10, n: 3, opts: { greens: SPRUCE, wide: 0.27, snow: 0.04 } },
+  { name: 'Slim fir', from: 13, n: 3, opts: { greens: FIR, wide: 0.17, snow: -0.08 }, slim: true },
+  { name: 'Snowy pine', from: 16, n: 2, opts: { wide: 0.25, snow: 0.28 } },
+  { name: 'Golden larch', from: 18, n: 3, opts: { greens: LARCH, wide: 0.24, snow: -0.1 } },
+  { name: 'Scots pine', from: 21, n: 3, opts: { greens: SCOTS, wide: 0.24 }, scots: true }
+];
+for (let i = 0; i < 3; i++) CONIFERS.push([makeConifer(170 + i, 28 + i * 6, 5, CONE[4].opts)]);                                       // 18 to 20: larches, still gold
+for (let i = 0; i < 3; i++) CONIFERS.push([makeScots(180 + i, 34 + i * 5)]);                                                           // 21 to 23: Scots pines
+const BROAD = [
+  { name: 'Oak', from: 0, n: 6, young: s => makeBare(70 + s % 3, 6, 2) },
+  { name: 'Birch', from: 6, n: 2, young: s => makeBare(74 + s % 3, 7, 2, { pal: BIRCH, birch: true, spread: 1 }) },
+  { name: 'Rowan', from: 8, n: 1, young: s => makeBare(78 + s % 3, 6, 2, { pal: ROWAN, berries: true, spread: 1.7 }) },
+  { name: 'Willow', from: 9, n: 2, young: s => makeWillow(96 + s % 2, true) },
+  { name: 'Holly', from: 11, n: 2, young: s => makeHolly(98 + s % 2, true) }
+];
+for (let i = 0; i < 2; i++) BARES.push([makeWillow(90 + i)]);                                                                           // 9, 10: willows
+for (let i = 0; i < 2; i++) BARES.push([makeHolly(93 + i)]);                                                                            // 11, 12: hollies
+// What the two planting tools offer, by name, in the order an item's `style` counts them.
+export const TREE_KINDS = { pine: CONE.map(k => k.name), oak: BROAD.map(k => k.name) };
 
 export const SNOWMAN = sprite([
   '..WWw..',
@@ -614,36 +724,72 @@ export function flames(g, x, y, t, k) {
     if (h > 8) R(g, x + dx, y - Math.round(h * 0.28), 1, Math.round(h * 0.28), '#fff3c4');
   }
 }
-// Strings of lights wound round a pine, as glow points, with a star on top.
-const TREE_LIGHTS = [['#ffd98a', '#ffe9b8'], ['#e2574c', '#ffd98a', '#6fb7ff', '#7fd08a'], ['#8fc4ff', '#eef6ff'], ['#e2574c', '#ffd98a'], ['#ffb37a', '#f58fa0', '#ffe9b8']];
-export function treeLights(img, seed) {
-  const d = img.getContext('2d').getImageData(0, 0, img.width, img.height).data, out = [], cols = TREE_LIGHTS[Math.floor(hash2(seed, 71) * TREE_LIGHTS.length)], cx = img.width >> 1;
+// Strings of lights wound round a pine, as glow points, with a star on top. `set` is which colours (one of LIGHT_SETS,
+// counted from 1); with none the tree's own seed chooses among the first five, as it always has.
+export const lightSet = (seed, set) => LIGHT_SETS[set ? (set - 1) % LIGHT_SETS.length : Math.floor(hash2(seed, 71) * 5)];
+export function treeLights(img, seed, set) {
+  const d = img.getContext('2d').getImageData(0, 0, img.width, img.height).data, out = [], cols = lightSet(seed, set), cx = img.width >> 1;
   const solid = (x, y) => x >= 0 && x < img.width && d[(y * img.width + x) * 4 + 3] > 0;
-  let k = 0;
+  let k = 0, top = 0;
   for (let y = 7; y < img.height - 5; y += 5) for (let dx = -cx; dx <= cx; dx += 2) {
     const yy = y + Math.round(dx * 0.28 + (1 - (dx / cx) ** 2) * 1.6), x = cx + dx;      // each turn sags, and slants round the tree
     if (solid(x, yy) && yy > 3 && yy < img.height - 4) out.push([x, yy, cols[k % cols.length], 0, k++]);
   }
-  out.push([cx, 0, '#fff0b8', 0, 0], [cx - 1, 1, '#ffd98a', 0, 0], [cx + 1, 1, '#ffd98a', 0, 0], [cx, 1, '#fff6d8', 0, 0], [cx, 2, '#ffd98a', 0, 0]);
+  let sx = cx; while (top < img.height - 1 && !solid(sx, top)) { top++; if (top > 6) break; }      // the star sits on the very top, wherever that is
+  if (top > 6) { top = 0; for (let x = 0; x < img.width; x++) if (solid(x, 0) || solid(x, 1)) { sx = x; break; } }
+  out.push([sx, top, '#fff0b8', 0, 0], [sx - 1, top + 1, '#ffd98a', 0, 0], [sx + 1, top + 1, '#ffd98a', 0, 0], [sx, top + 1, '#fff6d8', 0, 0], [sx, top + 2, '#ffd98a', 0, 0]);
   return out;
+}
+// And on a tree with no needles: bulbs dotted along the branches.
+function branchLights(img, seed, set) {
+  const d = img.getContext('2d').getImageData(0, 0, img.width, img.height).data, out = [], cols = lightSet(seed, set);
+  for (let y = 2; y < img.height - 7; y++) for (let x = 1; x < img.width - 1; x++) {
+    if (!d[(y * img.width + x) * 4 + 3] || hash2(x * 7 + seed, y * 13 + 5) > 0.2 || out.some(p => Math.abs(p[0] - x) < 3 && Math.abs(p[1] - y) < 3)) continue;
+    out.push([x, y, cols[out.length % cols.length], 0, out.length]);
+  }
+  return out;
+}
+// A tree with a string of lights put on it by hand: the same picture, and the bulbs on top of it.
+const strungOf = new Map();
+function strung(L, seed, set, pine) {
+  const key = (set - 1) % LIGHT_SETS.length + (pine ? '' : '-' + seed % 7);
+  let m = strungOf.get(L.img); if (!m) strungOf.set(L.img, m = {});
+  if (!m[key]) {
+    const img = copy(L.img), g = img.getContext('2d'), bulbs = pine ? treeLights(L.img, seed, set) : branchLights(L.img, seed, set);
+    for (const [x, y, c] of bulbs) R(g, x, y, 1, 1, c);
+    m[key] = { ...L, img, imgF: null, glow: (L.glow || []).concat(bulbs) };
+  }
+  return m[key];
 }
 
 // n is how many pieces are left or stacked (logs, firewood); style is which house design.
-export function look(type, form, seed, n, style) {
+// style is which house design, or which kind of tree (see TREE_KINDS: a tree with none takes what its seed gives it);
+// lights is which colours of bulb have been strung on it by hand (0 for none).
+export function look(type, form, seed, n, style, lights) {
+  const L = plain(type, form, seed, n, style, lights);
+  if (!lights) return L;
+  if (type === 'pine' && (form === 'young' || form === 'ancient')) return strung(L, seed, lights, true);
+  if (type === 'oak' && form !== 'sapling') return strung(L, seed, lights, false);
+  return L;
+}
+function plain(type, form, seed, n, style, lights) {
   const odd = hash2(seed, 53);                           // most pines are plain ones; some are spruces, firs or heavy with snow
-  const v = odd < 0.15 ? 10 + seed % 3 : odd < 0.3 ? 13 + seed % 3 : odd < 0.42 ? 16 + seed % 2 : Math.floor(hash2(seed, 7) * hash2(seed, 13) * 10 + hash2(seed, 29) * 4) % 10;
-  const o = Math.floor(hash2(seed, 91) * 9);             // which grown oak (or birch, or rowan)
+  const kind = (type === 'pine' || type === 'oak') && style != null && style >= 0 ? style : -1, K = type === 'pine' && kind >= 0 ? CONE[kind % CONE.length] : null, B = type === 'oak' && kind >= 0 ? BROAD[kind % BROAD.length] : null;
+  const pine = Math.floor(hash2(seed, 7) * hash2(seed, 13) * 10 + hash2(seed, 29) * 4) % 10;
+  const v = K ? K.from + (K.from ? seed % K.n : pine) : odd < 0.15 ? 10 + seed % 3 : odd < 0.3 ? 13 + seed % 3 : odd < 0.42 ? 16 + seed % 2 : pine;
+  const o = B ? B.from + seed % B.n : Math.floor(hash2(seed, 91) * 9);             // which grown oak (or birch, or rowan)
   const sm = seed % 20, sc = SCARVES[seed % 5], snowPal = { ...SNOW, r: sc[0], R: sc[1], g: sc[2], G: sc[3], B: '#553d2e' };
   switch (type + ':' + form) {
-    case 'pine:sapling': return tree(memo('ps' + seed % 4, () => makeConifer(300 + seed % 4, 10, 3)));
-    case 'pine:young': return tree(memo('py' + seed % 4, () => makeConifer(320 + seed % 4, 18, 4)));
+    // (a tree of a chosen kind is that kind from a sapling; the rest are plain green until they are grown, as they always were)
+    case 'pine:sapling': return tree(K ? memo('ps' + kind + '-' + seed % 4, () => makeConifer(300 + seed % 4, 10, 3, K.opts)) : memo('ps' + seed % 4, () => makeConifer(300 + seed % 4, 10, 3)));
+    case 'pine:young': return tree(K ? memo('py' + kind + '-' + seed % 4, () => makeConifer(320 + seed % 4, 18, K.slim ? 3 : 4, K.opts)) : memo('py' + seed % 4, () => makeConifer(320 + seed % 4, 18, 4)));
     case 'pine:grown': return tree(CONIFERS[v][0]);
-    case 'pine:ancient': return tree(memo('pa' + seed % 3, () => makeConifer(340 + seed % 3, 56)));
-    case 'pine:festive': return memo('pf' + v + '-' + Math.floor(hash2(seed, 71) * 5), () => {
-      const img = copy(CONIFERS[v][0]), g = img.getContext('2d'), glow = treeLights(CONIFERS[v][0], seed);
+    case 'pine:ancient': return tree(K ? memo('pa' + kind + '-' + seed % 3, () => K.scots ? makeScots(190 + seed % 3, 56) : makeConifer(340 + seed % 3, 56, 5, K.opts)) : memo('pa' + seed % 3, () => makeConifer(340 + seed % 3, 56)));
+    case 'pine:festive': { const set = lights ? (lights - 1) % LIGHT_SETS.length : Math.floor(hash2(seed, 71) * 5); return memo('pf' + v + '-' + set, () => {
+      const img = copy(CONIFERS[v][0]), g = img.getContext('2d'), glow = treeLights(CONIFERS[v][0], seed, set + 1);
       for (const [x, y, c] of glow) R(g, x, y, 1, 1, c);
       return { img, h: img.height, hw: (img.width >> 1) - 1, glow };
-    });
+    }); }
     case 'pine:felled': return memo('fell' + (n ?? 3) + (seed % 2), () => {
       const c = makeFelled(n ?? 3), left = seed % 2 === 1;
       return { img: left ? flip(c) : c, ax: left ? c.width - 4 : 3, ay: 8, small: true, hw: 4 };
@@ -657,7 +803,7 @@ export function look(type, form, seed, n, style) {
     case 'oak:sapling': return { h: 7, hw: 2, img: memo('os', () => sprite([
       '..t..', 't.t.t', '.ttt.', '..t..', '..t..', '..T..', '..T..'
     ], { t: '#6b5a51', T: '#4a3d38' })) };
-    case 'oak:young': return tree(memo('oy' + seed % 3, () => makeBare(70 + seed % 3, 6, 2)));
+    case 'oak:young': return tree(B ? memo('oy' + kind + '-' + seed % 6, () => B.young(seed)) : memo('oy' + seed % 3, () => makeBare(70 + seed % 3, 6, 2)));
     case 'oak:grown': return tree(BARES[o][0]);
     case 'oak:swing': return overlay('osw' + o, BARES[o][0], g => {
       const d = g.getImageData(16, 0, 1, 22).data;       // hang the ropes from the lowest branch overhead
@@ -820,8 +966,8 @@ export function look(type, form, seed, n, style) {
       return { small: true, img: memo('fire' + form + k, () => makeFire(form, k)), ax: 18, ay: 13, glow: form === 'embers' ? [[15, 11, '#e2602e', 0, 0], [18, 10, '#f7913c', 0, 1], [20, 11, '#d9482a', 0, 2], [17, 11, '#f7b65c', 0, 1]] : null };
     }
   }
-  if (type === 'cabin') return house(style || 0, form, seed);
-  if (WORKS[type]) return workLook(type, form, n);
+  if (type === 'cabin') return house(style || 0, form, seed, lights);
+  if (WORKS[type]) return workLook(type, form, n, lights);
   if (type === 'spring') {
     const p = memo('spring' + seed + form, () => makeSpring(seed, form));
     return { img: p.img, ph: p.ph, ax: 32, ay: 18, flat: true };
@@ -943,6 +1089,15 @@ export const ICONS = {
     '..iiiiiiiiiii...',
     '.....iiiiii.....'
   ], { i: '#9fbcd6', I: '#e3eef8' }),
+  lights: sprite([
+    'w..............w',
+    '.w............w.',
+    '.rww........wwg.',
+    '.r..ww....ww..g.',
+    '...y..wwww..b...',
+    '...y...r....b...',
+    '.......r........'
+  ], { w: '#8f9bb8', r: '#e2574c', y: '#ffd98a', b: '#6fb7ff', g: '#7fd08a' }),
   path: sprite([
     '.....pqp........',
     '....pppq........',

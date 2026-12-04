@@ -97,7 +97,7 @@ export async function open({ base = 'http://localhost:5173/', width = 1200, heig
       await sleep(80);
     },
     lookAt: (x, y) => ev(`window.diorama.lookAt(${x}, ${y})`),
-    // click a tray button by its name: pine, oak, rock, snowman, cabin, path, lantern, pond, move, shovel
+    // click a tray button by its name: pine, oak, rock, snowman, cabin, path, lantern, lights, pond, move, shovel
     async tool(name) {
       const [x, y] = await ev(`(() => { const r = document.querySelector('[data-tool="${name}"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
       await clickPage(x, y);

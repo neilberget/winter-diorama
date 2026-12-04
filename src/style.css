@@ -129,7 +129,25 @@ body {
 .tool.locked.can canvas { opacity: .8; }
 .sep { width: 2px; align-self: stretch; margin: 0 2px; background: var(--track); }
 
-.btn:focus-visible, .tool:focus-visible, .panel input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* Kinds: a row above the tray for the tool in hand, when it comes in more than one sort (which tree, which house, which
+   colours of lights). Too many to fit across a phone, so there it scrolls sideways. */
+.kinds { gap: 4px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.kinds::-webkit-scrollbar { display: none; }
+.kinds[hidden] { display: none; }
+.kind {
+  display: flex; align-items: flex-end; justify-content: center;
+  flex: none; min-width: 40px; height: 44px; padding: 4px 5px;
+  border: 0; border-radius: 0;
+  background: var(--tile); color: var(--ink-dim);
+  font: 500 12px/26px var(--font-display);
+  letter-spacing: .02em;
+  cursor: pointer;
+}
+.kind canvas { display: block; image-rendering: crisp-edges; image-rendering: pixelated; }
+.kind canvas.soft { image-rendering: auto; }
+.kind[aria-pressed="true"] { background: var(--tile-on); color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+
+.btn:focus-visible, .tool:focus-visible, .kind:focus-visible, .ink:focus-visible, .panel input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 @media (max-width: 600px) {
   .sep { display: none; }
@@ -141,8 +159,9 @@ body {
   .panel output { min-width: 58px; font-size: 14px; }
 }
 @media (max-width: 420px) {
-  /* six buttons across a phone */
-  .bar.top .btn { padding-inline: 5px; letter-spacing: 0; }
+  /* seven buttons across a phone */
+  .bar.top .btn { padding-inline: 4px; letter-spacing: 0; font-size: 13px; }
+  .bar.top > .panel { gap: 4px; padding: 4px; }
 }
 
 /* Field notes: a panel over the scene listing every form found, with a clue for each one still hidden. */
@@ -215,6 +234,30 @@ body {
   .world-edit .btn, .world .btn.sure { padding: 8px 10px; }
 }
 
+/* The greeting card (src/card.js): the card itself, and beside it (under it, on a phone) what it says and how it looks. */
+.card { width: min(760px, calc(100% - 24px)); max-height: min(620px, calc(100% - 24px)); }
+.card-body { display: flex; gap: 14px; padding: 14px; overflow-y: auto; align-items: flex-start; }
+#card-pic { flex: 1 1 0; min-width: 0; width: 100%; max-width: 440px; height: auto; background: var(--tile); cursor: grab; touch-action: none; }
+#card-pic:active { cursor: grabbing; }
+#card-pic:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.card.tall #card-pic { max-width: 290px; }
+.card-form { flex: 0 0 236px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.card-form label { color: var(--ink-dim); font: 500 14px/1.2 var(--font-display); }
+.card-form .field { flex: none; width: auto; margin-bottom: 6px; }
+.card-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.card-row .btn { min-width: 0; flex: 1 1 auto; }
+.ink { flex: 1 1 0; height: 30px; padding: 0; border: 3px solid var(--tile); border-radius: 0; cursor: pointer; }
+.ink[aria-pressed="true"] { border-color: var(--accent); }
+#card-share[hidden] { display: none; }
+@media (max-width: 600px) {
+  .card { max-height: calc(100% - 16px); }
+  .card-body { flex-direction: column; align-items: center; gap: 10px; padding: 10px; }
+  .card-form { flex: none; width: 100%; }
+  #card-pic { flex: none; max-width: 100%; }
+  #card-pic { max-width: 300px; }
+  .card.tall #card-pic { max-width: 170px; }
+}
+
 .notes[hidden] { display: none; }
 
 /* Watching (src/kiosk.js): the scene has the screen to itself. The tray and the purse go; the top bar comes back for a
@@ -222,7 +265,7 @@ body {
 .bar.top { transition: opacity .3s; }
 .watching .bar.top { opacity: 0; visibility: hidden; transition: opacity .6s, visibility 0s .6s; }
 .watching.stirred .bar.top { opacity: 1; visibility: visible; transition: opacity .3s; }
-.watching .tray, .watching .purse { display: none; }
+.watching .tray, .watching .purse, .watching .kinds { display: none; }
 .watching:not(.stirred) #scene { cursor: none !important; }
 .watching .bar.bottom { padding-bottom: max(3.2vh, env(safe-area-inset-bottom, 0px)); }
 .watching .status {

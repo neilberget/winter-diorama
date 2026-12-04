@@ -1,7 +1,9 @@
 // A ready-made saved game for the test drivers: everything unlocked, plenty of snowflakes, and a small settled
 // scene on the four starting plots (world x 448 to 672, y 240 to 400).
 // The save format is the one written by save() in src/main.js; an item is [type, x, y, seed, form, age, uses], and
-// a cabin may add { style, folk } (which house design, and who lives there as [person, is a child]).
+// a cabin may add { style, folk } (which house design, and who lives there as [person, is a child]). A tree may add
+// { style } (its kind), and anything that can be strung { lights } (which colours, from 1). `strings` beside `items`
+// lists the strings hung between things, each as [index of one item, index of the other, colours].
 const COLS = 10, ROWS = 8;
 
 export function demoSave({ flakes = 500, items = DEMO_ITEMS, plots = [[4, 3], [5, 3], [4, 4], [5, 4]] } = {}) {
@@ -10,7 +12,7 @@ export function demoSave({ flakes = 500, items = DEMO_ITEMS, plots = [[4, 3], [5
   return {
     v: 1, flakes, best: items.length, seedN: 100, housed: 0, time: 11,
     seen: { bird: true, fox: true, skate: true, seed: true },
-    unlocked: ['pine', 'oak', 'rock', 'snowman', 'cabin', 'path', 'lantern', 'feeder', 'well', 'pond', 'hill'],
+    unlocked: ['pine', 'oak', 'rock', 'snowman', 'cabin', 'path', 'lantern', 'lights', 'feeder', 'well', 'pond', 'hill'],
     claimed, items, found: [], paths2: []
   };
 }

@@ -19,6 +19,7 @@
         <button type="button" class="btn" id="btn-music" aria-pressed="true">Music</button>
         <button type="button" class="btn" id="btn-sfx" aria-pressed="true">Sound</button>
         <button type="button" class="btn" id="btn-notes">Notes</button>
+        <button type="button" class="btn" id="btn-card" title="Make a greeting card from the scene">Card</button>
         <button type="button" class="btn" id="btn-new">New</button>
         <button type="button" class="btn" id="btn-open">Open</button>
         <button type="button" class="btn" id="btn-watch" aria-pressed="false" title="Let the scene build itself, and watch">Watch</button>
@@ -66,11 +67,41 @@
       <p class="worlds-say" id="open-say" role="status"></p>
     </div>
 
+    <div class="notes card" id="card" role="dialog" aria-labelledby="card-title" hidden>
+      <div class="notes-head">
+        <h2 id="card-title">Greeting card</h2>
+        <span></span>
+        <button type="button" class="btn" id="card-close">Close</button>
+      </div>
+      <div class="card-body">
+        <canvas id="card-pic" width="8" height="8" tabindex="0" role="img" aria-label="The card: a picture of the scene with your words under it. Drag it, or use the arrow keys, to choose what is in the picture."></canvas>
+        <form id="card-form" class="card-form" autocomplete="off">
+          <label for="card-words">What does it say?</label>
+          <input type="text" class="field" id="card-words" maxlength="36" spellcheck="false">
+          <label for="card-from">Who is it from?</label>
+          <input type="text" class="field" id="card-from" maxlength="36" spellcheck="false" placeholder="Nobody has signed it">
+          <div class="card-row" id="card-inks" role="group" aria-label="The colour of the card"></div>
+          <div class="card-row">
+            <button type="button" class="btn" id="card-wide" aria-pressed="true">Wide</button>
+            <button type="button" class="btn" id="card-tall" aria-pressed="false">Tall</button>
+            <button type="button" class="btn" id="card-again" title="Take the picture again, as the scene is now">Again</button>
+          </div>
+          <div class="card-row">
+            <button type="submit" class="btn go" id="card-save">Save picture</button>
+            <button type="button" class="btn go" id="card-share" hidden>Share</button>
+          </div>
+          <p class="worlds-say" id="card-say" role="status"></p>
+          <p class="worlds-aside">Drag the picture to choose what is in it.</p>
+        </form>
+      </div>
+    </div>
+
     <div class="bar bottom">
       <div class="info">
         <div class="purse" title="Snowflakes"><i class="fl" aria-hidden="true"></i><output id="flakes" aria-label="Snowflakes">0</output></div>
         <p class="status" id="status" role="status"></p>
       </div>
+      <div class="panel kinds" id="kinds" role="group" hidden></div>
       <div class="panel tray" role="toolbar" aria-label="Things to place">
         <button type="button" class="tool" data-tool="pine" aria-pressed="true"><canvas width="16" height="16"></canvas><span>Pine</span></button>
         <button type="button" class="tool" data-tool="oak" aria-pressed="false"><canvas width="16" height="16"></canvas><span>Oak</span></button>
@@ -79,6 +110,7 @@
         <button type="button" class="tool" data-tool="cabin" aria-pressed="false"><canvas width="16" height="16"></canvas><span>Cabin</span></button>
         <button type="button" class="tool" data-tool="path" aria-pressed="false"><canvas width="16" height="16"></canvas><span>Path</span></button>
         <button type="button" class="tool" data-tool="lantern" aria-pressed="false"><canvas width="16" height="16"></canvas><span>Lantern</span></button>
+        <button type="button" class="tool" data-tool="lights" aria-pressed="false"><canvas width="16" height="16"></canvas><span>Lights</span></button>
         <button type="button" class="tool" data-tool="feeder" aria-pressed="false"><canvas width="16" height="16"></canvas><span>Bird table</span></button>
         <button type="button" class="tool" data-tool="well" aria-pressed="false"><canvas width="16" height="16"></canvas><span>Well</span></button>
         <button type="button" class="tool" data-tool="pond" aria-pressed="false"><canvas width="16" height="16"></canvas><span>Pond</span></button>

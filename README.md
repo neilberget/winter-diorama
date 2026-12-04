@@ -1,6 +1,6 @@
 # Winter Pixel Diorama
 
-A small build-your-own winter scene in pixel art. You start with an empty snowfield and place pines, oaks, rocks, a cabin, lanterns, a snowman, a bird table, a well, a pond and a hill. What you place brings the scene to life.
+A small build-your-own winter scene in pixel art. You start with an empty snowfield and place pines, oaks, rocks, a cabin, lanterns, strings of lights, a snowman, a bird table, a well, a pond and a hill. What you place brings the scene to life.
 
 ![A village on a winter afternoon: cabins joined by paths, a hall, two frozen ponds with skaters, and a red barn with its animals round a heap of hay](docs/village.png)
 
@@ -17,6 +17,9 @@ Then open the address Vite prints (http://localhost:5173 by default). `npm run b
 
 - You start with a small staked-out patch of snow and one thing to plant: the pine.
 - Pick an item in the bottom tray (or press its number), then click the snow inside the stakes. Drag to plant trees and rocks in a row. The Shovel removes whatever you click.
+- Pines, oaks and cabins come in kinds, in a row above the tray: six conifers (a golden larch and a tall bare-trunked Scots pine among them), five other trees (oak, birch, rowan, willow, holly) and nine houses. Leave it on Any and you get a mixture.
+- Lights: tap a tree, a house or anything the village has built to string it with lights, in one of six sets of colours; tap again with the same colours to take them down. Drag from one thing to another (trees, lanterns, buildings) to hang a string of bulbs between them. The Shovel takes a string down.
+- Card (top left) makes a greeting card: a picture of the scene as it is, with your words under it, on a card in one of four colours, wide or tall. Drag the picture to choose what is in it. Save it as a picture, or share it where the device can.
 - Life earns snowflakes: a villager coming back from an outing (some pay more than others), the fox reaching a tree, a bird landing now and then, and everything new in the field notes. The first ten things you place earn one each, to get you started.
 - Snowflakes unlock the other items (the price is on each tray button) and buy more land: click a signpost on a plot next to yours.
 - More land means more village. The starting patch holds two cabins and one pond; every three plots after that make room for another cabin (up to twelve), every six for another pond (up to six).
@@ -56,7 +59,7 @@ Nothing you place stays as you placed it. Every item has a form and an age, and 
 - Where a pond has goals on it the children play hockey, and a child with a treehouse is up it. Children throw coins into a wishing well.
 - Once there are shops they have errands: bread first thing (a child may be sent for it), the store some time in the day, and a stop in front of the forge to watch the sparks. Somebody takes a turn behind each counter.
 - Some afternoons a horse and sleigh comes by, bells first. It pulls up among the houses, whoever is free runs out and climbs in, and it takes them on a long loop round the village and back before going on its way. Its runners leave a track.
-- There are six house designs in several colours; none repeats until all six are used.
+- There are nine house designs in several colours, a gingerbread house, a tall town house and a windmill with turning sails among them; left to chance, none repeats until all nine are used.
 
 ## Shops, and a square
 
@@ -89,6 +92,7 @@ All sound is synthesised in the browser with Web Audio; there are no audio files
 - `src/wonders.js`: what is buried, wild visitors, and the rare nights
 - `src/sleigh.js`: the horse and sleigh that comes by, and the rounds it takes
 - `src/worlds.js`: the saved worlds, and the New and Open panels
+- `src/card.js`: the greeting card
 - `src/kiosk.js`: Watch: the builder that plays the scene by itself, and the director that moves the view
 - `src/plan.js`: the layout Watch builds toward: a street, lanes and house lots, a green, where the woods go
 - `src/life.js`: what each item turns into over time, and when
@@ -99,7 +103,7 @@ All sound is synthesised in the browser with Web Audio; there are no audio files
 - `src/sprites.js`: the rest of the pixel art, drawn in code
 - `src/audio.js`: the music and sound effects
 - `src/util.js`: drawing and noise helpers
-- `tools/`: scripts that drive the game in headless Chrome and take screenshots (`npm run snap`, `npm run village`, `npm run worlds`, `npm run purse`, `npm run works`, `npm run sleigh`, `npm run barn`, `npm run kiosk`, `npm run doings` and `npm run picture`, with the dev server running)
+- `tools/`: scripts that drive the game in headless Chrome and take screenshots (`npm run snap`, `npm run village`, `npm run worlds`, `npm run purse`, `npm run works`, `npm run sleigh`, `npm run barn`, `npm run kiosk`, `npm run doings`, `npm run festive` and `npm run picture`, with the dev server running)
 - `docs/village.png`: the picture above
 - `legacy/artifact-v2.html`: the earlier single-file diorama, kept for reference
 

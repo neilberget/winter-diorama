@@ -1,13 +1,21 @@
-// The houses. Six designs, each with a few colourways, so no two in a scene need look alike.
+// The houses. Nine designs, each with a few colourways, so no two in a scene need look alike.
 // Every one is drawn on the same 64 x 70 sheet: the middle of the front wall is at x 32 and the snow line at y 66.
 // house(style, form, seed) returns the sprite plus where its working parts are, in sheet pixels:
 //   panes   window glass [x, y, w, h], lit after dark        door   [x, y, w, h]
 //   chim    where smoke leaves the chimney                   eave   where a string of lights hangs
 //   box     the block its shadow is cast from, relative to the anchor
+//   ridge   where a second string goes, when the lights are put up by hand
+//   sails   the hub the mill's sails turn about (they are drawn by main.js, a frame at a time: see `sails` below)
+//   hang    where a string of lights hung from the house to something else ties on, left and right
 import { mk, R, rng, fbm, bayer, hash2 } from './util.js';
 
 export const HW = 64, HH = 70, AX = 32, AY = 66;
-export const STYLES = ['log', 'cottage', 'aframe', 'stone', 'chalet', 'porch'];
+export const STYLES = ['log', 'cottage', 'aframe', 'stone', 'chalet', 'porch', 'ginger', 'tall', 'mill'];
+export const STYLE_NAMES = ['Log cabin', 'Cottage', 'A-frame', 'Stone house', 'Chalet', 'Porch house', 'Gingerbread house', 'Townhouse', 'Windmill'];
+// The colours a string of lights comes in, wherever it is hung: on a tree, along a roof, or from one thing to another.
+// Counted from 1 where something remembers which it has (0 is none). A tap with the Lights tool goes on to the next.
+export const LIGHT_SETS = [['#ffd98a', '#ffe9b8'], ['#e2574c', '#ffd98a', '#6fb7ff', '#7fd08a'], ['#8fc4ff', '#eef6ff'], ['#e2574c', '#ffd98a'], ['#ffb37a', '#f58fa0', '#ffe9b8'], ['#e2574c', '#7fd08a']];
+export const LIGHT_NAMES = ['Warm white', 'Every colour', 'Ice blue', 'Red and gold', 'Pink and peach', 'Red and green'];
 const SN = '#eaf1f9', SS = '#c4d4ea', S2 = '#d7e3f2', S3 = '#b4c7e2', SW = '#f6f9fe';
 
 /* ---------- shared parts ---------- */
@@ -128,7 +136,7 @@ const DRAW = {
     R(g, 4, 20, 56, 1, SS); R(g, 3, 21, 58, 1, S3); R(g, 2, 22, 60, 3, S3); R(g, 2, 25, 60, 1, '#ffffff');
     slope(g, 2, 26, 60, 18, seed % 3); R(g, 2, 26, 1, 18, S2); R(g, 60, 26, 2, 18, S3);
     eaves(g, 2, 44, 60);
-    return { panes, door, chim: chimney(g, 45, 19, 12, false), eave: line(5, 59, 48), box: { dx: -27, dy: -18, w: 54, d: 18, h: 20 }, wreath: [32, 53] };
+    return { panes, door, chim: chimney(g, 45, 19, 12, false), eave: line(5, 59, 48), ridge: line(4, 44, 19).concat([[55, 19]]), box: { dx: -27, dy: -18, w: 54, d: 18, h: 20 }, wreath: [32, 53] };
   },
   cottage(g, seed) {
     const c = [C.red, C.mustard, C.sage][seed % 3], T = '#e9e4da', T2 = '#c9c6c2';
@@ -148,7 +156,7 @@ const DRAW = {
     gableEdge(g, 32, 41, 11, 9, T, T2);
     R(g, 31, 45, 2, 2, '#ffe1a0'); R(g, 23, 50, 1, 2, T2); R(g, 40, 50, 1, 2, T2);
     R(g, 24, 51, 2, 15, T); R(g, 38, 51, 2, 15, T2);
-    return { panes, door, chim: chimney(g, 14, 17, 13, true), eave: line(6, 22, 48).concat(line(43, 58, 48)), box: { dx: -26, dy: -18, w: 52, d: 18, h: 21 }, wreath: [32, 55] };
+    return { panes, door, chim: chimney(g, 14, 17, 13, true), eave: line(6, 22, 48).concat(line(43, 58, 48)), ridge: [[7, 17]].concat(line(22, 58, 17)), box: { dx: -26, dy: -18, w: 52, d: 18, h: 21 }, wreath: [32, 55] };
   },
   aframe(g, seed) {
     const c = [['#a47a52', '#8d6743', '#6d4e33'], ['#8c5a4a', '#75493c', '#59372e'], ['#6f7a6a', '#5c6758', '#465044']][seed % 3];
@@ -167,7 +175,7 @@ const DRAW = {
     drift(g, 10, 55, 25, 38); step(g, 26, 12);
     const eave = [];
     for (let j = 8; j < rows - 2; j += 5) { const w = Math.round(hw * (j + 1) / rows); eave.push([32 - w + 1, top + j], [32 + w - 2, top + j]); }
-    return { panes, door, chim, eave, box: { dx: -20, dy: -18, w: 40, d: 18, h: 22 }, wreath: [32, 55] };
+    return { panes, door, chim, eave, hang: [[13, 52], [50, 52]], box: { dx: -20, dy: -18, w: 40, d: 18, h: 22 }, wreath: [32, 55] };
   },
   stone(g, seed) {
     const sh = ['#4d7a5a', '#7a4d52', '#4d6a86'][seed % 3], shd = ['#3b6047', '#5f3a3f', '#3b526a'][seed % 3];
@@ -189,7 +197,7 @@ const DRAW = {
     }
     R(g, 15, 18, 34, 1, '#ffffff'); R(g, 16, 17, 32, 1, S2);
     eaves(g, 2, 44, 60, '#33313a', '#57515a');
-    return { panes, door, chim: chimney(g, 13, 13, 15, false, 9), eave: line(5, 59, 48), box: { dx: -27, dy: -18, w: 54, d: 18, h: 18 }, wreath: [32, 54] };
+    return { panes, door, chim: chimney(g, 13, 13, 15, false, 9), eave: line(5, 59, 48), ridge: line(22, 50, 16), box: { dx: -27, dy: -18, w: 54, d: 18, h: 18 }, wreath: [32, 54] };
   },
   chalet(g, seed) {
     const c = [['#a5764c', '#8c613d', '#694629'], ['#80604e', '#6b4e3f', '#4f382d'], ['#b08a5c', '#987349', '#725434']][seed % 3];
@@ -236,40 +244,141 @@ const DRAW = {
     windowAt(g, panes[2], T, false); R(g, 37, 38, 10, 2, SN);
     R(g, 14, 66, 12, 2, '#75614d'); R(g, 14, 66, 12, 1, '#a08a70');
     drift(g, 4, 60, 12, 27);
-    return { panes, door, chim: chimney(g, 48, 15, 12, true, 6), eave: line(5, 59, 50), box: { dx: -27, dy: -18, w: 54, d: 18, h: 21 }, wreath: [20, 52] };
+    return { panes, door, chim: chimney(g, 48, 15, 12, true, 6), eave: line(5, 59, 50), ridge: line(4, 47, 17).concat([[56, 17]]), box: { dx: -27, dy: -18, w: 54, d: 18, h: 21 }, wreath: [20, 52] };
+  },
+  // Gingerbread: brown as a biscuit, with everything picked out in white, and sweets along the front.
+  ginger(g, seed) {
+    const c = [['#b98652', '#9e6e40', '#7a522e'], ['#a9703f', '#8f5a32', '#6b4124'], ['#c2925c', '#a87a48', '#825a34']][seed % 3], I = '#fbf6ee', I2 = '#d6cfc6';
+    const top = 17, rows = 27, hw = 29;
+    gableRoof(g, 32, top, hw, rows, 12, seed);
+    const chim = chimney(g, 44, 12, 16, true, 6);
+    for (let j = 0; j < 49; j++) {
+      const w = Math.min(23, Math.max(0, Math.round(hw * (j + 1) / rows) - 3));
+      for (let i = -w; i < w; i++) R(g, 32 + i, top + j, 1, 1, hash2(i + 40, j * 3 + seed) < 0.07 ? c[0] : c[1]);
+    }
+    R(g, 45, 40, 10, 26, 'rgba(50,24,12,0.2)'); R(g, 9, 65, 46, 1, c[2]);
+    for (let x = 9; x < 55; x++) R(g, x, 46 + (((x - 9) >> 1) & 1), 1, 1, x > 44 ? I2 : I);      // icing, piped in scallops where the gable meets the wall
+    const door = [28, 52, 8, 14], panes = [[14, 53, 7, 7], [43, 53, 7, 7], [29, 31, 6, 6]];
+    doorAt(g, door, '#b8403a', I, '#93302c', '#ffd98a');
+    R(g, 29, 50, 6, 1, I); R(g, 30, 49, 4, 1, I);
+    for (const p of panes) windowAt(g, p, I, p[1] > 50);
+    [['#d2483e', 12], ['#4d9a6a', 17], ['#e0b85a', 22], ['#d2483e', 40], ['#4d9a6a', 45], ['#e0b85a', 50]].forEach(([col, x]) => R(g, x, 49, 2, 2, col));      // gumdrops
+    for (const x of [25, 38]) for (let y = 51; y < 66; y++) R(g, x, y, 1, 1, ((y - 51) >> 1) & 1 ? '#d2483e' : I);                                                // and a striped post either side of the door
+    gableEdge(g, 32, top, hw, rows, I, I2);
+    for (let j = 2; j < rows - 1; j += 3) { const w = Math.round(hw * (j + 1) / rows); R(g, 32 - w + 3, top + j + 1, 1, 1, I); R(g, 32 + w - 4, top + j + 1, 1, 1, I2); }      // it drips from the bargeboards
+    drift(g, 10, 55, 24, 39); step(g, 26, 12);
+    const eave = [];
+    for (let j = 5; j < rows - 1; j += 4) { const w = Math.round(hw * (j + 1) / rows); eave.push([32 - w + 1, top + j + 1], [32 + w - 2, top + j + 1]); }
+    return { panes, door, chim, eave, kit: 57, box: { dx: -23, dy: -18, w: 46, d: 18, h: 22 }, wreath: [32, 55] };
+  },
+  // A town house: narrow, three floors and an attic, plastered in one strong colour with white at the corners.
+  tall(g, seed) {
+    const c = [['#dcb86c', '#c99e4e', '#a47c38'], ['#b85a4c', '#9e463b', '#7c342e'], ['#83a0b6', '#6c88a0', '#536c82']][seed % 3], T = '#e9e4da', T2 = '#c4bfb6';
+    const top = 11, rows = 18, hw = 19;
+    gableRoof(g, 32, top, hw, rows, 10, seed);
+    const chim = chimney(g, 39, 5, 14, true, 5);
+    for (let j = 0; j < 55; j++) {
+      const w = Math.min(16, Math.max(0, Math.round(hw * (j + 1) / rows) - 2));
+      for (let i = -w; i < w; i++) R(g, 32 + i, top + j, 1, 1, hash2(i + 40, (j >> 1) + seed * 5) < 0.06 ? c[0] : c[1]);
+    }
+    R(g, 41, 24, 7, 42, 'rgba(30,20,40,0.2)');
+    for (const y of [40, 52]) { R(g, 16, y, 32, 1, T); R(g, 16, y + 1, 32, 1, c[2]); R(g, 41, y, 7, 1, T2); }      // a band at each floor
+    for (const x of [16, 46]) { R(g, x, 29, 2, 37, T); R(g, x + 1, 29, 1, 37, T2); }
+    R(g, 16, 65, 32, 1, c[2]);
+    const door = [28, 54, 8, 12], panes = [[19, 56, 5, 6], [40, 56, 5, 6], [19, 43, 5, 7], [30, 43, 5, 7], [40, 43, 5, 7], [19, 31, 5, 7], [30, 31, 5, 7], [40, 31, 5, 7], [30, 20, 4, 5]];
+    doorAt(g, door, '#3f6a6c', T, '#335658');
+    for (const p of panes) windowAt(g, p, T, p[1] > 50);
+    gableEdge(g, 32, top, hw, rows, T, T2);
+    drift(g, 17, 47, 25, 38); step(g, 26, 12);
+    const eave = [];
+    for (let j = 3; j < rows; j += 3) { const w = Math.round(hw * (j + 1) / rows); eave.push([32 - w + 1, top + j + 1], [32 + w - 2, top + j + 1]); }
+    // (the block its shadow is cast from is kept inside the outline of the house, here and on the mill: at midday the
+    // shadow lies straight up the picture, and a block as tall and wide as the walls would show round the roof)
+    return { panes, door, chim, eave, kit: 50, hang: [[15, 30], [48, 30]], box: { dx: -13, dy: -18, w: 26, d: 18, h: 26 }, wreath: [32, 56] };
+  },
+  // A windmill somebody lives in: an eight-sided tower with a gallery round it, a cap under snow, and four sails.
+  mill(g, seed) {
+    const white = seed % 3 === 0, c = [['#ece6d8', '#d8cfbc', '#b5ab93'], ['#94735a', '#775a45', '#5a4132'], ['#ab4f45', '#923f37', '#74302b']][seed % 3];
+    for (let y = 21; y < 66; y++) {
+      const w = Math.round(9 + 6 * (y - 21) / 44);
+      for (let i = -w; i < w; i++) { const f = i < -w * 0.42 ? 0 : i < w * 0.4 ? 1 : 2; R(g, 32 + i, y, 1, 1, !white && y % 4 === 1 ? c[Math.min(2, f + 1)] : c[f]); }      // three of its faces show
+    }
+    R(g, 17, 65, 30, 1, c[2]);
+    const door = [28, 53, 8, 13], panes = [[21, 55, 4, 6], [39, 55, 4, 6], [30, 28, 4, 6]];
+    doorAt(g, door, white ? '#44629c' : '#4d7a5a', '#e9e4da', white ? '#34497a' : '#3b6047');
+    for (const p of panes) windowAt(g, p, '#e9e4da', p[1] > 50);
+    // the gallery: a walk of planks right round, on struts, with a rail
+    for (const [x, d] of [[17, 1], [46, -1]]) for (let k = 0; k < 4; k++) R(g, x + d * k, 49 - k, 1, 1, '#553d2e');
+    R(g, 13, 43, 38, 1, SN); R(g, 13, 44, 38, 1, '#9a7a58'); R(g, 13, 45, 38, 1, '#553d2e'); R(g, 43, 44, 8, 1, '#7d6248');
+    for (let x = 13; x <= 50; x += 4) R(g, x + (x > 30 ? 1 : 0), 39, 1, 4, x > 30 ? '#6f5340' : '#8a6a52');
+    R(g, 13, 38, 38, 1, SN); R(g, 13, 39, 38, 1, '#8a6a52'); R(g, 40, 38, 11, 1, SS);
+    // the cap, round as an upturned boat, and the stovepipe out of the back of it
+    R(g, 38, 8, 2, 6, '#3a3a44'); R(g, 38, 8, 1, 6, '#5c5c68'); R(g, 37, 7, 4, 1, SN);
+    for (let j = 0; j < 9; j++) {
+      const w = Math.round(11 * Math.sqrt(1 - ((8 - j) / 9.3) ** 2));
+      R(g, 32 - w, 12 + j, w, 1, j < 4 ? SW : '#e4ecf7'); R(g, 32, 12 + j, w, 1, j < 2 ? S2 : S3); R(g, 32 - w, 12 + j, 1, 1, S2);
+    }
+    R(g, 21, 21, 22, 1, '#3d2c23'); R(g, 21, 20, 22, 1, '#6f5340'); R(g, 32, 20, 11, 1, '#553d2e');
+    R(g, 30, 16, 4, 4, '#3a2a20'); R(g, 31, 17, 2, 2, '#8a6a52');                      // the boss the sails are hung on
+    drift(g, 18, 46, 25, 38); step(g, 26, 12);
+    return { panes, door, chim: [39, 6], eave: line(12, 51, 46), kit: 49, sails: [32, 18], hang: [[13, 38], [50, 38]], box: { dx: -9, dy: -12, w: 18, d: 12, h: 36 }, wreath: [32, 55] };
   }
 };
-function line(x0, x1, y) { const out = []; for (let x = x0 + 1; x < x1; x += 5) out.push([x, y]); return out; }
+export function line(x0, x1, y) { const out = []; for (let x = x0 + 1; x < x1; x += 5) out.push([x, y]); return out; }
+
+// The mill's sails, a frame at a time: four lattice arms on a stock, turned through a quarter of a circle in SAIL_N steps
+// (after which they look as they did at the start). The middle of each picture goes on the hub.
+export const SAIL_N = 16, SAIL_R = 22;
+const sailPics = [];
+export function sails(k) {
+  k = ((k % SAIL_N) + SAIL_N) % SAIL_N;
+  if (!sailPics[k]) {
+    const c = mk(SAIL_R * 2 + 1, SAIL_R * 2 + 1), g = c.getContext('2d');
+    for (let arm = 0; arm < 4; arm++) {
+      const a = 0.5 + k / SAIL_N * Math.PI / 2 + arm * Math.PI / 2, ca = Math.cos(a), sa = Math.sin(a);
+      for (let r = 6; r <= 21; r += 0.5) for (let q = 0.5; q <= 4.5; q += 0.5) {          // the lattice, on the trailing side of the stock
+        const rung = Math.abs(r % 3) < 0.5, edge = q >= 4, x = Math.round(SAIL_R + r * ca + q * sa), y = Math.round(SAIL_R - r * sa + q * ca);
+        if (rung || edge || r >= 20.5) R(g, x, y, 1, 1, sa > 0.3 ? '#e4dccb' : sa < -0.3 ? '#a8997f' : '#c9bda4');
+      }
+      for (let r = 1; r <= 21; r += 0.5) R(g, Math.round(SAIL_R + r * ca), Math.round(SAIL_R - r * sa), 1, 1, '#3a2a20');
+    }
+    sailPics[k] = c;
+  }
+  return sailPics[k];
+}
 
 const BULBS = [['#ffd98a', '#e2574c', '#ffd98a', '#6fb7ff'], ['#ffe6b0', '#ffd98a'], ['#e2574c', '#7fd08a', '#ffd98a'], ['#9fd0ff', '#eef6ff']];
 export const bulbs = seed => BULBS[Math.floor(hash2(seed, 61) * BULBS.length)];
 
 const cache = new Map();
-export function house(style, form, seed) {
-  const name = STYLES[style] || 'log', tint = Math.floor(hash2(seed, 17) * 3), kit = Math.floor(hash2(seed, 23) * 4), key = name + form + tint + kit + (form === 'homestead' ? bulbs(seed)[0] + bulbs(seed).length : '');
+// lights: which colours of bulb have been put up by hand (one of LIGHT_SETS, counted from 1; 0 for none).
+export function house(style, form, seed, lights) {
+  const name = STYLES[style] || 'log', tint = Math.floor(hash2(seed, 17) * 3), kit = Math.floor(hash2(seed, 23) * 4), set = lights ? (lights - 1) % LIGHT_SETS.length + 1 : 0;
+  const key = name + form + tint + kit + (set ? 'L' + set : form === 'homestead' ? bulbs(seed)[0] + bulbs(seed).length : '');
   if (cache.has(key)) return cache.get(key);
   const img = mk(HW + 14, HH), g = img.getContext('2d'), glow = [], h = DRAW[name](g, tint + 3);
   const dx = h.door[0] + (h.door[2] >> 1);
   panes(g, 0, 0, h.panes, false);
   if (form !== 'new') {                                  // lived in: a wreath, and things left leaning by the wall
     wreath(g, h.wreath[0], h.wreath[1]);
-    const x = name === 'aframe' || name === 'chalet' ? 53 : 60;
+    const x = h.kit || (name === 'aframe' || name === 'chalet' ? 53 : 60);
     const shovel = X => { R(g, X + 1, 56, 1, 8, '#8a6a52'); R(g, X, 63, 3, 3, '#aeb9cc'); };
     if (kit === 0) { const c = ['#b8483f', '#3d6f78', '#c99a45'][tint]; R(g, x, 54, 1, 12, c); R(g, x + 2, 53, 1, 13, c); R(g, x, 53, 1, 1, '#efe6da'); R(g, x + 2, 52, 1, 1, '#efe6da'); shovel(x + 4); }      // skis
     if (kit === 1) { R(g, x, 58, 5, 8, '#8d6743'); R(g, x, 59, 5, 1, '#4f4f5b'); R(g, x, 64, 5, 1, '#4f4f5b'); R(g, x + 4, 58, 1, 8, '#6a4a30'); R(g, x, 57, 5, 1, '#f4f8fd'); shovel(x + 6); }                 // a barrel
     if (kit === 2) { R(g, x, 63, 10, 1, '#a8443f'); R(g, x + 1, 64, 1, 1, '#6f5340'); R(g, x + 7, 64, 1, 1, '#6f5340'); R(g, x, 65, 11, 1, '#4f4f5b'); R(g, x + 10, 64, 1, 1, '#4f4f5b'); R(g, x + 1, 62, 8, 1, '#f4f8fd'); }      // a sled
     if (kit === 3) { R(g, x, 61, 11, 1, '#9a7a58'); R(g, x, 60, 11, 1, '#f4f8fd'); R(g, x + 1, 62, 1, 4, '#6f5340'); R(g, x + 9, 62, 1, 4, '#6f5340'); R(g, x, 63, 11, 1, '#7d6248'); }                                       // a bench
   }
-  if (form === 'homestead') {
-    const cols = bulbs(seed);
-    h.eave.forEach(([x, y], k) => { R(g, x, y, 1, 1, cols[k % cols.length]); glow.push([x, y, cols[k % cols.length], 0, k]); });
+  if (form === 'homestead' || set) {                      // a family strings the eaves themselves; lights put up by hand go along the ridge as well
+    const cols = set ? LIGHT_SETS[set - 1] : bulbs(seed);
+    (set && h.ridge ? h.eave.concat(h.ridge) : h.eave).forEach(([x, y], k) => { R(g, x, y, 1, 1, cols[k % cols.length]); glow.push([x, y, cols[k % cols.length], 0, k]); });
   }
   if (form === 'lodge') {                                // antlers over the door
     const y = h.door[1] - 3;
     R(g, dx - 1, y + 1, 3, 1, '#d9ccb0'); R(g, dx - 3, y - 1, 1, 2, '#d9ccb0'); R(g, dx - 2, y + 1, 1, 1, '#d9ccb0'); R(g, dx + 3, y - 1, 1, 2, '#d9ccb0'); R(g, dx + 2, y + 1, 1, 1, '#d9ccb0');
     R(g, dx - 4, y - 2, 1, 1, '#d9ccb0'); R(g, dx + 4, y - 2, 1, 1, '#d9ccb0');
   }
-  const out = { img, ax: AX, ay: AY, h: AY, box: h.box, glow, panes: h.panes, doorAt: h.door, dx: dx - AX, chim: [h.chim[0] - AX, h.chim[1] - AY] };
+  const out = { img, ax: AX, ay: AY, h: AY, box: h.box, glow, panes: h.panes, doorAt: h.door, dx: dx - AX, chim: [h.chim[0] - AX, h.chim[1] - AY], sails: h.sails || null,
+    hang: (h.hang || [[AX + h.box.dx, AY - h.box.h - 1], [AX + h.box.dx + h.box.w - 1, AY - h.box.h - 1]]).map(([x, y]) => [x - AX, y - AY]) };      // where a string of lights ties on, left and right
   cache.set(key, out);
   return out;
 }

@@ -6,7 +6,7 @@
 // Each has three forms: `site` (pegged out, with what has been carried so far), `rising` and `built`. An item's `uses`
 // is how many loads have gone into it, and the picture follows it load by load.
 import { mk, R, hash2, sprite } from './util.js';
-import { slope, eaves, stones, chimney, gableRoof, gableEdge, windowAt, doorAt, panes } from './cabins.js';
+import { slope, eaves, stones, chimney, gableRoof, gableEdge, windowAt, doorAt, panes, line, LIGHT_SETS } from './cabins.js';
 
 // loads: how many it takes in all. site: how many are carried before anything stands. needs: what a load is.
 export const BARN_LAMP = [45, 42];                         // the lamp by the barn doors, on its sheet (main.js lights the snow under it)
@@ -462,11 +462,27 @@ export const stall = k => {
 
 // at: where to stand to work on it or go in, from its foot. panes: windows that can be lit. chim: where smoke leaves.
 // glow: pixels that shine after dark, as [x, y, colour] (with two more numbers, as on the barn's lamp, they have a halo).
+// Where a string of lights goes on each, once it is built and somebody hangs one (the Lights tool): under the eaves,
+// up the barn's gable, along the store's cornice and its awning.
+const STRUNG = {
+  belfry: [[4, 23], [9, 23], [14, 23], [19, 23], [23, 23], [4, 13], [9, 13], [14, 13], [19, 13], [23, 13]], hall: line(3, 81, 41), sauna: line(4, 40, 25),
+  barn: [2, 5, 8, 11, 14, 17].flatMap(j => { const w = Math.round(B_HW * (j + 1) / B_ROWS); return [[32 - w + 1, B_TOP + j + 1], [32 + w - 2, B_TOP + j + 1]]; }),
+  bakery: line(8, 47, 31), smithy: line(6, 50, 25), store: line(6, 40, 17).concat([[7, 45], [12, 45], [17, 45], [29, 45], [34, 45], [39, 45]]), inn: line(4, 68, 31)
+};
 const kept = new Map();
-export function workLook(type, form, n = 0) {
+export function workLook(type, form, n = 0, lights = 0) {
   const K = WORKS[type], mid = (K.site + K.loads) >> 1;      // asked for with no count (the field notes): half way up
-  const k = form === 'built' ? K.loads : form === 'rising' ? (n >= K.site && n < K.loads ? n : mid) : Math.max(0, Math.min(K.site - 1, n)), key = type + form + k;
+  const set = lights && form === 'built' && STRUNG[type] ? (lights - 1) % LIGHT_SETS.length + 1 : 0;
+  const k = form === 'built' ? K.loads : form === 'rising' ? (n >= K.site && n < K.loads ? n : mid) : Math.max(0, Math.min(K.site - 1, n)), key = type + form + k + (set ? 'L' + set : '');
   if (kept.has(key)) return kept.get(key);
+  if (set) {
+    const P = workLook(type, form, n), img = mk(P.img.width, P.img.height), g = img.getContext('2d'), cols = LIGHT_SETS[set - 1], glow = (P.glow || []).slice();
+    g.drawImage(P.img, 0, 0);
+    STRUNG[type].forEach(([x, y], i) => { R(g, x, y, 1, 1, cols[i % cols.length]); glow.push([x, y, cols[i % cols.length], 0, i]); });
+    const lit = { ...P, img, glow, glowN: (P.glow || []).length };      // (glowN: how many of them are its own lamps, which have a halo the bulbs do not)
+    kept.set(key, lit);
+    return lit;
+  }
   let L;
   if (type === 'belfry') {
     L = { img: belfry(form, k), ax: 14, ay: 56, hw: 9, wall: [10, 5, 3], at: [0, 4] };

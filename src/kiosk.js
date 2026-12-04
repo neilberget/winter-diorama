@@ -30,7 +30,8 @@ const PACE = [6, 12];
 // How long the view stays on something before anything may cut in.
 const HOLD = 8;
 // What is unlocked first. A cabin before the rest: people are the life of the place, and its income.
-const ORDER = ['oak', 'cabin', 'rock', 'snowman', 'path', 'lantern', 'feeder', 'well', 'pond', 'hill'];
+// (Lights last of all: they are for a village that is already there.)
+const ORDER = ['oak', 'cabin', 'rock', 'snowman', 'path', 'lantern', 'feeder', 'well', 'pond', 'hill', 'lights'];
 
 export function makeKiosk(G) {
   const rand = Math.random;
@@ -466,6 +467,35 @@ export function makeKiosk(G) {
   const short = t => G.has(t) && !held(t) ? Math.max(0, Math.min(want(t), G.cap(t)) - G.count(t)) : 0;
   // What next: something to buy, if there is the money for it; otherwise something to put down, chosen by how much
   // the land is still short of it. Null when there is nothing to do but wait.
+  // Lights (the Lights tool, as you have it): each thing the village has built, a house in three, and a string from one
+  // street lamp to the next. Sparingly: a village lit from end to end is a fairground. Which colours goes by the thing.
+  function wantedLights() {
+    if (!G.has('lights')) return null;
+    const hue = it => 1 + it.seed % 6, homes = G.cabins(), S = G.strings(), ends = l => S.filter(s => s.a === l || s.b === l).length;
+    const work = G.works().find(w => !w.lights && G.canLight(w));
+    if (work) return { on: [work], set: hue(work) };
+    const dark = homes.filter(c => !c.lights);
+    if (dark.length && homes.length - dark.length < Math.ceil(homes.length / 3)) return { on: [dark[0]], set: hue(dark[0]) };
+    const posts = G.lanterns().filter(l => l.form === 'post' && ends(l) < 2);
+    if (S.length < 14) for (const a of posts) for (const b of posts) {
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (a.x < b.x && d > 34 && d < 120 && Math.abs(a.y - b.y) < 40 && !S.some(s => (s.a === a && s.b === b) || (s.a === b && s.b === a))) return { on: [a, b], set: hue(a) };
+    }
+    return null;
+  }
+  function* festoon() {
+    const w = wantedLights();
+    if (!w) return false;
+    const at = w.on.length > 1 ? { x: (w.on[0].x + w.on[1].x) / 2, y: (w.on[0].y + w.on[1].y) / 2 } : { x: w.on[0].x, y: w.on[0].y - 20 };
+    yield* show(at);
+    hand = { type: 'lights', x: at.x, y: at.y, on: w.on, t: 0 };
+    yield* pause(1.6);
+    hand = null;
+    if (w.on.some(i => i.dead)) return false;
+    if (!(w.on.length > 1 ? G.hang(w.on[0], w.on[1], w.set) : G.lightUp(w.on[0], w.set))) return false;
+    did.lights = (did.lights || 0) + 1;
+    return true;
+  }
   function choose() {
     mine = plots();
     const flakes = G.flakes(), next = ORDER.find(t => !G.has(t)), land = G.landCost();
@@ -485,6 +515,7 @@ export function makeKiosk(G) {
     if (short('well')) add(3, 'well', null);
     if (short('hill')) add(3, 'hill', null);
     if (short('feeder')) add(2, 'feeder', null);
+    if (!held('lights') && wantedLights()) add(2.5, 'lights', festoon);
     if (G.has('path') && !held('path')) { if (wantedWay()) add(7, 'path', lane); else if (wantedLink()) add(4, 'path', lane); }
     const s = now - dugAt > 240 && !held('dig') && G.lead();
     if (s && (!s.spring || G.canPlace('spring', s.x, s.y))) add(1.2, 'dig', () => digUp(s));

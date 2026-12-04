@@ -2,8 +2,8 @@
 // Things you place bring the scene to life (a cabin brings a villager, pines bring birds, enough trees bring a fox),
 // that life earns snowflakes, and snowflakes buy new kinds of things and more land.
 import { mk, R, disc, hash2, fbm, bayer, css, mix, clamp, tag, text, textW } from './util.js';
-import { FOXI, BIRD, TIT, hillD, onHill, hillTorch, HILL_TORCH, pondD, pondR, PRX, PRY, springD, SRX, SRY, ICONS, FLAKE_URL, SIGN, SIGN_ON, FIND_PIC, look, person, dog, deer, cat, hare, bear, squirrel, sled, horse, flames, stock as stockPic } from './sprites.js';
-import { STYLES, panes, openDoor } from './cabins.js';
+import { FOXI, BIRD, TIT, hillD, onHill, hillTorch, HILL_TORCH, pondD, pondR, PRX, PRY, springD, SRX, SRY, ICONS, FLAKE_URL, SIGN, SIGN_ON, FIND_PIC, TREE_KINDS, look, person, dog, deer, cat, hare, bear, squirrel, sled, horse, flames, stock as stockPic } from './sprites.js';
+import { STYLES, STYLE_NAMES, LIGHT_SETS, LIGHT_NAMES, SAIL_N, SAIL_R, sails, panes, openDoor } from './cabins.js';
 import { WORKS, workForm, BELL, BARN_LAMP, STALLS, BENCHES, FORGE, stall, bench } from './works.js';
 import { makeFolk } from './folk.js';
 import { LIFE, MOMENTS, FINDS, FORM_COUNT, SHOPS } from './life.js';
@@ -15,6 +15,7 @@ import { makeSleigh } from './sleigh.js';
 import { makeStock } from './stock.js';
 import { makeKiosk } from './kiosk.js';
 import { Worlds, makeWorldPanels } from './worlds.js';
+import { makeCard } from './card.js';
 
 const $ = id => document.getElementById(id);
 const stage = $('stage'), cv = $('scene'), ctx = cv.getContext('2d');
@@ -65,8 +66,18 @@ const SPEC = {
   square:   { rx: 45, ry: 21, cy: 0,  max: 1 }                // cobbles, with a fountain in the middle: open ground, and nothing else goes on it
 };
 // What each kind costs to unlock, in snowflakes. Placing is free once it is unlocked.
-const COST = { pine: 0, oak: 8, rock: 12, snowman: 20, cabin: 30, path: 35, lantern: 40, feeder: 45, well: 50, pond: 60, hill: 70 };
-const NAME = { pine: 'Pine', oak: 'Oak', rock: 'Rock', snowman: 'Snowman', cabin: 'Cabin', path: 'Path', lantern: 'Lantern', feeder: 'Bird table', well: 'Well', pond: 'Pond', hill: 'Hill', move: 'Move', shovel: 'Shovel' };
+// (Lights is a tool like the path: it puts nothing down of its own, but strings what is there.)
+const COST = { pine: 0, oak: 8, rock: 12, snowman: 20, cabin: 30, path: 35, lantern: 40, lights: 42, feeder: 45, well: 50, pond: 60, hill: 70 };
+const NAME = { pine: 'Pine', oak: 'Oak', rock: 'Rock', snowman: 'Snowman', cabin: 'Cabin', path: 'Path', lantern: 'Lantern', lights: 'Lights', feeder: 'Bird table', well: 'Well', pond: 'Pond', hill: 'Hill', move: 'Move', shovel: 'Shovel' };
+// Some tools come in kinds, chosen from a row above the tray: which tree, which house, which colour of lights.
+// -1 is no choice made: a tree is then whatever its seed makes it and a house a design the village has not got yet.
+const KINDS = { pine: TREE_KINDS.pine, oak: TREE_KINDS.oak, cabin: STYLE_NAMES, lights: LIGHT_NAMES };
+const kindOf = { pine: -1, oak: -1, cabin: -1, lights: 0 };
+const chosen = t => kindOf[t] >= 0 ? kindOf[t] : undefined;
+// With no kind chosen, a tree planted now is one of the rarer kinds once in a while (a larch or a Scots pine among the
+// pines; a willow or a holly among the rest). Otherwise it has no kind at all and goes by its seed, as every tree did
+// before there were kinds: which is why this is settled at planting and kept, and not worked out from the seed.
+const wild = (t, seed) => { const r = hash2(seed, 97); return t === 'pine' ? (r < 0.07 ? 4 : r < 0.13 ? 5 : undefined) : t === 'oak' ? (r < 0.09 ? 3 : r < 0.17 ? 4 : undefined) : undefined; };
 const landCost = () => 15 + 5 * (nClaimed - START.length);
 // How many of a type the clearing will hold. Cabins and ponds go by how much land is yours, so that more land means
 // more village: [how many the starting plots hold, further plots for each one more], up to the type's `max`.
@@ -78,14 +89,14 @@ const SHADE = '#bfcfe6', GOLD = '#ffd98a';
 // Give an item the sprite and stance of its current form.
 function applyLook(it) {
   sceneStamp++;
-  const L = look(it.type, it.form, it.seed, it.uses, it.style);
+  const L = look(it.type, it.form, it.seed, it.uses, it.style, it.lights);
   it.img = L.img; it.imgF = L.imgF || null;
   it.ax = L.ax ?? (L.img.width >> 1); it.ay = L.ay ?? L.img.height;
   it.h = L.h ?? L.img.height; it.hw = L.hw ?? 4;
   it.small = !!L.small; it.box = L.box || null; it.flat = !!L.flat;
-  it.glow = L.glow && L.glow.length ? L.glow : null; it.lamps = L.lamps || null; it.roost = L.roost || null;
+  it.glow = L.glow && L.glow.length ? L.glow : null; it.glowN = L.glowN; it.lamps = L.lamps || null; it.roost = L.roost || null;
   if (L.ph) it.ph = L.ph;
-  if (it.type === 'cabin') { it.panes = L.panes; it.doorAt = L.doorAt; it.dx = L.dx; it.chim = L.chim; it.win = null; }
+  if (it.type === 'cabin') { it.panes = L.panes; it.doorAt = L.doorAt; it.dx = L.dx; it.chim = L.chim; it.win = null; it.sails = L.sails; it.hang = L.hang; }
   else if (WORKS[it.type]) { it.wall = L.wall || null; it.stand = L.at; it.panes = L.panes || null; it.doorAt = L.doorAt || null; it.chim = L.chim || null; it.ground = L.ground || null; }
 }
 
@@ -95,6 +106,7 @@ const cam = { x: 0, y: 0 };                             // top-left of the view,
 let camX = 0, camY = 0, camSet = false;
 const items = [];
 let works = [], trees = [], conifers = [], cabins = [], ponds = [], springs = [], cats = [], lanterns = [], snowmen = [], feeders = [], hills = [], LIGHTS = [], birdRoom = 0;
+let strings = [];                                        // lights hung from one thing to another (see "lights" below)
 const counts = {};
 let seedN = 1, tool = 'pine', ghost = null, housed = 0, stumps = 0;
 let clock = 0, time = 9.5, playing = true;
@@ -462,6 +474,7 @@ function hint() {
   if (unlocked.has('hill') && people.some(v => v.kid) && !counts.hill) return 'Children want a hill. Put one where they can find it.';
   if (unlocked.has('well') && cabins.length > 1 && !counts.well) return 'A well gives the village somewhere to meet of a morning.';
   if (unlocked.has('feeder') && cabins.length && !counts.feeder) return 'Put a bird table near a house. Somebody will keep it filled.';
+  if (unlocked.has('lights') && trees.length && !strings.length && !items.some(i => i.lights)) return 'Lights: tap a tree or a house to string it. Drag from one to another to hang a string across.';
   if (trees.length < 6) return 'Six standing trees is enough cover for a fox.';
   if (locked.length) return 'Birds, foxes and villagers earn snowflakes. The ' + NAME[locked[0]].toLowerCase() + ' costs ' + COST[locked[0]] + '.';
   if (signs.length && flakes >= landCost()) return 'You can afford more land. Tap a gold signpost past the stakes.';
@@ -541,6 +554,7 @@ function composeGround() {
     else if (it.type === 'woodpile') R(g, it.x - 10, it.y, 21, 1, SHADE);
     else disc(g, it.x, it.y - 1, it.type === 'oak' || it.type === 'lantern' || it.type === 'feeder' ? 2 : it.type === 'well' ? 7 : 4, 1, SHADE);
   }
+  if (posing) return;                                    // a photograph has none of the game in it: no haze, no stakes
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (!own(c, r)) g.drawImage(hazeTile, c * CW, r * CH);
   // stakes and twine along every edge of your land that faces unclaimed snow
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
@@ -593,7 +607,10 @@ function changed() {
     else LIGHTS.push({ x: l.x, y: l.y + 1, rx: 36, ry: 18, c: [206, 138, 34] });
   }
   for (const it of hills) if (it.form === 'lit') HILL_TORCH.forEach((_, k) => { const [dx, dy] = hillTorch(k); LIGHTS.push({ x: it.x + dx, y: it.y + dy, rx: 24, ry: 12, c: [150, 96, 28] }); });
-  for (const it of items) if (it.form === 'festive') LIGHTS.push({ x: it.x, y: it.y, rx: 20, ry: 10, c: [104, 66, 22] });
+  for (const it of items) if (it.form === 'festive' && !it.lights) LIGHTS.push({ x: it.x, y: it.y, rx: 20, ry: 10, c: [104, 66, 22] });
+  for (const it of items) if (it.lights && canLight(it)) LIGHTS.push(it.box ? { x: it.x, y: it.y + 3, rx: (it.box.w >> 1) + 10, ry: 13, c: bulbGlow(it.lights, 0.3) } : { x: it.x, y: it.y, rx: it.form === 'ancient' ? 28 : 20, ry: it.form === 'ancient' ? 14 : 10, c: bulbGlow(it.lights, 0.36) });
+  strings = strings.filter(strand);
+  for (const s of strings) LIGHTS.push({ x: s.mx, y: s.my, rx: Math.max(14, s.img.width * 0.5), ry: 9, c: bulbGlow(s.set, 0.26) });
   for (const it of works) if (it.type === 'belfry' && it.form === 'built') LIGHTS.push({ x: it.x, y: it.y + 2, rx: 26, ry: 13, c: [120, 82, 26] });      // the lamp in the belfry
   for (const it of works) if (it.type === 'square' && it.form === 'built') LIGHTS.push({ x: it.x, y: it.y + 1, rx: 54, ry: 27, c: [200, 138, 40] });      // the lamp on the fountain
   for (const it of works) if (it.form === 'built' && SHOPS.includes(it.type) && it.type !== 'smithy') LIGHTS.push({ x: it.x + it.stand[0], y: it.y + 5, rx: it.type === 'inn' ? 34 : 24, ry: it.type === 'inn' ? 15 : 12, c: [136, 90, 26] });      // the lamp at a shop's door
@@ -635,7 +652,7 @@ function changed() {
 
 /* ---------- placing, removing, claiming ---------- */
 function getGhost() {
-  const style = tool === 'cabin' ? nextStyle() : 0;
+  const style = tool === 'cabin' ? chosen('cabin') ?? nextStyle() : chosen(tool) ?? wild(tool, seedN);
   if (!ghost || ghost.type !== tool || ghost.seed !== seedN || ghost.style !== style) ghost = Object.assign({ type: tool, seed: seedN, style }, look(tool, LIFE[tool].start, seedN, 0, style));
   return ghost;
 }
@@ -707,6 +724,7 @@ function moment(key, x, y, words) {
   kiosk.note(x, y, 5);
 }
 function setForm(it, form) {
+  if (form === 'grown' && it.type === 'pine' && it.lights) form = 'festive';      // a young pine already strung grows up a decorated one
   it.form = form; it.age = 0;
   if (it.type === 'pine' && form !== 'felled') it.uses = 0;
   if (it.type === 'fire' && form === 'ring') it.uses = 0;
@@ -763,7 +781,7 @@ function burst(x, y, n, colour) {
   if (still) return;
   for (let i = 0; i < n; i++) bits.push({ c: colour, x: x + (rand() - 0.5) * 8, y: y - 1, vx: (rand() - 0.5) * 26, vy: -14 - rand() * 22, end: y + rand() * 2 });
 }
-function tryPlace(x, y, quiet, type = tool) {
+function tryPlace(x, y, quiet, type = tool, style) {
   x = Math.round(x); y = Math.round(y);
   if (counts[type] >= cap(type)) {
     const n = cap(type);
@@ -775,7 +793,8 @@ function tryPlace(x, y, quiet, type = tool) {
     return false;
   }
   const first = type === 'cabin' && counts.cabin === 0;
-  const it = makeItem(type, x, y, seedN, still ? -9 : clock);
+  style ??= wild(type, seedN);
+  const it = makeItem(type, x, y, seedN, still ? -9 : clock, undefined, 0, 0, style === undefined ? undefined : { style });
   seedN++;
   if (first) say('Smoke from the chimney. Someone has moved in.');
   burst(x, y, it.flat ? 0 : it.type === 'cabin' ? 14 : 6);
@@ -832,9 +851,155 @@ function chooseTool(t) {
   if (t in COST && !unlocked.has(t)) {
     if (!unlock(t)) { Snd.nope(); say('The ' + NAME[t].toLowerCase() + ' costs ' + COST[t] + ' snowflakes. You have ' + flakes + '.'); return; }
   } else Snd.tick();
-  tool = t; ghost = null;
+  tool = t; ghost = null; stringing = null;
   setCursor();
   hud();
+  showKinds();
+}
+// The row of kinds above the tray, for the tool in hand if it has any: a picture of each, and for the trees and the
+// houses "Any" first, which leaves it to chance as it always was. For the lights, "Off" last, which takes them down.
+const kindsEl = $('kinds');
+function kindPic(t, k) {
+  if (t === 'lights') {
+    const c = mk(16, 16), g = c.getContext('2d'), cols = LIGHT_SETS[k];
+    for (let x = 0; x < 16; x++) { const y = 4 + Math.round(Math.sin(x / 15 * Math.PI) * 4); R(g, x, y, 1, 1, '#8f9bb8'); if (x % 3 === 1) R(g, x, y + 1, 1, 2, cols[((x - 1) / 3) % cols.length]); }
+    c.style.width = c.style.height = '32px';
+    return c;
+  }
+  if (t === 'cabin') {                                   // half size, which is a pixel for a pixel on most screens now
+    const L = look('cabin', 'settled', 7, 0, k), c = mk(68, 68), g = c.getContext('2d');
+    g.drawImage(L.img, 2, 2);
+    if (L.sails) g.drawImage(sails(0), 2 + L.sails[0] - SAIL_R, 2 + L.sails[1] - SAIL_R);
+    c.style.width = c.style.height = '34px'; c.className = 'soft';
+    return c;
+  }
+  const img = look(t, 'grown', 3, 0, k).img, c = mk(30, 36), g = c.getContext('2d');
+  g.drawImage(img, (30 - img.width) >> 1, 36 - img.height);
+  c.style.width = '30px'; c.style.height = '36px';
+  return c;
+}
+function showKinds() {
+  const list = KINDS[tool];
+  kindsEl.hidden = !list || !unlocked.has(tool) || watching;
+  if (kindsEl.hidden) return;
+  if (kindsEl.dataset.of !== tool) {
+    kindsEl.dataset.of = tool;
+    kindsEl.textContent = '';
+    kindsEl.setAttribute('aria-label', tool === 'lights' ? 'Which lights' : 'Which kind of ' + NAME[tool].toLowerCase());
+    const any = { k: -1, name: tool === 'lights' ? 'Take them down' : 'Any kind', word: tool === 'lights' ? 'Off' : 'Any' }, each = list.map((name, k) => ({ k, name }));
+    for (const o of tool === 'lights' ? [...each, any] : [any, ...each]) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'kind'; b.dataset.kind = o.k; b.title = o.name; b.setAttribute('aria-label', o.name);
+      if (o.word) b.textContent = o.word; else b.appendChild(kindPic(tool, o.k));
+      b.addEventListener('click', () => { kindOf[tool] = o.k; ghost = null; Snd.tick(); say(tool === 'lights' && o.k >= 0 ? o.name + ' lights.' : o.name + '.', 2500); showKinds(); });
+      kindsEl.appendChild(b);
+    }
+  }
+  for (const b of kindsEl.children) b.setAttribute('aria-pressed', String(+b.dataset.kind === kindOf[tool]));
+}
+
+/* ---------- lights: strung on things by hand, and hung from one thing to another ---------- */
+// What the Lights tool will string: a pine past a sapling, any other tree past one, a house, and whatever the village
+// has built with a roof on it. An item's `lights` is which colours it wears: one of LIGHT_SETS, counted from 1.
+const canLight = it => !it.dead && !it.fall && (it.type === 'pine' ? ['young', 'grown', 'festive', 'ancient'].includes(it.form) : it.type === 'oak' ? it.form !== 'sapling' : it.type === 'cabin' || (!!WORKS[it.type] && it.form === 'built' && it.type !== 'square'));
+const rgbOf = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+// the colour a set of bulbs throws on the snow, all told
+function bulbGlow(set, k) { const cols = LIGHT_SETS[(set - 1) % LIGHT_SETS.length].map(rgbOf); return [0, 1, 2].map(i => cols.reduce((n, c) => n + c[i], 0) / cols.length * k); }
+// Put a set of lights on something (0 takes them down). A grown pine with lights on it is a decorated pine, whoever
+// did the decorating, so that is the form it takes, and it goes back to a plain one when they come off.
+function lightUp(it, set) {
+  if (!canLight(it)) return false;
+  const pine = it.type === 'pine';
+  if (!set && !it.lights && !(pine && it.form === 'festive')) return false;      // nothing to take down
+  it.lights = set;
+  if (pine && set && it.form === 'grown') setForm(it, 'festive');
+  else if (pine && !set && it.form === 'festive') setForm(it, 'grown');
+  else { applyLook(it); if (!still) it.shake = clock; }
+  Snd.bead(pan(it.x), set ? set - 1 : 4);
+  changed();
+  return true;
+}
+// Where a string ties on to something, on the side toward tx: a point in the world, or null if it will not hold one.
+// A tree holds it part way up, a lantern by its top, a building at the corner of its eaves.
+function hook(it, tx) {
+  if (it.dead || it.fall || it.away) return null;
+  if (it.type === 'pine') return ['grown', 'festive', 'ancient', 'snag'].includes(it.form) ? { x: it.x, y: it.y - Math.round(it.h * 0.58) } : null;
+  if (it.type === 'oak') return it.form === 'sapling' || it.form === 'young' ? null : { x: it.x, y: it.y - 17 };
+  if (it.type === 'lantern') return { x: it.x + (it.lamps.length > 1 ? (tx < it.x ? -3 : 3) : 0), y: it.y - it.ay + 1 };
+  if (it.hang) { const [dx, dy] = it.hang[tx < it.x ? 0 : 1]; return { x: it.x + dx, y: it.y + dy }; }
+  if (WORKS[it.type] && it.form === 'built' && it.type !== 'square') return it.box ? { x: it.x + it.box.dx + (tx < it.x ? 0 : it.box.w - 1), y: it.y - it.box.h - 1 } : { x: it.x + (tx < it.x ? -9 : 9), y: it.y - 35 };
+  return null;
+}
+const STRING_MAX = 150, STRINGS_MAX = 60;                // how far one will reach, and how many there may be
+// Work out where a string hangs and draw it: a wire with a sag in it, and a bulb every few pixels. It is drawn with
+// everything else that stands on the snow, as far forward as the nearer of its two ends. False once either end has gone.
+function strand(s) {
+  const A0 = hook(s.a, s.b.x), B0 = hook(s.b, s.a.x);
+  if (!A0 || !B0) return false;
+  const [A, B] = A0.x <= B0.x ? [A0, B0] : [B0, A0], key = [A.x, A.y, B.x, B.y, s.set, Math.max(s.a.y, s.b.y)].join();
+  if (s.key === key) return true;
+  const len = Math.hypot(B.x - A.x, B.y - A.y), sag = Math.round(Math.min(10, 2 + len * 0.07)), top = Math.min(A.y, B.y), w = B.x - A.x + 1, h = Math.abs(B.y - A.y) + sag + 3;
+  const img = mk(w, h), g = img.getContext('2d'), cols = LIGHT_SETS[(s.set - 1) % LIGHT_SETS.length], glow = [], n = Math.ceil(len * 1.5);
+  let lx = -9, ly = -9, k = 0, run = 0;
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, x = Math.round((B.x - A.x) * t), y = Math.round(A.y + (B.y - A.y) * t + Math.sin(t * Math.PI) * sag) - top;
+    if (x === lx && y === ly) continue;
+    lx = x; ly = y;
+    R(g, x, y, 1, 1, '#454a60');
+    if (++run % 4 === 2 && i > 1 && i < n - 1) { R(g, x, y + 1, 1, 1, cols[k % cols.length]); glow.push([x, y + 1, cols[k % cols.length], 0, k++]); }
+  }
+  const base = Math.max(s.a.y, s.b.y);
+  Object.assign(s, { key, type: 'string', x: A.x, y: base, z: 0, ax: 0, ay: base - top, img, imgF: null, glow, small: false, sh: false, box: null, born: -9, mx: (A.x + B.x) / 2, my: (s.a.y + s.b.y) / 2 });
+  return true;
+}
+// Hang a string between two things, or change the colours of the one that is there. Says why not, if not.
+function hang(a, b, set) {
+  const A = a !== b && hook(a, b.x), B = A && hook(b, a.x);
+  if (!A || !B) return 'A string wants something at each end: a tree, a lantern or a building.';
+  if (Math.hypot(A.x - B.x, A.y - B.y) > STRING_MAX) return 'That is too far for one string.';
+  if (Math.abs(A.x - B.x) < 6) return 'Those two are too close to hang anything between.';
+  const old = strings.find(s => (s.a === a && s.b === b) || (s.a === b && s.b === a));
+  if (old) { old.set = set; old.key = ''; }
+  else if (strings.length >= STRINGS_MAX) return 'That is all the string there is.';
+  else strings.push({ a, b, set });
+  Snd.bead(pan((A.x + B.x) / 2), set - 1);
+  changed();
+  return '';
+}
+function unhang(s) { strings.splice(strings.indexOf(s), 1); Snd.remove(pan(s.mx)); changed(); }
+// What the Lights tool would take hold of at a spot: the nearest thing forward whose picture is within a pixel or two.
+function lightAt(x, y) {
+  let hit = null;
+  for (const o of items) {
+    if (o.flat || o.away || (hit && o.y <= hit.y) || !(canLight(o) || hook(o, x))) continue;
+    let on = false;
+    for (let dy = -2; dy <= 2 && !on; dy++) for (let dx = -2; dx <= 2 && !on; dx++) on = solidAt(o, x + dx, y + dy);      // (every pixel: a lantern's post is one wide)
+    if (on) hit = o;
+  }
+  return hit;
+}
+function stringAt(x, y) {
+  for (const s of strings) for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (solidAt(s, x + dx, y + dy)) return s;
+  return null;
+}
+// The Lights tool in hand: a press takes hold of something, and letting go either strings that thing (it never moved)
+// or hangs a string from it to whatever the pointer has reached.
+let stringing = null;
+function endString() {
+  const g = stringing;
+  stringing = null;
+  if (!g) return;
+  const set = kindOf.lights + 1, to = g.far ? lightAt(wx(), wy()) : g.from;
+  if (to === g.from) {
+    if (!canLight(to)) { Snd.nope(); say('That has a light of its own. Drag from it to a tree or a house to hang a string between them.'); return; }
+    const on = !set || to.lights === set ? 0 : set;                              // the same colours again takes them down
+    if (lightUp(to, on)) say(on ? LIGHT_NAMES[on - 1] + ' lights.' : 'The lights come down.', 2500); else Snd.nope();
+    return;
+  }
+  const old = to && strings.find(s => (s.a === g.from && s.b === to) || (s.a === to && s.b === g.from));
+  if (!set) { if (old) { unhang(old); say('The string comes down.', 2500); } else Snd.nope(); return; }
+  const why = to ? hang(g.from, to, set) : 'A string wants something at each end: a tree, a lantern or a building.';
+  if (why) { Snd.nope(); say(why); } else say('A string of lights.', 2500);
 }
 
 /* ---------- saving ---------- */
@@ -845,7 +1010,9 @@ function save() {
   try {
     localStorage.setItem(Worlds.key, JSON.stringify({
       v: 1, flakes, best, seedN, housed, time, seen, world: worldN, sky: sky.keep(), wonders: wonders.keep(), sleigh: sleigh.keep(), unlocked: [...unlocked], claimed: [...claimed],
-      items: items.map(i => [i.type, i.x, i.y, i.seed, i.form, Math.round(i.age), i.uses, ...(i.type === 'cabin' ? [{ style: i.style, folk: i.folk, toys: i.toys }] : [])]), found: [...found],
+      // (a cabin adds which design it is and who lives there; a tree its kind, if one was chosen; anything, the lights strung on it)
+      items: items.map(i => [i.type, i.x, i.y, i.seed, i.form, Math.round(i.age), i.uses, ...(i.type === 'cabin' ? [{ style: i.style, folk: i.folk, toys: i.toys, lights: i.lights || undefined }] : i.style !== undefined || i.lights ? [{ style: i.style, lights: i.lights || undefined }] : [])]), found: [...found],
+      strings: strings.map(s => [items.indexOf(s.a), items.indexOf(s.b), s.set]),
       paths2: Array.from(pathF.keys()).filter(i => pathF[i]),
       // trails: cells worn enough to matter, each as cell * 32 + how worn (0 to 31)
       drift: nearCells.filter(i => drift[i] > 0.05).map(i => i * 8 + Math.round(drift[i] * 7)),
@@ -869,10 +1036,13 @@ function load() {
     claimed.set(d.claimed);
     for (const k of d.found || []) found.add(k);
     // things saved before lifecycles existed come back full grown
+    const got = [];                                        // each saved item, by where it was in the list (a string of lights names its two ends that way)
     for (const [type, x, y, seed, form, age, uses, extra] of d.items) if (SPEC[type]) {
-      const it = makeItem(type, x, y, seed, -9, form || LIFE[type].legacy, age, uses, extra && { style: extra.style, folk: extra.folk, toys: extra.toys });
+      const it = makeItem(type, x, y, seed, -9, form || LIFE[type].legacy, age, uses, extra && (type === 'cabin' ? { style: extra.style, folk: extra.folk, toys: extra.toys, lights: extra.lights | 0 } : { style: extra.style, lights: extra.lights | 0 }));
       if (type === 'cabin' && it.folk) for (const [who] of it.folk) housed = Math.max(housed, who + 1);
-    }
+      got.push(it);
+    } else got.push(null);
+    for (const [a, b, set] of d.strings || []) if (got[a] && got[b] && got[a] !== got[b]) strings.push({ a: got[a], b: got[b], set: set | 0 || 1 });
     for (const n of d.wear || []) { const i = (n / 32) | 0; if (i >= 0 && i < wear.length) setWear(i, (n & 31) / 31 * 2); }
     for (const i of d.paths2 || []) if (i >= 0 && i < pathF.length) pathF[i] = 1;
     for (const i of d.paths || []) {                       // paths saved on the old, coarser grid
@@ -1104,7 +1274,8 @@ const kiosk = makeKiosk({
   flakes: () => flakes, has: t => unlocked.has(t), cost: t => COST[t], unlock, count: t => counts[t] || 0, cap,
   plots: () => nClaimed, landCost, signs: () => signs, own, owned, claim,
   arm(s) { armed = s; armedUntil = performance.now() + 2600; },      // a plot's outline and price, as when a sign is pointed at
-  canPlace, place: (type, x, y) => tryPlace(x, y, true, type), offPaths, onPath, pathSpot, pathLine, lay: (x0, y0, x1, y1) => stroke(x0, y0, x1, y1, false),
+  canPlace, place: (type, x, y, style) => tryPlace(x, y, true, type, style), offPaths,
+  canLight, lightUp, hang: (a, b, set) => !hang(a, b, set), hook, strings: () => strings, onPath, pathSpot, pathLine, lay: (x0, y0, x1, y1) => stroke(x0, y0, x1, y1, false),
   doorOf: c => ({ x: c.x + c.dx, y: c.y + 6 }), bank: bankOf,
   warm: () => wonders.warm(), hidden: () => wonders.hidden(), lead: () => wonders.lead(), dig: (x, y) => wonders.dig(x, y)
 });
@@ -1387,8 +1558,10 @@ function ring(w) {
   for (const b of birds) if (b.at) { const p = freePerch(b.at); fly(b, p, p ? null : away(b)); }
   moment('toll', w.x, w.y - 58, 'The bell rings out, and the birds go up.');
 }
+let sailA = 0;                                           // how far round the mills' sails have come
 function update(dt) {
   clock += dt;
+  sailA += dt * (0.25 + Math.min(1.6, sky.wind * 0.05));
   const t = clock;
   for (const c of cabins) {
     c.door = Math.max(0, c.door - dt * 1.2);
@@ -1689,6 +1862,7 @@ function render() {
   const vis = e => e.x > x0 && e.x < x1 && e.y > y0 && e.y < y1;
   const list = [];
   for (const it of items) if (!it.flat && !it.away && vis(it)) list.push(it);
+  for (const s of strings) if (s.x < x1 && s.x + s.img.width > x0 && s.y > y0 && s.y - s.ay < y1) list.push(s);
   for (const e of wonders.entities()) if (vis(e)) list.push(e);
   for (const e of sleigh.entities()) if (vis(e)) list.push(e);
   const yard = stock.entities();
@@ -1700,7 +1874,7 @@ function render() {
   for (const o of herd) if (o.lag <= 0 && vis(o)) list.push(o);
   if (fox && vis(fox)) list.push(fox);
   const cost = landCost(), afford = flakes >= cost;
-  for (const s of signs) if (vis(s)) { s.img = afford ? SIGN_ON : SIGN; list.push(s); }
+  if (!posing) for (const s of signs) if (vis(s)) { s.img = afford ? SIGN_ON : SIGN; list.push(s); }
   list.sort((p, q) => p.y - q.y);
 
   // light map: lit colour everywhere, sky-only colour inside cast shadows, lamp and window light added on top
@@ -1808,6 +1982,7 @@ function render() {
     if (size === 1 && e.type) drawKept(e, img, Math.round(e.x) - e.ax + jog, e.y - e.ay, col);
     else drawTinted(ctx, img, Math.round(e.x) - e.ax + jog, Math.round(e.y - e.z) - e.ay, col, size);
     if ((e.type === 'cabin' || e.doorAt) && e.door > 0) drawTinted(ctx, openDoor(e.doorAt[2], e.doorAt[3]), e.x - e.ax + e.doorAt[0], e.y - e.ay + e.doorAt[1], lit);
+    if (e.sails) drawTinted(ctx, sails(still ? 0 : Math.floor(sailA / (Math.PI / 2) * SAIL_N) + e.seed * 5), e.x - e.ax + e.sails[0] - SAIL_R, Math.round(e.y - e.z) - e.ay + e.sails[1] - SAIL_R, col);      // a mill's sails, turning
     if (e.type === 'fire' && e.form === 'lit') flames(ctx, e.x, e.y - 2, t, Math.min(1, e.age / 2 + 0.35));
     if (e.deco) {                                        // a string of lights on its way up the tree
       const gl = e.lightsAll || [], from = img.height * (1 - e.deco);
@@ -1900,7 +2075,7 @@ function render() {
     }
     for (const p of hills) if (p.form === 'lit' && vis(p)) HILL_TORCH.forEach((_, k) => { const [dx, dy] = hillTorch(k); disc(ctx, p.x + dx, p.y + dy - 5, 4, 4, warm(0.14)); ctx.globalAlpha = Math.min(1, li.L * 1.4); R(ctx, p.x + dx, p.y + dy - 6, 1, 2, '#ffe9a8'); ctx.globalAlpha = 1; });
     for (const m of snowmen) if (m.form === 'watchman' && !m.away && vis(m)) { disc(ctx, m.x + 5, m.y - 3, 5, 5, warm(0.13)); disc(ctx, m.x + 5, m.y - 3, 2, 2, warm(0.2)); }
-    for (const w of works) if (w.form === 'built' && w.glow && SHOPS.includes(w.type) && vis(w)) for (const [gx, gy] of w.glow) { disc(ctx, w.x - w.ax + gx, w.y - w.ay + gy, 4, 4, warm(0.11)); disc(ctx, w.x - w.ax + gx, w.y - w.ay + gy, 2, 2, warm(0.16)); }
+    for (const w of works) if (w.form === 'built' && w.glow && SHOPS.includes(w.type) && vis(w)) for (const [gx, gy] of w.glow.slice(0, w.glowN ?? w.glow.length)) { disc(ctx, w.x - w.ax + gx, w.y - w.ay + gy, 4, 4, warm(0.11)); disc(ctx, w.x - w.ax + gx, w.y - w.ay + gy, 2, 2, warm(0.16)); }
   }
   // strings of lights and other small things that shine once the lamps are lit; an owl's eyes only show in full dark
   if (li.L > 0.01) for (const e of list) {
@@ -1910,7 +2085,7 @@ function render() {
       ctx.globalAlpha = eyes ? Math.max(li.night, e.wake && clock - e.wake < 4 ? 1 : 0) * (Math.sin(t * 0.7 + e.x) > -0.9 ? 1 : 0) : Math.min(1, li.L * 1.4) * tw;
       const X = Math.round(e.x) - e.ax + gx, Y = Math.round(e.y) - e.ay + gy;
       R(ctx, X, Y, 1, 1, col);
-      if (k !== undefined) { ctx.globalAlpha *= e.form === 'festive' && gy < 3 ? 0.5 : 0.26; R(ctx, X - 1, Y, 3, 1, col); R(ctx, X, Y - 1, 1, 3, col); }
+      if (k !== undefined) { ctx.globalAlpha *= e.type === 'pine' && gy < 3 ? 0.5 : 0.26; R(ctx, X - 1, Y, 3, 1, col); R(ctx, X, Y - 1, 1, 3, col); }
     }
   }
   ctx.globalAlpha = 1;
@@ -1959,7 +2134,7 @@ function render() {
   ctx.globalAlpha = 1;
 
   // what the pointer would do
-  if (cur.on && !over && tool !== 'move') {
+  if ((cur.on || (stringing && stringing.far)) && !over && tool !== 'move') {      // (a finger has no pointer, but a string it is dragging out is still shown)
     const x = Math.round(wx()), y = Math.round(wy());
     if (tool === 'shovel') {
       const it = pick(x, y);
@@ -1968,23 +2143,33 @@ function render() {
     } else if (tool === 'path') {
       const ok = owned(x, y) && !blockG[cellOf(x, y)];
       disc(ctx, Math.round(x / PC) * PC, Math.round(y / PC) * PC, 2, 2, ok ? 'rgba(150,168,204,0.8)' : 'rgba(232,96,84,0.5)');
+    } else if (tool === 'lights') {                      // what the lights would go on, picked out; and a string on its way from one thing to the next
+      const from = stringing && stringing.far ? stringing.from : null, it = lightAt(x, y), A = from && hook(from, x);
+      if (it && it !== from && (from ? hook(it, from.x) : true)) silhouette(ctx, it.img, it.x - it.ax, it.y - it.ay, 'rgba(255,224,150,0.42)');
+      if (A) {
+        const B = (it && it !== from && hook(it, from.x)) || { x, y }, d = Math.hypot(B.x - A.x, B.y - A.y), n = Math.max(1, Math.ceil(d / 3));
+        ctx.fillStyle = d <= STRING_MAX ? 'rgba(255,224,150,0.9)' : 'rgba(232,96,84,0.7)';
+        for (let k = 0; k <= n; k++) ctx.fillRect(Math.round(A.x + (B.x - A.x) * k / n), Math.round(A.y + (B.y - A.y) * k / n + Math.sin(k / n * Math.PI) * Math.min(10, 2 + d * 0.07)), 1, 1);
+      }
     } else {
       const g = getGhost(), ax = g.ax ?? (g.img.width >> 1), ay = g.ay ?? g.img.height;
       if (canPlace(tool, x, y) && counts[tool] < cap(tool)) {
         ctx.globalAlpha = 0.62;
         drawTinted(ctx, g.img, x - ax, y - ay, lit);
+        if (g.sails) drawTinted(ctx, sails(0), x - ax + g.sails[0] - SAIL_R, y - ay + g.sails[1] - SAIL_R, lit);
         ctx.globalAlpha = 1;
       } else silhouette(ctx, g.img, x - ax, y - ay, 'rgba(232,96,84,0.5)');
     }
   }
 
   // while the scene builds itself: what is about to be put down, faintly, a moment before it is
-  const hand = kiosk.hand();
+  const hand = posing ? null : kiosk.hand();
   if (hand) {
     const x = Math.round(hand.x), y = Math.round(hand.y);
     if (hand.type === 'path') disc(ctx, Math.round(x / PC) * PC, Math.round(y / PC) * PC, 2, 2, 'rgba(150,168,204,0.8)');
+    else if (hand.type === 'lights') { for (const it of hand.on) if (!it.dead) silhouette(ctx, it.img, it.x - it.ax, it.y - it.ay, 'rgba(255,224,150,' + (0.4 * Math.min(1, hand.t / 0.5)).toFixed(2) + ')'); }
     else {
-      const g = look(hand.type, LIFE[hand.type].start, seedN, 0, hand.type === 'cabin' ? nextStyle() : 0);
+      const g = look(hand.type, LIFE[hand.type].start, seedN, 0, hand.type === 'cabin' ? nextStyle() : wild(hand.type, seedN));
       ctx.globalAlpha = 0.62 * Math.min(1, hand.t / 0.5);
       drawTinted(ctx, g.img, x - (g.ax ?? (g.img.width >> 1)), y - (g.ay ?? g.img.height), lit);
       ctx.globalAlpha = 1;
@@ -2113,7 +2298,7 @@ function touch(it, x, y) {
       Snd.plop(P); if (!still) it.shake = clock;
       if (it.form === 'owl') { Snd.hoot(P); it.wake = clock; }
       else if (it.form === 'nest') Snd.chirp(P);
-      else if (it.form === 'festive') Snd.bead(P, Math.floor(rand() * 5));
+      else if (it.form === 'festive' || it.lights) Snd.bead(P, Math.floor(rand() * 5));
       else if ((it.form === 'grown' || it.form === 'ancient') && time > 7 && time < 18 && rand() < 0.22 && wonders.squirrel(it)) moment('squirrel', it.x, it.y - 12, 'Out came a squirrel.');
       break;
     }
@@ -2185,13 +2370,24 @@ function act(dragging) {
     }
   }
   if (tool === 'move') return;
+  if (tool === 'lights') {
+    if (dragging) { if (stringing && Math.hypot(x - stringing.x0, y - stringing.y0) > 7) stringing.far = true; return; }
+    const it = lightAt(x, y), s = it ? null : stringAt(x, y), set = kindOf.lights + 1;
+    if (it) stringing = { from: it, x0: x, y0: y, far: false };
+    else if (s) {                                        // a tap on a string: the colours in hand, or down it comes
+      if (!set || s.set === set) { unhang(s); say('The string comes down.', 2500); } else { s.set = set; s.key = ''; Snd.bead(pan(s.mx), set - 1); changed(); }
+    } else if (!poke(x, y, false)) { Snd.nope(); say('Lights go on a tree or a building. Drag from one to another to hang a string between them.'); }
+    if (!it) drag = { mode: 'idle' };
+    return;
+  }
   if (!dragging && tool !== 'shovel' && poke(x, y, false)) { drag = { mode: 'idle' }; return; }
   if (tool === 'shovel' || tool === 'path') {
     const erase = tool === 'shovel';
     if (erase && !dragging) {
       // what is buried comes first, so reaching for a glint never takes down the house in front of it
       if (wonders.here(Math.round(x), Math.round(y))) { wonders.dig(Math.round(x), Math.round(y)); drag = { mode: 'idle' }; return; }
-      const it = pick(Math.round(x), Math.round(y));
+      const it = pick(Math.round(x), Math.round(y)), s = it && !it.flat ? null : stringAt(x, y);
+      if (s) { unhang(s); drag = { mode: 'idle' }; return; }      // a string of lights, where there is nothing standing in front of it
       if (it) { removeItem(it); cur.lx = x; cur.ly = y; return; }
     }
     // paths are laid, and shovelled away, in one continuous stroke
@@ -2208,7 +2404,7 @@ function act(dragging) {
   }
   if (!dragging && !canPlace(tool, Math.round(x), Math.round(y)) && poke(x, y, true)) { drag = { mode: 'idle' }; return; }
   if (dragging && (!SPEC[tool].drag || Math.hypot(x - cur.lx, y - cur.ly) < 9)) return;
-  if (tryPlace(x, y, dragging)) { cur.lx = x; cur.ly = y; }
+  if (tryPlace(x, y, dragging, tool, chosen(tool))) { cur.lx = x; cur.ly = y; }
 }
 const capture = ev => { try { cv.setPointerCapture(ev.pointerId); } catch (e) { /* the pointer is already gone */ } };
 cv.addEventListener('pointerdown', ev => {
@@ -2263,9 +2459,11 @@ function lift(ev) {
   if (ev.pointerType === 'touch') {
     touches.delete(ev.pointerId);
     if (drag && drag.mode === 'pending' && ev.type === 'pointerup') { toArt(ev); act(false); }    // a plain tap
+    if (stringing) { if (ev.type === 'pointerup') { toArt(ev); endString(); } else stringing = null; }
     drag = touches.size ? { mode: 'idle' } : null;
     return;
   }
+  if (stringing) { if (ev.type === 'pointerup') { toArt(ev); endString(); } else stringing = null; }
   if (drag && drag.tap && ev.type === 'pointerup' && Math.hypot(ev.clientX - drag.x0, ev.clientY - drag.y0) < 5) { toArt(ev); poke(wx(), wy(), true); }      // a click with the Move tool is just a touch
   drag = null;
   setCursor();
@@ -2295,7 +2493,7 @@ cv.addEventListener('keydown', ev => {
     }
     ev.preventDefault();
   } else if (ev.key === 'Enter' || ev.key === ' ') {
-    if (cur.on) act(false);
+    if (cur.on) { act(false); endString(); }               // (with the keys there is no dragging: lights go on the thing itself)
     ev.preventDefault();
   }
 });
@@ -2305,8 +2503,8 @@ window.addEventListener('keydown', ev => {
   if (ev.target instanceof HTMLInputElement || ev.metaKey || ev.ctrlKey || ev.altKey) return;
   const k = ev.key.toLowerCase();
   if (k in PANKEY) { held.add(k); return; }
-  const n = parseInt(ev.key, 10);
-  if (n >= 1 && n <= Math.min(9, toolBtns.length)) chooseTool(toolBtns[n - 1].dataset.tool);
+  const n = (parseInt(ev.key, 10) + 9) % 10;              // 1 to 9, then 0 for the tenth
+  if (n >= 0 && n < Math.min(10, toolBtns.length)) chooseTool(toolBtns[n].dataset.tool);
 });
 window.addEventListener('keyup', ev => held.delete(ev.key.toLowerCase()));
 window.addEventListener('blur', () => held.clear());
@@ -2314,7 +2512,7 @@ window.addEventListener('blur', () => held.clear());
 toolBtns.forEach((b, i) => {
   const ic = ICONS[b.dataset.tool], c = b.querySelector('canvas');
   c.getContext('2d').drawImage(ic, (16 - ic.width) >> 1, 16 - ic.height - ((16 - ic.height) >> 2));
-  b.title = NAME[b.dataset.tool] + (i < 9 ? ' (' + (i + 1) + ')' : '');
+  b.title = NAME[b.dataset.tool] + (i < 10 ? ' (' + (i + 1) % 10 + ')' : '');
   b.addEventListener('click', () => chooseTool(b.dataset.tool));
 });
 
@@ -2396,14 +2594,14 @@ function buildNotes() {
   sec2.append(h2, row2); notesBody.appendChild(sec2);
 }
 function showNotes(open) {
-  if (open) worldPanels.close();
+  if (open) { worldPanels.close(); card.close(); }
   if (open && notesStale) buildNotes();
   notesEl.hidden = !open;
   if (open) $('notes-close').focus(); else btnNotes.focus();
 }
 btnNotes.addEventListener('click', () => { Snd.tick(); showNotes(notesEl.hidden); });
 $('notes-close').addEventListener('click', () => showNotes(false));
-window.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !notesEl.hidden) showNotes(false); });
+window.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !notesEl.hidden) showNotes(false); if (ev.key === 'Escape') card.close(); });
 
 /* ---------- worlds: naming a new one, opening another (src/worlds.js) ---------- */
 // A small picture of the busiest corner of the scene, for the list of worlds. The view goes there, is drawn, and comes
@@ -2433,6 +2631,33 @@ function picture() {
   return c.toDataURL();
 }
 const about = () => ({ day: sky.day + 1, pic: picture() });
+// A photograph for a greeting card (src/card.js): w by h art pixels about the middle of the view (or ox, oy away from
+// it), with nothing of the game in it (no stakes, signposts, haze or pointer). The view is made that size, drawn, and
+// put back, all before anyone sees it; the picture may show a little more than the window does, or a little less.
+// It comes back with how far from the middle it really was (`ox`, `oy`), since it stops at the edge of the world.
+let posing = false;
+function photo(w, h, ox = 0, oy = 0) {
+  const vx = cam.x + LW / 2, vy = cam.y + LH / 2, mx = vx + ox, my = vy + oy, was = { LW, LH, on: cur.on, pops, splats, armed };
+  posing = true; cur.on = false; pops = []; splats = []; armed = null;
+  for (const f of flakesFx) { f.x *= w / LW; f.y *= h / LH; }
+  flakesFx.length = Math.min(flakesFx.length, Math.round(w * h / 190));
+  LW = w; LH = h;
+  for (const c of [cv, lmC, shC]) { c.width = w; c.height = h; }
+  maskC.width = w + PAD * 2; maskC.height = h + PAD * 2; maskKey = '';
+  ctx.imageSmoothingEnabled = false; sh.imageSmoothingEnabled = false; maskG.imageSmoothingEnabled = false;
+  camX = clamp(Math.round(mx - w / 2), 0, WW - w); camY = clamp(Math.round(my - h / 2), 0, WH - h);
+  composeGround();
+  render();
+  const out = mk(w, h);
+  out.getContext('2d').drawImage(cv, 0, 0);
+  out.ox = camX + w / 2 - vx; out.oy = camY + h / 2 - vy;
+  posing = false; cur.on = was.on; pops = was.pops; splats = was.splats; armed = was.armed;
+  LW = was.LW; LH = was.LH;
+  composeGround();
+  layout();                                              // the canvases their own size again, and the view where it was
+  render();
+  return out;
+}
 const titled = () => { document.title = Worlds.name() + ' \u2013 Winter Pixel Diorama'; };
 // Music and Sound stay as they are from one world to the next
 const SOUNDS = 'winter-diorama-sounds';
@@ -2447,7 +2672,12 @@ for (const b of [btnMusic, btnSfx]) b.addEventListener('click', () => {
 });
 const worldPanels = makeWorldPanels({
   save, about, renamed: titled, tick: () => Snd.tick(),
-  shut: () => { if (!notesEl.hidden) showNotes(false); }
+  shut: () => { if (!notesEl.hidden) showNotes(false); card.close(); }
+});
+// The greeting card: a photograph of the scene with a few words under it, to keep or send (src/card.js).
+const card = makeCard({
+  photo, tick: () => Snd.tick(), world: () => Worlds.name(), tall: () => LH > LW * 1.15,
+  shut: () => { if (!notesEl.hidden) showNotes(false); worldPanels.close(); }
 });
 
 /* ---------- time of day ---------- */
@@ -2499,9 +2729,10 @@ function watch(yes, byHand) {
   btnWatch.setAttribute('aria-pressed', String(yes));
   try { if (yes) sessionStorage.setItem(WATCH, '1'); else sessionStorage.removeItem(WATCH); } catch (e) { /* only matters for the next world */ }
   layout();
+  showKinds();
   if (yes) {
-    cur.on = false; drag = null; held.clear(); touches.clear();
-    worldPanels.close();
+    cur.on = false; drag = null; stringing = null; held.clear(); touches.clear();
+    worldPanels.close(); card.close();
     if (!notesEl.hidden) showNotes(false);
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();      // so that the next key is nobody's in particular
     setPlaying(true);
@@ -2560,6 +2791,7 @@ try { if (sessionStorage.getItem(WATCH)) watch(true); } catch (e) { /* it starts
 showTime();
 layout();
 hud();
+showKinds();
 if ('ResizeObserver' in window) new ResizeObserver(layout).observe(stage);
 else window.addEventListener('resize', layout);
 window.addEventListener('pagehide', () => { save(); Worlds.touch({ day: sky.day + 1 }); });
@@ -2587,8 +2819,14 @@ if (import.meta.env.DEV) window.diorama = {
   sky: () => ({ kind: sky.kind, left: sky.left, day: sky.day, aurora: sky.aurora, drift: nearCells.reduce((n, i) => n + drift[i], 0) / (nearCells.length || 1) }),
   setDay(d, aurora) { sky.day = d; if (aurora !== undefined) sky.force = aurora; },
   saveKey: () => Worlds.key,
+  // lights: what is strung and hung; light(i, set) strings the i-th item; hang(i, j, set) hangs a string between two (it says why not, if not)
+  lights: () => ({ lit: items.filter(i => i.lights).map(i => i.type + ':' + i.form + ' ' + i.lights), strings: strings.map(s => [items.indexOf(s.a), items.indexOf(s.b), s.set]) }),
+  light: (i, set) => lightUp(items[i], set), hang: (i, j, set) => hang(items[i], items[j], set),
+  lightAt: (x, y) => { const it = lightAt(x, y); return it ? items.indexOf(it) : -1; },      // what the Lights tool would take hold of there
+  // a photograph, as the greeting card takes it, as a data URL
+  photo: (w, h) => photo(w, h).toDataURL(),
   moments: () => [...found].filter(k => k.startsWith('moment:')),
-  items: () => items.map(i => ({ type: i.type, form: i.form, x: i.x, y: i.y, uses: i.uses, style: i.style, w: i.img.width, h: i.img.height, ax: i.ax, ay: i.ay }))
+  items: () => items.map(i => ({ type: i.type, form: i.form, x: i.x, y: i.y, uses: i.uses, style: i.style, lights: i.lights || 0, w: i.img.width, h: i.img.height, ax: i.ax, ay: i.ay }))
 };
 
 // The evening takes its time, since that is when people are out round the fire; the small hours hurry by.
