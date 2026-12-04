@@ -1,0 +1,21 @@
+# neilberget.com hosts a copy of this game at /diorama, built from this repo's
+# main branch each time that site deploys. This asks Cloudflare Pages to deploy
+# the site again whenever the game changes, so the copy keeps up.
+name: Redeploy neilberget.com
+
+on:
+  push:
+    branches: [main]
+    # Neither of these is part of the built game.
+    paths-ignore: ["**.md", "docs/**"]
+  # Also lets you run it by hand from the Actions tab.
+  workflow_dispatch:
+
+jobs:
+  redeploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger the Cloudflare Pages build
+        run: curl -fsS -o /dev/null -X POST "$HOOK"
+        env:
+          HOOK: ${{ secrets.NEILBERGET_DEPLOY_HOOK }}
