@@ -8,6 +8,12 @@ export const SAVE_KEY = 'winter-diorama-save-v1';
 const INDEX = 'winter-diorama-worlds';
 const MAX_NAME = 28;
 const keyOf = id => id ? SAVE_KEY + ':' + id : SAVE_KEY;
+// #show in the address (or #show=6, for six hours) opens a world kept for a screen left on: it is watched from the
+// start and begun again every few hours (see "watching" in main.js). It is a world like the others, in the list as
+// On Show, but opening it this way does not make it the one you come back to.
+const SHOW_ID = 'show';
+const ASKS = /^#show(?:=(\d+(?:\.\d+)?))?$/, asked = ASKS.exec(location.hash);
+const SHOW = asked ? +asked[1] || 4 : 0;                   // how many hours a show runs before it starts over; 0 when this is not one
 
 const NAMES = ['Fox Hollow', 'Lantern Hill', 'Quiet Pines', 'Cardinal Wood', 'Long Evening', 'Skaters’ Rest', 'Owl Light', 'Hush', 'Bramble End', 'Snowmelt', 'Three Chimneys',
   'Deer Gate', 'Woodsmoke', 'Half Moon', 'Little Thaw', 'Candle Row', 'The Far Side', 'Juniper Bend', 'Blue Hour', 'Hearthside', 'Mitten Lane', 'Old Orchard'];
@@ -44,7 +50,12 @@ const tidy = s => s.replace(/\s+/g, ' ').trim().slice(0, MAX_NAME);
 // The world this page has open. Settled once, at the start: another tab opening a different one does not change it.
 const here = (() => {
   const ix = read();
-  let w = ix.list.find(w => w.id === ix.current) || [...ix.list].sort((a, b) => (b.at || 0) - (a.at || 0))[0];
+  if (SHOW) {
+    if (!ix.list.some(w => w.id === SHOW_ID)) { ix.list.push({ id: SHOW_ID, name: free('On Show', ix.list), at: Date.now() }); write(ix); }
+    return SHOW_ID;
+  }
+  // (the show's world is only yours if you opened it yourself: a first visit after a show starts on snow of its own)
+  let w = ix.list.find(w => w.id === ix.current) || ix.list.filter(w => w.id !== SHOW_ID).sort((a, b) => (b.at || 0) - (a.at || 0))[0];
   if (!w) ix.list.push(w = { id: '', name: 'First Snow', at: Date.now() });
   ix.current = w.id;
   write(ix);
@@ -53,6 +64,8 @@ const here = (() => {
 
 export const Worlds = {
   key: keyOf(here),
+  show: SHOW,
+  asks: hash => ASKS.test(hash),                           // is this address a show's?
   name: () => (read().list.find(w => w.id === here) || { name: 'First Snow' }).name,
   many: () => read().list.length > 1,
   // note how this world stands: what the list shows of it
@@ -80,6 +93,7 @@ export function makeWorldPanels(W) {
     if (add) ix.list.push(add);
     ix.current = id;
     if (!write(ix)) { tell(where, 'There is no room left to save. Delete a world first.'); return; }
+    if (SHOW) history.replaceState(null, '', location.pathname + location.search);      // or the page would come back as the show
     location.reload();
   }
 

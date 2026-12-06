@@ -260,6 +260,11 @@ body {
 
 .notes[hidden] { display: none; }
 
+/* A show (#show) arrives out of the snow and, when it starts over, goes back into it: the page behind is snow-coloured. */
+.show .stage { animation: arrive 3s; }
+.over .stage { opacity: 0; transition: opacity 3.6s; }
+@keyframes arrive { from { opacity: 0; } }
+
 /* Watching (src/kiosk.js): the scene has the screen to itself. The tray and the purse go; the top bar comes back for a
    moment when the pointer moves; the status line stays as a caption, sized to be read from across a room. */
 .bar.top { transition: opacity .3s; }

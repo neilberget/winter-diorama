@@ -38,7 +38,7 @@ Then open the address Vite prints (http://localhost:5173 by default). `npm run b
 - Keyboard: focus the field, move the cursor with the arrow keys (Shift for bigger steps), Enter to place.
 - The game saves itself in the browser. New (top left) starts another world, with a name; Open lists every world you have, to switch to, rename or delete.
 - Adding `#dawn`, `#day`, `#dusk` or `#night` to the address jumps to that light and holds it.
-- Watch (top left) hands the scene over, as a screensaver. It builds itself at an easy pace, with the same snowflakes and the same rules as you, and the view wanders to whatever is going on. Click the snow or press a key to take it back; move the pointer for the sound and time controls. Adding `#kiosk` to the address starts that way, for a screen that is only there to be looked at.
+- Watch (top left) hands the scene over, as a screensaver. It builds itself at an easy pace, with the same snowflakes and the same rules as you, and the view wanders to whatever is going on. Click the snow or press a key to take it back; move the pointer for the sound and time controls. Adding `#kiosk` to the address starts that way, for a screen that is only there to be looked at. `#show` does the same on a world of its own, which it leaves alone when you take it back and starts over from empty snow every four hours (`#show=6` for six), so a television left on all day never runs out of village. Your own worlds are not touched.
 
 ## Lifecycles
 
@@ -103,7 +103,7 @@ All sound is synthesised in the browser with Web Audio; there are no audio files
 - `src/sprites.js`: the rest of the pixel art, drawn in code
 - `src/audio.js`: the music and sound effects
 - `src/util.js`: drawing and noise helpers
-- `tools/`: scripts that drive the game in headless Chrome and take screenshots (`npm run snap`, `npm run village`, `npm run worlds`, `npm run purse`, `npm run works`, `npm run sleigh`, `npm run barn`, `npm run kiosk`, `npm run doings`, `npm run festive` and `npm run picture`, with the dev server running)
+- `tools/`: scripts that drive the game in headless Chrome and take screenshots (`npm run snap`, `npm run village`, `npm run worlds`, `npm run purse`, `npm run works`, `npm run sleigh`, `npm run barn`, `npm run kiosk`, `npm run show`, `npm run doings`, `npm run festive` and `npm run picture`, with the dev server running)
 - `docs/village.png`: the picture above
 - `legacy/artifact-v2.html`: the earlier single-file diorama, kept for reference
 

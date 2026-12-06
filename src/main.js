@@ -111,6 +111,7 @@ const counts = {};
 let seedN = 1, tool = 'pine', ghost = null, housed = 0, stumps = 0;
 let clock = 0, time = 9.5, playing = true;
 let watching = false;                                    // the scene is building and showing itself (src/kiosk.js)
+let showFor = 0, closing = false;                        // a show (#show, src/worlds.js): the seconds it has run, and that it is starting over
 let worldN = 1 + Math.floor(rand() * 1e6);                // this world's own number: decides what lies under its snow, and which nights are which
 let flakes = 0, best = 0, dirty = false;
 const FIRST_PAID = 10;                                   // how many placements earn a snowflake of their own
@@ -460,7 +461,7 @@ const pan = x => clamp((x - camX) / LW, 0, 1);
 let sayUntil = 0, shown = null;
 function setStatus(s) { if (s !== shown) { shown = s; statusEl.textContent = s; } }
 let sayText = '';
-function say(text, ms) { sayUntil = performance.now() + (ms || 4500); sayText = text; setStatus(text); }
+function say(text, ms) { if (closing) return; sayUntil = performance.now() + (ms || 4500); sayText = text; setStatus(text); }
 function hint() {
   if (!items.length) return 'Pick the pine below, then tap the snow inside the stakes.';
   if (conifers.length < 3) return counts.pine >= 3 ? 'Saplings take a minute or two to grow. Three grown pines may bring a bird.' : 'Plant three pines. Once they have grown, a bird may find them.';
@@ -1007,9 +1008,10 @@ function endString() {
 let saveFails = false;
 function save() {
   dirty = false;
+  if (closing) return false;                               // a show starting over: its scene is gone, and must stay gone
   try {
     localStorage.setItem(Worlds.key, JSON.stringify({
-      v: 1, flakes, best, seedN, housed, time, seen, world: worldN, sky: sky.keep(), wonders: wonders.keep(), sleigh: sleigh.keep(), unlocked: [...unlocked], claimed: [...claimed],
+      v: 1, flakes, best, seedN, housed, time, seen, world: worldN, shown: Math.round(showFor) || undefined, sky: sky.keep(), wonders: wonders.keep(), sleigh: sleigh.keep(), unlocked: [...unlocked], claimed: [...claimed],
       // (a cabin adds which design it is and who lives there; a tree its kind, if one was chosen; anything, the lights strung on it)
       items: items.map(i => [i.type, i.x, i.y, i.seed, i.form, Math.round(i.age), i.uses, ...(i.type === 'cabin' ? [{ style: i.style, folk: i.folk, toys: i.toys, lights: i.lights || undefined }] : i.style !== undefined || i.lights ? [{ style: i.style, lights: i.lights || undefined }] : [])]), found: [...found],
       strings: strings.map(s => [items.indexOf(s.a), items.indexOf(s.b), s.set]),
@@ -1051,6 +1053,7 @@ function load() {
       pathF[r * PGW + c] = pathF[r * PGW + c + 1] = pathF[(r + 1) * PGW + c] = pathF[(r + 1) * PGW + c + 1] = 1;
     }
     if (d.world) worldN = d.world;
+    showFor = +d.shown || 0;
     sky.restore(d.sky); wonders.restore(d.wonders); sleigh.restore(d.sleigh);
     syncPathGrid();
     for (const n of d.drift || []) { const i = (n / 8) | 0; if (pathNear[i]) setDrift(i, (n & 7) / 7); }
@@ -2703,7 +2706,8 @@ const PRESET = { dawn: 7.8, day: 12, dusk: 16.45, night: 21 };
 function fromHash() {
   const h = location.hash.replace('#', '');
   if (h in PRESET) { time = PRESET[h]; setPlaying(false); slider.value = String(time); shownMin = -1; showTime(); }
-  if (h === 'kiosk') watch(true);
+  if (Worlds.asks(location.hash) && !Worlds.show) { location.reload(); return; }      // a show has a world of its own, which only a fresh page can open
+  if (h === 'kiosk' || Worlds.show) watch(true);
 }
 window.addEventListener('hashchange', fromHash);
 
@@ -2727,7 +2731,8 @@ function watch(yes, byHand) {
   document.body.classList.toggle('watching', yes);
   document.body.classList.remove('stirred');
   btnWatch.setAttribute('aria-pressed', String(yes));
-  try { if (yes) sessionStorage.setItem(WATCH, '1'); else sessionStorage.removeItem(WATCH); } catch (e) { /* only matters for the next world */ }
+  // (a show is not remembered: the next world opened in this tab is somebody's own, and nobody asked for that to be built on)
+  try { if (yes && !Worlds.show) sessionStorage.setItem(WATCH, '1'); else sessionStorage.removeItem(WATCH); } catch (e) { /* only matters for the next world */ }
   layout();
   showKinds();
   if (yes) {
@@ -2773,6 +2778,21 @@ window.addEventListener('keydown', ev => {
   ev.preventDefault(); ev.stopImmediatePropagation();
   watch(false);
 }, true);
+// A show is for a screen left on all day, which would otherwise come to the end of its village and stay there: once
+// it has run its hours the scene is thrown away and the page started again, on fresh snow with a number of its own.
+// The hours are counted while it is being watched, and saved, so a page that is loaded again carries on. Taken back,
+// it waits: the address still says #show, so Watch, or loading the page again, goes on with it.
+function showOn(dt) {
+  if (!Worlds.show || !watching || closing) return;
+  showFor += dt;
+  if (showFor < Worlds.show * 3600) return;
+  try { localStorage.removeItem(Worlds.key); } catch (e) { /* storage is switched off: there was nothing kept */ }
+  Worlds.touch({ day: 0, pic: '' });
+  say('Snowed under. A new clearing begins.', 9000);
+  closing = true;                                        // nothing more is saved, and nothing else gets a word in (see save and say)
+  setTimeout(() => document.body.classList.add('over'), 3200);      // time to read that, then the snow closes in (style.css)
+  setTimeout(() => location.reload(), 7400);
+}
 // leaving the whole screen (Escape, or the browser's own way out) only gives the window back: it goes on watching there
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) wentFull = false; });
 document.addEventListener('visibilitychange', keepAwake);
@@ -2786,6 +2806,7 @@ changed();
 dirty = false;
 for (let i = 0; i < WW * WH / 1300; i++) sparkles.push({ x: Math.floor(rand() * WW), y: Math.floor(rand() * WH), sp: 0.9 + rand() * 1.6, ph: rand() * 6.283 });
 if (still) setPlaying(false);
+if (Worlds.show) { document.body.classList.add('show'); Snd.start(); }      // nobody is there to click: the sound starts wherever the browser lets it
 fromHash();
 try { if (sessionStorage.getItem(WATCH)) watch(true); } catch (e) { /* it starts in your hands */ }      // still watching, after a change of world
 showTime();
@@ -2794,7 +2815,7 @@ hud();
 showKinds();
 if ('ResizeObserver' in window) new ResizeObserver(layout).observe(stage);
 else window.addEventListener('resize', layout);
-window.addEventListener('pagehide', () => { save(); Worlds.touch({ day: sky.day + 1 }); });
+window.addEventListener('pagehide', () => { if (!closing) { save(); Worlds.touch({ day: sky.day + 1 }); } });
 titled();
 if (Worlds.many()) say(Worlds.name() + '.', 4000);
 
@@ -2808,7 +2829,7 @@ if (import.meta.env.DEV) window.diorama = {
     folk: people.map(v => v.name + (v.kid ? ' (child)' : '') + ': ' + (v.hide ? 'indoors' : v.doing) + ' @' + Math.round(v.x) + ',' + Math.round(v.y)),
     wood: items.filter(i => i.type === 'woodpile').map(i => i.uses), worn: wear.reduce((n, w) => n + (w > 0.55), 0) }),
   // run the scene for a while without drawing it, so a script does not have to wait for things to happen
-  step(secs) { for (let t = 0; t < secs; t += 1 / 30) { if (playing) passTime(1 / 30); update(1 / 30); kiosk.update(1 / 30); } bakeTrails(9999); showTime(); },
+  step(secs) { for (let t = 0; t < secs; t += 1 / 30) { if (playing) passTime(1 / 30); update(1 / 30); kiosk.update(1 / 30); showOn(1 / 30); } bakeTrails(9999); showTime(); },
   // hand the scene over to itself (true) or take it back (false); says what the builder and the view are doing
   watch(yes) { if (yes !== undefined) watch(!!yes); return kiosk.info(); },
   wonder: k => k ? wonders.force(k) : wonders.act(), buried: () => wonders.spots(), at: () => ({ act: wonders.act(), cats: cats.filter(c => !c.hide).length, who: wonders.entities().map(e => [Math.round(e.x), Math.round(e.y)]) }),
@@ -2836,7 +2857,7 @@ function passTime(dt) {
 }
 let last = performance.now(), lastSave = last;
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const real = (now - last) / 1000, dt = Math.min(0.05, real);
   last = now;
   if (playing) {
     passTime(dt);
@@ -2849,6 +2870,7 @@ function frame(now) {
   }
   update(dt);
   kiosk.update(dt);
+  showOn(Math.min(1, real));                            // by the clock on the wall: a slow screen starts over no later than a quick one
   render();
   hud();
   const who = cur.on && !drag && !watching ? personAt(wx(), wy()) || sleigh.who(wx(), wy()) : null;      // point at someone to see what they are up to

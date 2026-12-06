@@ -15,6 +15,7 @@
     "sleigh": "node tools/sleigh.mjs",
     "barn": "node tools/barn.mjs",
     "kiosk": "node tools/kiosk.mjs",
+    "show": "node tools/show.mjs",
     "grown": "node tools/grown.mjs",
     "picture": "node tools/picture.mjs",
     "doings": "node tools/doings.mjs",
