@@ -2,7 +2,7 @@
 // Things you place bring the scene to life (a cabin brings a villager, pines bring birds, enough trees bring a fox),
 // that life earns snowflakes, and snowflakes buy new kinds of things and more land.
 import { mk, R, disc, hash2, fbm, bayer, css, mix, clamp, tag, text, textW } from './util.js';
-import { FOXI, BIRD, TIT, hillD, onHill, hillTorch, HILL_TORCH, pondD, pondR, PRX, PRY, springD, SRX, SRY, ICONS, FLAKE_URL, SIGN, SIGN_ON, FIND_PIC, TREE_KINDS, look, person, dog, deer, cat, hare, bear, squirrel, sled, horse, flames, stock as stockPic } from './sprites.js';
+import { FOXI, BIRD, TIT, hillD, onHill, hillAt, hillTorch, HILL_TORCH, pondD, pondR, PRX, PRY, springD, SRX, SRY, ICONS, FLAKE_URL, SIGN, SIGN_ON, FIND_PIC, TREE_KINDS, look, person, dog, deer, cat, hare, bear, squirrel, sled, horse, flames, stock as stockPic } from './sprites.js';
 import { STYLES, STYLE_NAMES, LIGHT_SETS, LIGHT_NAMES, SAIL_N, SAIL_R, sails, panes, openDoor } from './cabins.js';
 import { WORKS, workForm, BELL, BARN_LAMP, STALLS, BENCHES, FORGE, stall, bench } from './works.js';
 import { makeFolk } from './folk.js';
@@ -130,7 +130,7 @@ const snowC = mk(WW, WH), gndC = mk(WW, WH);
 const lmC = mk(8, 8), lm = lmC.getContext('2d');
 const shC = mk(8, 8), sh = shC.getContext('2d');
 const maskC = mk(8, 8), maskG = maskC.getContext('2d', { willReadFrequently: true });
-let mask = null, maskKey = '', sceneStamp = 0;           // shadows of everything that stands still, kept until the sun or the scene changes, or the view moves off them
+let mask = null, maskKey = '', sceneStamp = 0, groundStamp = 0;           // shadows of everything that stands still, kept until the sun or the scene changes, or the view moves off them
 const PAD = 48;                                          // they are kept for this much more than the view, on every side
 let maskX = 0, maskY = 0;                                // the world pixel at their top left
 const tmp = mk(112, 80), tc = tmp.getContext('2d');
@@ -463,6 +463,7 @@ function setStatus(s) { if (s !== shown) { shown = s; statusEl.textContent = s; 
 let sayText = '';
 function say(text, ms) { if (closing) return; sayUntil = performance.now() + (ms || 4500); sayText = text; setStatus(text); }
 function hint() {
+  if (walking) return 'W A S D to walk, Shift to run, drag to look round, E to touch, C to change, Escape to go back up.';
   if (!items.length) return 'Pick the pine below, then tap the snow inside the stakes.';
   if (conifers.length < 3) return counts.pine >= 3 ? 'Saplings take a minute or two to grow. Three grown pines may bring a bird.' : 'Plant three pines. Once they have grown, a bird may find them.';
   const locked = Object.keys(COST).filter(t => !unlocked.has(t));
@@ -541,11 +542,12 @@ const hazeTile = mk(CW, CH);
   R(g, 0, 0, CW, CH, 'rgba(118,138,184,0.13)');
 }
 function post(g, x, y) { R(g, x, y - 3, 1, 4, '#6f5340'); R(g, x, y - 3, 1, 1, '#a58a6c'); R(g, x + 1, y, 1, 1, SHADE); }
-function composeGround() {
-  const g = gndC.getContext('2d');
+// (the 3D view has a ground of its own, with real hills in it: so it asks for this one without the pictures of them)
+function composeGround(g = gndC.getContext('2d'), flat = true) {
+  if (flat) groundStamp++;
   g.drawImage(snowC, 0, 0);
   g.drawImage(pathC, 0, 0);
-  for (const p of [...hills, ...ponds, ...springs]) g.drawImage(p.img, p.x - p.ax, p.y - p.ay);
+  for (const p of [...(flat ? hills : []), ...ponds, ...springs]) g.drawImage(p.img, p.x - p.ax, p.y - p.ay);
   for (const w of works) if (w.ground) g.drawImage(w.ground, w.x - (w.ground.width >> 1), w.y - (w.ground.height >> 1));      // the square's cobbles
   for (const it of items) {                             // contact shade where things meet the snow
     if (it.flat) continue;
@@ -1876,6 +1878,7 @@ function render() {
   for (const o of dogs) if (!o.hide && vis(o)) list.push(o);
   for (const o of herd) if (o.lag <= 0 && vis(o)) list.push(o);
   if (fox && vis(fox)) list.push(fox);
+  if (walk && !posing && vis(walk.me)) list.push(walk.me);      // whoever went for a walk in 3D, still there
   const cost = landCost(), afford = flakes >= cost;
   if (!posing) for (const s of signs) if (vis(s)) { s.img = afford ? SIGN_ON : SIGN; list.push(s); }
   list.sort((p, q) => p.y - q.y);
@@ -1939,6 +1942,7 @@ function render() {
   }
   for (const p of ponds) if (p.puck) R(ctx, Math.round(p.puck.x), Math.round(p.puck.y), 2, 1, '#1c1a20');
   for (const v of people) if (!v.hide && !v.bath) disc(ctx, Math.round(v.x), Math.round(v.y) - 1, 2, 1, v.ice ? '#7895b8' : SHADE);
+  if (walk && !posing) disc(ctx, Math.round(walk.me.x), Math.round(walk.me.y) - 1, 2, 1, SHADE);
   for (const o of dogs) if (!o.hide) disc(ctx, Math.round(o.x), Math.round(o.y) - 1, 3, 1, SHADE);
   for (const o of herd) if (o.lag <= 0) disc(ctx, Math.round(o.x), Math.round(o.y) - 1, 4, 1, SHADE);
   for (const o of cats) if (!o.hide && !o.z) disc(ctx, Math.round(o.x), Math.round(o.y) - 1, 3, 1, SHADE);
@@ -2503,7 +2507,7 @@ cv.addEventListener('keydown', ev => {
 const held = new Set();
 const PANKEY = { w: [0, -1], a: [-1, 0], s: [0, 1], d: [1, 0] };
 window.addEventListener('keydown', ev => {
-  if (ev.target instanceof HTMLInputElement || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  if (walking || ev.target instanceof HTMLInputElement || ev.metaKey || ev.ctrlKey || ev.altKey) return;
   const k = ev.key.toLowerCase();
   if (k in PANKEY) { held.add(k); return; }
   const n = (parseInt(ev.key, 10) + 9) % 10;              // 1 to 9, then 0 for the tenth
@@ -2797,6 +2801,52 @@ function showOn(dt) {
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) wentFull = false; });
 document.addEventListener('visibilitychange', keepAwake);
 
+/* ---------- walking: the same scene in three dimensions, with somebody of your own in it (src/walk/) ---------- */
+// Walk swaps the picture from above for a 3D one that follows a figure you steer.
+// The scene itself goes on as ever underneath: only the drawing changes. The 3D part (and three.js) is loaded the first
+// time it is asked for, so the view from above, which is the game, costs nothing more.
+const btnWalk = $('btn-walk'), walkCv = $('walk3d');
+let walk = null, walking = false, walkLoading = false;
+const scene3 = {
+  WW, WH, CELL, GW, GH, still,
+  items: () => items, people: () => people, dogs: () => dogs, cats: () => cats, herd: () => herd, fox: () => fox,
+  birds: () => birds, tits: () => tits, strings: () => strings, works: () => works, cabins: () => cabins, hills: () => hills, ponds: () => ponds,
+  others: () => [...wonders.entities(), ...sleigh.entities(), ...stock.entities(), ...stalls()],
+  ground: { base: gndC, dust: dustC, wear: wearC }, groundStamp: () => groundStamp, sceneStamp: () => sceneStamp,
+  groundWithoutHills: g => composeGround(g, false), hillAt,
+  bake() { bakeTrails(6); bakeDusts(6); },
+  marks: () => marks, prints: () => prints, tracks: () => tracks,
+  light: () => lightNow(), time: () => time, clock: () => clock, sunrise: SUNRISE, sunset: SUNSET, moon: MOON,
+  lights(t) { gatherLights(t); return lightsNow; },
+  sky,
+  cell: (x, y) => cellOf(x, y), block: i => blockG[i], soft: i => softG[i], inWall, onHill: (h, x, y) => onHill(h, x, y),
+  poke: (x, y) => poke(x, y, true),
+  personAt: (x, y) => personAt(x, y), person, hook: (it, tx) => hook(it, tx), lightSets: LIGHT_SETS,
+  tread: (m, ox, oy) => tread(m, ox, oy), route: (m, x, y) => routeTo(m, x, y),
+  owned, say: (t, ms) => say(t, ms), Snd,
+  start: () => ({ x: (bb.x0 + bb.x1) / 2, y: (bb.y0 + bb.y1) / 2 + 30 }),
+  view2d: () => ({ x: cam.x + LW / 2, y: cam.y + LH / 2, LW, LH, PX }),
+  lookAt(x, y) { cam.x = x - LW / 2; cam.y = y - LH / 2; clampCam(); }
+};
+async function walkOn(yes) {
+  if (yes === walking || walkLoading) return;
+  if (yes && !walk) {
+    walkLoading = true; say('Lacing up boots...', 4000);
+    try { const m = await import('./walk/world3d.js'); walk = m.makeWorld3D(scene3, walkCv); }
+    catch (e) { console.error(e); say('The way in would not open.', 4000); walkLoading = false; return; }
+    walkLoading = false;
+  }
+  if (yes && watching) watch(false);
+  walking = yes;
+  document.body.classList.toggle('walking', yes);
+  btnWalk.setAttribute('aria-pressed', String(yes));
+  held.clear(); cur.on = false; drag = null; stringing = null;
+  if (yes) { walk.enter(); walkCv.focus(); say('Out for a walk.', 2500); }
+  else { walk.leave(); cv.focus(); say('Back above the clearing.', 3000); }
+}
+btnWalk.addEventListener('click', () => { Snd.tick(); walkOn(!walking); });
+window.addEventListener('keydown', ev => { if (walking && ev.key === 'Escape' && !document.pointerLockElement) { ev.preventDefault(); walkOn(false); } });
+
 /* ---------- go ---------- */
 buildSnow();
 if (!load()) for (const [c, r] of START) claimed[r * COLS + c] = 1;
@@ -2821,6 +2871,9 @@ if (Worlds.many()) say(Worlds.name() + '.', 4000);
 
 // A small handle for the test drivers in tools/. Only there under `npm run dev`; the built game does not have it.
 if (import.meta.env.DEV) window.diorama = {
+  // walk in 3D (true), come back up (false); with no answer, where the walker is and what the 3D view is doing
+  walk: async yes => { if (yes !== undefined) await walkOn(!!yes); return walk && walking ? walk.info() : null; },
+  get walk3d() { return walk; },
   // where a world pixel is on the page right now, in CSS pixels
   toPage(x, y) { const r = cv.getBoundingClientRect(); return [r.left + (x - camX + 0.5) * PX, r.top + (y - camY + 0.5) * PX]; },
   // centre the view on a world pixel
@@ -2871,9 +2924,9 @@ function frame(now) {
   update(dt);
   kiosk.update(dt);
   showOn(Math.min(1, real));                            // by the clock on the wall: a slow screen starts over no later than a quick one
-  render();
+  if (walking) walk.frame(dt, real); else render();
   hud();
-  const who = cur.on && !drag && !watching ? personAt(wx(), wy()) || sleigh.who(wx(), wy()) : null;      // point at someone to see what they are up to
+  const who = cur.on && !drag && !watching && !walking ? personAt(wx(), wy()) || sleigh.who(wx(), wy()) : null;      // point at someone to see what they are up to
   if (who && who.doing) setStatus(who.name + ', ' + who.doing + '.');
   else if (now > sayUntil) setStatus(watching ? kiosk.caption() : hint());      // nobody to give hints to: say who the view is on
   else if (sayText) setStatus(sayText);

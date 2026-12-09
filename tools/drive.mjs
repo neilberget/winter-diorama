@@ -20,14 +20,14 @@ import { setTimeout as sleep } from 'node:timers/promises';
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const SAVE_KEY = 'winter-diorama-save-v1';
 
-export async function open({ base = 'http://localhost:5173/', width = 1200, height = 760, scale = 2, mobile = false } = {}) {
+export async function open({ base = 'http://localhost:5173/', width = 1200, height = 760, scale = 2, mobile = false, args = [] } = {}) {
   if (!existsSync(CHROME)) throw new Error('Chrome not found at ' + CHROME + '. Set the CHROME environment variable to its path.');
   try { await fetch(base); } catch (e) { throw new Error('Nothing is answering at ' + base + '. Start the game first with `npm run dev`.'); }
 
   const port = 9400 + Math.floor(Math.random() * 500);
   const profile = mkdtempSync(join(tmpdir(), 'diorama-chrome-'));
   const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=' + port, '--user-data-dir=' + profile,
-    '--hide-scrollbars', '--no-first-run', '--mute-audio', 'about:blank'], { stdio: 'ignore' });
+    '--hide-scrollbars', '--no-first-run', '--mute-audio', ...args, 'about:blank'], { stdio: 'ignore' });
 
   let ws;
   for (let i = 0; i < 100 && !ws; i++) {

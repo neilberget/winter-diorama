@@ -57,6 +57,7 @@ export function makeFolk(W) {
     let carry = v.carry;
     if (!carry && !v.kid && v.walking && W.dark() > 0.3) carry = 'lantern';
     v.held = carry;
+    v.pose = name; v.frame = f || 0;                     // (the 3D view turns walkers to face the way they go, as it sees them)
     if (v.ski && (name === 'side' || name === 'front' || name === 'back')) { name = 'ski' + name; carry = null; }
     v.img = person(v.who, v.kid, name, f || 0, v.dir, carry);
   }

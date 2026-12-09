@@ -567,7 +567,7 @@ export function makePond(seed, form = 'fresh') {
 // above the middle of its footprint. (hx, hy) from the anchor is a point on the ground; hillAt says how high it stands there.
 export const HRX = 36, HRY = 20, HH = 18, HILL_AX = HRX + 2, HILL_AY = HH + HRY + 8;
 export const hillD = (p, x, y) => Math.hypot((x - p.x) / HRX, (y - p.y) / HRY);
-const hillAt = (gx, gy) => { const d = Math.hypot(gx / HRX, gy / HRY); return d >= 1 ? 0 : HH * (0.5 + 0.5 * Math.cos(Math.PI * d)); };
+export const hillAt = (gx, gy) => { const d = Math.hypot(gx / HRX, gy / HRY); return d >= 1 ? 0 : HH * (0.5 + 0.5 * Math.cos(Math.PI * d)); };
 // is this pixel part of the picture? (the footprint, and the crown that stands up behind it)
 export const onHill = (p, x, y) => hillD(p, x, y) < 1 || hillD(p, x, y + 11) < 0.76;
 function makeHill(seed, form) {
