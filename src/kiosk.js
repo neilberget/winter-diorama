@@ -15,6 +15,9 @@
 // field notes for the first time (note). The builder gets the view for what it is doing when the view is free, and
 // otherwise works unseen.
 //
+// Now and then the director goes down into the clearing in 3D (src/walk/) and follows one of the villagers about for a
+// minute (stroll), then comes back up to the view from above. The builder carries on meanwhile, unseen.
+//
 // G is the game's side of things, passed in by main.js.
 import { clamp } from './util.js';
 import { makePlan } from './plan.js';
@@ -29,6 +32,9 @@ const KEEN = [['carolling', 8], ['presents', 7], ['bonfire', 6.5], ['snowball', 
 const PACE = [6, 12];
 // How long the view stays on something before anything may cut in.
 const HOLD = 8;
+// Going down to follow somebody: the first time after this many seconds of watching, then every so often after
+// coming back up, for so long down there (each at least, at most).
+const STROLL_FIRST = [150, 260], STROLL_EVERY = [300, 600], STROLL_LEN = [45, 80];
 // What is unlocked first. A cabin before the rest: people are the life of the place, and its income.
 // (Lights last of all: they are for a village that is already there.)
 const ORDER = ['oak', 'cabin', 'rock', 'snowman', 'path', 'lantern', 'feeder', 'well', 'pond', 'hill', 'lights'];
@@ -360,8 +366,9 @@ export function makeKiosk(G) {
   // Ask the view over, and give it a while to come. It may be busy with something better (see direct), in which case
   // the work goes ahead unseen, to be come across later.
   function* show(at) {
+    if (stroll) { yield* pause(0.4); return; }      // down in 3D with somebody: the work goes ahead unseen
     lead = at;
-    for (let t = 0; t < 12 && !inFrame(at); t += dt) yield;
+    for (let t = 0; t < 12 && !inFrame(at) && !stroll; t += dt) yield;
     yield* pause(0.4);
   }
   // Put one thing down: the view comes over, a faint picture of it stands there for a moment, and then it is real.
@@ -629,6 +636,56 @@ export function makeKiosk(G) {
     let r = rand() * sum;
     take(list.find(s => (r -= s.w) <= 0) || list[0]);
   }
+  // Down into 3D to follow somebody about, and back up. True while down there (the view from above is not being drawn,
+  // so the director leaves it alone). While three.js is still loading, the view from above goes on as before.
+  let stroll = null, strollAt = 0, noStroll = false;
+  function strollStep() {
+    const st = G.strolling();
+    if (!stroll) {
+      if (noStroll || now < strollAt || lead || G.still || !G.canStroll()) return false;
+      const v = strollee();
+      if (!v) { strollAt = now + 20; return false; }
+      stroll = { v, t: 0, len: span(STROLL_LEN[0], STROLL_LEN[1]), down: false, lost: 0 };
+      G.stroll(v);
+      return st === 'on';
+    }
+    stroll.t += dt;
+    if (!stroll.down) {
+      if (st === 'on') { stroll.down = true; stroll.t = 0; }
+      else if (st !== 'loading' && stroll.t > 1) { noStroll = true; stroll = null; }      // 3D would not start here: stay up
+      return !!stroll && stroll.down;
+    }
+    if (st !== 'on') { upAgain(false); return false; }                   // ended some other way
+    // too slow to be worth watching here (a television's own little computer, say): back up, and stay up
+    if (!stroll.timed && stroll.t > 10) { stroll.timed = true; if (G.strollFps() < 15) { noStroll = true; upAgain(); return false; } }
+    // gone indoors, or out of the scene: somebody else near, or back up
+    const v = stroll.v;
+    if (v.hide || !v.doing || !G.people().includes(v)) stroll.lost += dt; else stroll.lost = 0;
+    if (stroll.lost > 2.5) {
+      const w = strollee(v);
+      if (w && stroll.t < stroll.len - 10) { stroll.v = w; stroll.lost = 0; G.stroll(w); }
+      else { upAgain(); return false; }
+    }
+    if (stroll.t > stroll.len) { upAgain(); return false; }
+    return true;
+  }
+  // somebody worth following: out of doors and busy, by how much they are worth watching (near `by`, if given)
+  function strollee(by) {
+    const list = subjects().filter(s => s.what === 'person' && s.o !== by && (!by || Math.hypot(s.o.x - by.x, s.o.y - by.y) < 220));
+    if (!list.length) return null;
+    let sum = 0;
+    for (const s of list) sum += s.w = s.s * s.s;
+    let r = rand() * sum;
+    return (list.find(s => (r -= s.w) <= 0) || list[0]).o;
+  }
+  function upAgain(ask = true) {
+    if (ask) G.stroll(null);
+    stroll = null; strollAt = now + span(STROLL_EVERY[0], STROLL_EVERY[1]);
+    // the view from above is wherever the walk left it (over whoever was followed): carry on from there
+    const v = G.view();
+    cam.x = v.x + v.w / 2; cam.y = v.y + v.h / 2; cam.vx = cam.vy = 0;
+    shot = aim = null; linger = 1.5; seen = [];
+  }
   function direct() {
     if (G.still) { const m = landMid(), at = frameOn(m.x, m.y); cam.x = at.x; cam.y = at.y; G.look(at.x, at.y); return; }      // no gliding about for anyone who has asked for less motion
     if (cue && (cue.t -= dt) <= 0) cue = null;
@@ -672,22 +729,25 @@ export function makeKiosk(G) {
       on = true; gen = builder();
       cam.x = v.x + v.w / 2; cam.y = v.y + v.h / 2; cam.vx = cam.vy = 0;
       shot = cue = lead = led = hand = aim = null; linger = 1.5; seen = []; stuck = {}; dead = new Set(); epoch++; woodN = -1;
+      stroll = null; strollAt = now + span(STROLL_FIRST[0], STROLL_FIRST[1]);
     },
-    stop() { if (gen) gen.return(); on = false; gen = hand = lead = shot = cue = null; doing = ''; },
+    stop() { if (gen) gen.return(); if (stroll) G.stroll(null); on = false; gen = hand = lead = shot = cue = stroll = null; doing = ''; },
     update(step) {
       if (!on) return;
       dt = step; now += step;
       if (hand) hand.t += step;
       gen.next();
-      direct();
+      if (!strollStep()) direct();
     },
+    // for the test drivers: go down at the next chance
+    strollSoon() { strollAt = now; noStroll = false; },
     // Something has happened at a spot, worth `s`: have a look, unless what is on is better.
-    note(x, y, s) { if (on && !lead && (!cue || s >= cue.s)) cue = { x, y, s, t: 10 }; },
+    note(x, y, s) { if (on && !lead && !stroll && (!cue || s >= cue.s)) cue = { x, y, s, t: 10 }; },
     // what is about to be put down, and where: { type, x, y, t: how long it has been showing }
     hand: () => hand,
     // who the view is on, and what they are up to, in the words used when you point at someone
-    caption: () => on && shot && shot.what === 'person' && shot.age > 2.5 && !shot.o.hide && shot.o.doing ? shot.o.name + ', ' + shot.o.doing + '.' : '',
+    caption: () => on && stroll && stroll.down ? (stroll.v.doing ? stroll.v.name + ', ' + stroll.v.doing + '.' : '') : on && shot && shot.what === 'person' && shot.age > 2.5 && !shot.o.hide && shot.o.doing ? shot.o.name + ', ' + shot.o.doing + '.' : '',
     // for the test drivers
-    info: () => ({ on, doing, did: { ...did }, short: on && mine.length ? Object.fromEntries(['pine', 'oak', 'rock', 'snowman', 'lantern', 'cabin', 'pond', 'well', 'feeder', 'hill'].map(t => [t, (held(t) ? '~' : '') + Math.max(0, Math.min(want(t), G.cap(t)) - G.count(t))]).filter(e => e[1] !== '0')) : {}, shot: shot ? shot.what + (shot.o.name ? ' ' + shot.o.name : shot.o.type ? ' ' + shot.o.type + ':' + shot.o.form : '') : lead ? 'builder' : '', at: [Math.round(cam.x), Math.round(cam.y)], speed: +Math.hypot(cam.vx, cam.vy).toFixed(1) })
+    info: () => ({ on, doing, stroll: stroll ? stroll.v.name + (stroll.down ? '' : ' (going down)') : '', did: { ...did }, short: on && mine.length ? Object.fromEntries(['pine', 'oak', 'rock', 'snowman', 'lantern', 'cabin', 'pond', 'well', 'feeder', 'hill'].map(t => [t, (held(t) ? '~' : '') + Math.max(0, Math.min(want(t), G.cap(t)) - G.count(t))]).filter(e => e[1] !== '0')) : {}, shot: shot ? shot.what + (shot.o.name ? ' ' + shot.o.name : shot.o.type ? ' ' + shot.o.type + ':' + shot.o.form : '') : lead ? 'builder' : '', at: [Math.round(cam.x), Math.round(cam.y)], speed: +Math.hypot(cam.vx, cam.vy).toFixed(1) })
   };
 }

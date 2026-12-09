@@ -1282,7 +1282,13 @@ const kiosk = makeKiosk({
   canPlace, place: (type, x, y, style) => tryPlace(x, y, true, type, style), offPaths,
   canLight, lightUp, hang: (a, b, set) => !hang(a, b, set), hook, strings: () => strings, onPath, pathSpot, pathLine, lay: (x0, y0, x1, y1) => stroke(x0, y0, x1, y1, false),
   doorOf: c => ({ x: c.x + c.dx, y: c.y + 6 }), bank: bankOf,
-  warm: () => wonders.warm(), hidden: () => wonders.hidden(), lead: () => wonders.lead(), dig: (x, y) => wonders.dig(x, y)
+  warm: () => wonders.warm(), hidden: () => wonders.hidden(), lead: () => wonders.lead(), dig: (x, y) => wonders.dig(x, y),
+  // going down into 3D to follow somebody about (see walkOn): stroll(v) goes down to them, or over to them if down
+  // already; stroll(null) comes back up
+  stroll(v) { if (!v) { if (following) walkOn(false); } else if (following) walk.follow(v); else walkOn(true, v); },
+  strolling: () => following ? 'on' : walkLoading ? 'loading' : '',
+  canStroll: () => !walkBroken && !closing,
+  strollFps: () => walk && following ? walk.fps() : 0
 });
 // The animals that come to live in the barn, once the village has built one.
 const stock = makeStock({
@@ -1878,7 +1884,7 @@ function render() {
   for (const o of dogs) if (!o.hide && vis(o)) list.push(o);
   for (const o of herd) if (o.lag <= 0 && vis(o)) list.push(o);
   if (fox && vis(fox)) list.push(fox);
-  if (walk && !posing && vis(walk.me)) list.push(walk.me);      // whoever went for a walk in 3D, still there
+  if (walk && walkedByHand && !posing && vis(walk.me)) list.push(walk.me);      // whoever went for a walk in 3D, still there
   const cost = landCost(), afford = flakes >= cost;
   if (!posing) for (const s of signs) if (vis(s)) { s.img = afford ? SIGN_ON : SIGN; list.push(s); }
   list.sort((p, q) => p.y - q.y);
@@ -1942,7 +1948,7 @@ function render() {
   }
   for (const p of ponds) if (p.puck) R(ctx, Math.round(p.puck.x), Math.round(p.puck.y), 2, 1, '#1c1a20');
   for (const v of people) if (!v.hide && !v.bath) disc(ctx, Math.round(v.x), Math.round(v.y) - 1, 2, 1, v.ice ? '#7895b8' : SHADE);
-  if (walk && !posing) disc(ctx, Math.round(walk.me.x), Math.round(walk.me.y) - 1, 2, 1, SHADE);
+  if (walk && walkedByHand && !posing) disc(ctx, Math.round(walk.me.x), Math.round(walk.me.y) - 1, 2, 1, SHADE);
   for (const o of dogs) if (!o.hide) disc(ctx, Math.round(o.x), Math.round(o.y) - 1, 3, 1, SHADE);
   for (const o of herd) if (o.lag <= 0) disc(ctx, Math.round(o.x), Math.round(o.y) - 1, 4, 1, SHADE);
   for (const o of cats) if (!o.hide && !o.z) disc(ctx, Math.round(o.x), Math.round(o.y) - 1, 3, 1, SHADE);
@@ -2752,6 +2758,7 @@ function watch(yes, byHand) {
     if (byHand && el.requestFullscreen && !document.fullscreenElement) el.requestFullscreen().then(() => { wentFull = true; }, () => { /* refused: it runs in the window */ });
     say('Watching. The clearing looks after itself now.', 5000);
   } else {
+    if (following) walkOn(false);                       // down among them: back up to the view you left
     kiosk.stop();
     clearTimeout(stirT);
     if (wakeLock) wakeLock.release();
@@ -2807,6 +2814,9 @@ document.addEventListener('visibilitychange', keepAwake);
 // time it is asked for, so the view from above, which is the game, costs nothing more.
 const btnWalk = $('btn-walk'), walkCv = $('walk3d');
 let walk = null, walking = false, walkLoading = false;
+// following: Watch has come down to follow somebody, and nobody is steering. walkedByHand: somebody has walked, so the
+// view from above shows their walker. walkBroken: 3D will not start here (no WebGL), or is too slow to watch.
+let following = false, walkedByHand = false, walkBroken = false;
 const scene3 = {
   WW, WH, CELL, GW, GH, still,
   items: () => items, people: () => people, dogs: () => dogs, cats: () => cats, herd: () => herd, fox: () => fox,
@@ -2828,23 +2838,33 @@ const scene3 = {
   view2d: () => ({ x: cam.x + LW / 2, y: cam.y + LH / 2, LW, LH, PX }),
   lookAt(x, y) { cam.x = x - LW / 2; cam.y = y - LH / 2; clampCam(); }
 };
-async function walkOn(yes) {
+// With `follow` (somebody to follow), it is Watch going down for a while: nothing is said, Watch goes on, and nobody
+// is steered.
+async function walkOn(yes, follow = null) {
   if (yes === walking || walkLoading) return;
   if (yes && !walk) {
-    walkLoading = true; say('Lacing up boots...', 4000);
+    walkLoading = true;
+    if (!follow) say('Lacing up boots...', 4000);
     try { const m = await import('./walk/world3d.js'); walk = m.makeWorld3D(scene3, walkCv); }
-    catch (e) { console.error(e); say('The way in would not open.', 4000); walkLoading = false; return; }
+    catch (e) { console.error(e); walkBroken = true; if (!follow) say('The way in would not open.', 4000); walkLoading = false; return; }
     walkLoading = false;
+    if (follow && !watching) return;                    // the scene was taken back while it loaded
   }
-  if (yes && watching) watch(false);
+  if (yes && watching && !follow) watch(false);
+  const was = following;
+  following = !!(yes && follow);
+  if (yes && !follow) walkedByHand = true;
   walking = yes;
   document.body.classList.toggle('walking', yes);
-  btnWalk.setAttribute('aria-pressed', String(yes));
+  btnWalk.setAttribute('aria-pressed', String(yes && !following));
   held.clear(); cur.on = false; drag = null; stringing = null;
-  if (yes) { walk.enter(); walkCv.focus(); say('Out for a walk.', 2500); }
-  else { walk.leave(); cv.focus(); say('Back above the clearing.', 3000); }
+  if (yes) { walk.enter({ follow }); if (!follow) { walkCv.focus(); say('Out for a walk.', 2500); } }
+  else { walk.leave(); cv.focus(); if (!was) say('Back above the clearing.', 3000); }
 }
-btnWalk.addEventListener('click', () => { Snd.tick(); walkOn(!walking); });
+// (while Watch is following somebody, Walk takes the scene back and goes for a walk of your own, there)
+btnWalk.addEventListener('click', () => { Snd.tick(); if (following) watch(false); walkOn(!walking); });
+// and a touch on the picture takes it back, as a touch on the snow does from above
+walkCv.addEventListener('pointerdown', () => { if (watching) watch(false); });
 window.addEventListener('keydown', ev => { if (walking && ev.key === 'Escape' && !document.pointerLockElement) { ev.preventDefault(); walkOn(false); } });
 
 /* ---------- go ---------- */
@@ -2873,6 +2893,7 @@ if (Worlds.many()) say(Worlds.name() + '.', 4000);
 if (import.meta.env.DEV) window.diorama = {
   // walk in 3D (true), come back up (false); with no answer, where the walker is and what the 3D view is doing
   walk: async yes => { if (yes !== undefined) await walkOn(!!yes); return walk && walking ? walk.info() : null; },
+  stroll: () => kiosk.strollSoon(),                     // while watching: go down and follow somebody at the next chance
   get walk3d() { return walk; },
   // where a world pixel is on the page right now, in CSS pixels
   toPage(x, y) { const r = cv.getBoundingClientRect(); return [r.left + (x - camX + 0.5) * PX, r.top + (y - camY + 0.5) * PX]; },

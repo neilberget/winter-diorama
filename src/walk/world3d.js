@@ -321,12 +321,30 @@ export function makeWorld3D(G, canvas) {
   /* ---------- the walker, and the camera that follows them ---------- */
   let yaw = 0, pitch = 0.47, dist = 150;                    // the camera: which way it looks, how far down, how far back
   let swoop = null;                                       // coming down out of the view from above, or going back up
+  // Watch comes down now and then to follow one of the villagers about (src/kiosk.js): then the camera trails them,
+  // nobody is steered, and the walker stays wherever they were (if anyone ever went for a walk at all).
+  let follow = null, snap = false;
   const walker = makeWalker(G, { DZ });
   const target = new THREE.Vector3();
+  function trail(dt) {
+    const e = follow, gy = standing(e.x, e.y), tx = e.x, ty = heightAt(e.x, gy) + 8 + (e.z || 0), tz = gy * DZ;
+    const k = snap ? 1 : Math.min(1, dt * 2.5);      // eased, so a change of subject is a pan and not a cut, and steps of a whole pixel do not judder
+    snap = false;
+    target.set(target.x + (tx - target.x) * k, target.y + (ty - target.y) * k, target.z + (tz - target.z) * k);
+    // round behind them, slowly, while they are going somewhere; a slow drift round them while they stand
+    const r = recs.get(e);
+    if (r && now - (r.moving || -9) < 0.5) {
+      let dd = Math.atan2(-r.fx, -r.fy * DZ) - yaw;
+      while (dd > Math.PI) dd -= Math.PI * 2;
+      while (dd < -Math.PI) dd += Math.PI * 2;
+      yaw += dd * Math.min(1, dt * 0.45);
+    } else yaw += dt * 0.035;
+  }
   function aim(dt) {
-    target.set(walker.x, heightAt(walker.x, walker.y) + 9, walker.y * DZ);
+    if (follow) trail(dt);
+    else target.set(walker.x, heightAt(walker.x, walker.y) + 9, walker.y * DZ);
     // drifts round behind the walker while they walk, unless you are looking round yourself
-    if (walker.moving && !dragging && walker.ahead !== null && now - lookedAt > 1.2) {
+    if (!follow && walker.moving && !dragging && walker.ahead !== null && now - lookedAt > 1.2) {
       let want = walker.ahead, dd = want - yaw;
       while (dd > Math.PI) dd -= Math.PI * 2;
       while (dd < -Math.PI) dd += Math.PI * 2;
@@ -356,7 +374,7 @@ export function makeWorld3D(G, canvas) {
   /* ---------- pointer and keys ---------- */
   let dragging = null, lookedAt = -9, now = 0;
   canvas.addEventListener('pointerdown', ev => {
-    if (!on) return;
+    if (!on || follow) return;
     canvas.setPointerCapture(ev.pointerId);
     dragging = { x: ev.clientX, y: ev.clientY, moved: 0, id: ev.pointerId };
     canvas.style.cursor = 'grabbing';
@@ -376,7 +394,7 @@ export function makeWorld3D(G, canvas) {
   };
   canvas.addEventListener('pointerup', letGo);
   canvas.addEventListener('pointercancel', letGo);
-  canvas.addEventListener('wheel', ev => { if (!on) return; ev.preventDefault(); dist = Math.max(40, Math.min(460, dist * Math.exp(ev.deltaY * 0.0012))); }, { passive: false });
+  canvas.addEventListener('wheel', ev => { if (!on || follow) return; ev.preventDefault(); dist = Math.max(40, Math.min(460, dist * Math.exp(ev.deltaY * 0.0012))); }, { passive: false });
   // A tap: on someone or something, go and touch it; on the snow, walk there.
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
   function tapAt(cx, cy) {
@@ -395,7 +413,7 @@ export function makeWorld3D(G, canvas) {
   const keys = new Set();
   const KEYS = { w: 'f', arrowup: 'f', s: 'b', arrowdown: 'b', a: 'l', arrowleft: 'l', d: 'r', arrowright: 'r' };
   window.addEventListener('keydown', ev => {
-    if (!on || ev.metaKey || ev.ctrlKey || ev.altKey || ev.target instanceof HTMLInputElement) return;
+    if (!on || follow || ev.metaKey || ev.ctrlKey || ev.altKey || ev.target instanceof HTMLInputElement) return;
     const k = ev.key.toLowerCase();
     if (KEYS[k]) { keys.add(KEYS[k]); ev.preventDefault(); }
     else if (k === 'shift') keys.add('run');
@@ -444,11 +462,11 @@ export function makeWorld3D(G, canvas) {
     scene.fog.color.copy(col); paintSky(li, col);
     const mist = G.sky.mist || 0;
     scene.fog.near = 320 * (1 - 0.8 * mist); scene.fog.far = FAR * (1 - 0.6 * mist);
-    // lamps and windows, the nearest to the walker
-    const Lk = li.L;
+    // lamps and windows, the nearest to whoever the camera is on
+    const Lk = li.L, fx = target.x, fy = target.z / DZ;
     lampList.length = 0;
     if (Lk > 0.01) for (const l of G.lights(t)) lampList.push(l);
-    lampList.sort((a, b) => Math.hypot(a.x - walker.x, (a.y - walker.y) * DZ) - Math.hypot(b.x - walker.x, (b.y - walker.y) * DZ));
+    lampList.sort((a, b) => Math.hypot(a.x - fx, (a.y - fy) * DZ) - Math.hypot(b.x - fx, (b.y - fy) * DZ));
     for (let i = 0; i < LAMPS; i++) {
       const p = lamps[i], l = lampList[i];
       if (!l) { p.intensity = 0; continue; }
@@ -486,7 +504,7 @@ export function makeWorld3D(G, canvas) {
   function frame(dt) {
     now += dt; frameNo++;
     fit();
-    walker.update(dt, keys, yaw, dragging);
+    if (!follow) walker.update(dt, keys, yaw, dragging);
     aim(dt);
     const t = G.clock();
     lit = light(t);
@@ -499,7 +517,7 @@ export function makeWorld3D(G, canvas) {
     const fox = G.fox();
     if (fox) placeMover(fox, 'beast', now);
     for (const o of G.others()) if (o.img) placeMover(o, o.who !== undefined && o.pose ? 'person' : o.dir ? 'beast' : 'thing', now);
-    placeMover(walker.me, 'person', now);
+    if (!follow) placeMover(walker.me, 'person', now);
     for (const b of backdrop) if (b.userData.card) b.rotation.y = yaw;
     for (const [e, r] of recs) {
       if (r.seen !== frameNo) drop(e);
@@ -516,22 +534,29 @@ export function makeWorld3D(G, canvas) {
   }
 
   return {
-    enter() {
+    // o.follow: somebody to follow about, for Watch, instead of a walker to steer
+    enter(o = {}) {
       on = true; size = '';
-      walker.arrive(G.view2d());
-      yaw = 0; pitch = 0.47; dist = 150;
+      follow = o.follow || null; snap = true;
+      if (follow) { yaw = 0; pitch = 0.4; dist = 125; trail(0); }
+      else { walker.arrive(G.view2d()); yaw = 0; pitch = 0.47; dist = 150; }
       paintGround(0, true);
       const high = above();
       swoop = { down: true, t0: now, secs: G.still ? 0.01 : 1.6, high };
     },
     leave() {
       on = false; keys.clear();
-      G.lookAt(walker.x, walker.y - 10);
+      if (follow) G.lookAt(follow.x, follow.y - 10); else G.lookAt(walker.x, walker.y - 10);
+      follow = null;
     },
+    // follow somebody else (eased over to them)
+    follow(e) { if (e) follow = e; },
+    following: () => follow,
+    fps: () => fps,
     frame,
     me: walker.me,                                       // (the view from above shows them too, standing where they left off)
     info: () => ({ x: Math.round(walker.x), y: Math.round(walker.y), yaw: +yaw.toFixed(2), pitch: +pitch.toFixed(2), dist: Math.round(dist), fps: Math.round(fps),
-      shown: recs.size, models: [...recs.values()].filter(r => r.kind === 'model').length, queued: queue.length, doing: walker.doing() }),
+      following: follow ? follow.name || '?' : null, shown: recs.size, models: [...recs.values()].filter(r => r.kind === 'model').length, queued: queue.length, doing: walker.doing() }),
     // for scripts: put the camera somewhere, and the walker
     pose(o) { swoop = null; if (o.yaw !== undefined) yaw = o.yaw; if (o.pitch !== undefined) pitch = o.pitch; if (o.dist !== undefined) dist = o.dist; if (o.x !== undefined) walker.put(o.x, o.y); lookedAt = now; },
     walkTo: (x, y) => walker.goTo(x, y, null),
