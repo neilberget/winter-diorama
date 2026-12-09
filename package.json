@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "snap": "node tools/snap.mjs",
+    "zoom": "node tools/zoom.mjs",
     "village": "node tools/village.mjs",
     "worlds": "node tools/worlds.mjs",
     "purse": "node tools/purse.mjs",

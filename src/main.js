@@ -2223,11 +2223,13 @@ function render() {
 }
 
 /* ---------- camera ---------- */
-// The view may slide a little past the world's edge so nothing ends up stuck under the controls.
+// The view may slide a little past the world's edge so nothing ends up stuck under the controls. The controls stay the
+// same size on the page whatever the zoom, so the margins are scaled by it (at the usual distance they are as they were).
 function clampCam() {
-  const fit = (v, view, world, lo, hi) => world + lo + hi <= view ? (world - view) / 2 : clamp(v, -lo, world - view + hi);
-  cam.x = fit(cam.x, LW, WW, 12, 12);
-  cam.y = fit(cam.y, LH, WH, 34, 84);
+  const fit = (v, view, world, lo, hi) => world + lo + hi <= view || world <= view ? (world - view) / 2 : clamp(v, -lo, world - view + hi);    // (zoomed right out, the whole map sits in the middle)
+  const z = basePX / PX;
+  cam.x = fit(cam.x, LW, WW, 12 * z, 12 * z);
+  cam.y = fit(cam.y, LH, WH, 34 * z, 84 * z);
   camX = Math.round(cam.x); camY = Math.round(cam.y);
   // The scene is only ever drawn at whole pixels, which makes a slow glide judder. So while the view moves on its own
   // the canvas itself is slid by the part of a pixel left over, a device pixel at a time (layout gives it one to spare).
@@ -2239,12 +2241,43 @@ function clampCam() {
 let slip = 0, slid = '', DPR = 1;
 function panBy(dx, dy) { cam.x += dx; cam.y += dy; clampCam(); }
 
+// Zoom. `zoomTo` is the CSS px per art pixel the player has asked for (0 until they do); `layout` snaps it to a whole number
+// of device pixels, so a pinch moves smoothly through it and the picture only changes when the next step is reached.
+// Whatever is under (px, py) on the page stays there; with no point given, the middle of the view.
+let zoomTo = 0, zoomLo = 1, zoomHi = 8, basePX = 2.5;
+function zoomBy(k, px, py) {
+  if (watching || walking) return;
+  const st = stage.getBoundingClientRect();
+  if (px == null) { px = st.left + st.width / 2; py = st.top + st.height / 2; }
+  let r = cv.getBoundingClientRect();
+  const ax = cam.x + (px - r.left) / PX, ay = cam.y + (py - r.top) / PX, was = PX;
+  const cx = r.left + cur.x * PX, cy = r.top + cur.y * PX;                 // the pointer, on the page
+  zoomTo = clamp((zoomTo || PX) * k, zoomLo, zoomHi);
+  if (clamp(Math.round(zoomTo * DPR) / DPR, zoomLo, zoomHi) === was) return;      // not yet at the next step
+  layout();
+  r = cv.getBoundingClientRect();
+  cam.x = ax - (px - r.left) / PX; cam.y = ay - (py - r.top) / PX; clampCam();
+  cur.x = (cx - r.left) / PX; cur.y = (cy - r.top) / PX;
+}
+// One step in or out, for the keys: at least a device pixel, and about a quarter when the pixels are big.
+function zoomStep(dir, px, py) {
+  if (watching || walking) return;
+  const n = Math.round(PX * DPR), to = dir > 0 ? Math.max(n + 1, Math.round(n * 1.25)) : Math.min(n - 1, Math.round(n / 1.25));
+  zoomTo = PX;
+  zoomBy(to / n, px, py);
+}
+
 function layout() {
   const r = stage.getBoundingClientRect();
   const vw = r.width > 10 ? r.width : 800, vh = r.height > 10 ? r.height : 600;
   const dpr = window.devicePixelRatio || 1;
   const want = clamp(Math.sqrt(vw * vh) / 400, 2, watching ? 6 : 3);     // about 2.5 CSS px per art pixel on a laptop; closer in on a big screen that is only being watched
-  PX = Math.max(1, Math.round(want * dpr)) / dpr;          // a whole number of device pixels, so the art stays crisp
+  basePX = Math.max(1, Math.round(want * dpr)) / dpr;      // a whole number of device pixels, so the art stays crisp
+  // How far the player may zoom: out until the whole map (with the margins clampCam allows) is in view, in to 8 CSS px.
+  zoomLo = Math.max(1, Math.floor(Math.min(vw / (WW + 24), vh / (WH + 118)) * dpr)) / dpr;
+  zoomHi = Math.max(basePX, Math.round(8 * dpr) / dpr);
+  if (zoomTo) zoomTo = clamp(zoomTo, zoomLo, zoomHi);
+  PX = watching || !zoomTo ? basePX : clamp(Math.round(zoomTo * dpr) / dpr, zoomLo, zoomHi);    // Watch keeps its own distance
   DPR = dpr;
   const oldW = LW, oldH = LH;
   slip = watching && !still ? 1 : 0;                       // a pixel to spare all round while the view glides (see clampCam)
@@ -2365,6 +2398,7 @@ function toArt(ev) {
 let drag = null;                                         // { mode: 'plant' | 'pan' | 'pan2' | 'pending' | 'idle', ... }
 const touches = new Map();
 const centroid = () => { let x = 0, y = 0; for (const p of touches.values()) { x += p[0]; y += p[1]; } return [x / touches.size, y / touches.size]; };
+const spread = () => { const [a, b] = touches.values(); return Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1])); };
 function setCursor() {
   cv.style.cursor = drag && drag.mode === 'pan' ? 'grabbing' : tool === 'move' ? 'grab' : (tool === 'shovel' || (cur.on && signAt(wx(), wy()))) ? 'pointer' : 'crosshair';
 }
@@ -2427,7 +2461,7 @@ cv.addEventListener('pointerdown', ev => {
     // one finger places (or pans with the Move tool); two fingers always pan
     touches.set(ev.pointerId, [ev.clientX, ev.clientY]);
     cur.on = false;
-    if (touches.size >= 2) { drag = { mode: 'pan2', last: centroid() }; return; }
+    if (touches.size >= 2) { drag = { mode: 'pan2', last: centroid(), d: spread() }; return; }
     drag = tool === 'move' ? { mode: 'pan', lx: ev.clientX, ly: ev.clientY } : { mode: 'pending', x0: ev.clientX, y0: ev.clientY, ax: cur.x, ay: cur.y };
     capture(ev);
     return;
@@ -2448,8 +2482,9 @@ cv.addEventListener('pointermove', ev => {
   if (ev.pointerType === 'touch') { if (touches.has(ev.pointerId)) touches.set(ev.pointerId, [ev.clientX, ev.clientY]); }
   else cur.on = true;
   if (drag && drag.mode === 'pan2') {
-    const c = centroid();
-    panBy(-(c[0] - drag.last[0]) / PX, -(c[1] - drag.last[1]) / PX);
+    const c = centroid(), d = spread();
+    panBy(-(c[0] - drag.last[0]) / PX, -(c[1] - drag.last[1]) / PX);     // two fingers pan, and pinch to zoom
+    if (Math.abs(Math.log(d / drag.d)) > 0.01) { zoomBy(d / drag.d, c[0], c[1]); drag.d = d; }
     drag.last = c;
     return;
   }
@@ -2490,9 +2525,20 @@ cv.addEventListener('wheel', ev => {
   ev.preventDefault();
   if (watching) return;
   const k = ev.deltaMode === 1 ? 16 : 1;
+  // a pinch on a trackpad comes as the wheel with Ctrl held (in Chrome, Firefox and Edge), as does Ctrl or Cmd with a mouse wheel
+  if (ev.ctrlKey || ev.metaKey) { zoomBy(Math.exp(-clamp(ev.deltaY * k, -30, 30) * 0.01), ev.clientX, ev.clientY); return; }
   if (ev.shiftKey && !ev.deltaX) panBy(ev.deltaY * k / PX, 0);
   else panBy(ev.deltaX * k / PX, ev.deltaY * k / PX);
 }, { passive: false });
+// Safari has a pinch of its own, and sends no wheel for it
+let pinchWas = 1;
+cv.addEventListener('gesturestart', ev => { ev.preventDefault(); pinchWas = 1; });
+cv.addEventListener('gesturechange', ev => {
+  ev.preventDefault();
+  if (watching || !ev.scale) return;
+  zoomBy(ev.scale / pinchWas, ev.clientX, ev.clientY); pinchWas = ev.scale;
+});
+cv.addEventListener('gestureend', ev => ev.preventDefault());
 cv.addEventListener('keydown', ev => {
   const step = ev.shiftKey ? 24 : 6;
   const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[ev.key];
@@ -2516,6 +2562,7 @@ window.addEventListener('keydown', ev => {
   if (walking || ev.target instanceof HTMLInputElement || ev.metaKey || ev.ctrlKey || ev.altKey) return;
   const k = ev.key.toLowerCase();
   if (k in PANKEY) { held.add(k); return; }
+  if (k === '+' || k === '=' || k === '-' || k === '_') { const r = cv.getBoundingClientRect(); zoomStep(k === '+' || k === '=' ? 1 : -1, cur.on ? r.left + cur.x * PX : null, cur.on ? r.top + cur.y * PX : null); return; }
   const n = (parseInt(ev.key, 10) + 9) % 10;              // 1 to 9, then 0 for the tenth
   if (n >= 0 && n < Math.min(10, toolBtns.length)) chooseTool(toolBtns[n].dataset.tool);
 });
@@ -2835,7 +2882,7 @@ const scene3 = {
   tread: (m, ox, oy) => tread(m, ox, oy), route: (m, x, y) => routeTo(m, x, y),
   owned, say: (t, ms) => say(t, ms), Snd,
   start: () => ({ x: (bb.x0 + bb.x1) / 2, y: (bb.y0 + bb.y1) / 2 + 30 }),
-  view2d: () => ({ x: cam.x + LW / 2, y: cam.y + LH / 2, LW, LH, PX }),
+  view2d: () => ({ x: cam.x + LW / 2, y: cam.y + LH / 2, LW, LH, PX: basePX }),     // (the 3D view's pixels follow the usual size, not the zoom)
   lookAt(x, y) { cam.x = x - LW / 2; cam.y = y - LH / 2; clampCam(); }
 };
 // With `follow` (somebody to follow), it is Watch going down for a while: nothing is said, Watch goes on, and nobody
@@ -2897,6 +2944,8 @@ if (import.meta.env.DEV) window.diorama = {
   get walk3d() { return walk; },
   // where a world pixel is on the page right now, in CSS pixels
   toPage(x, y) { const r = cv.getBoundingClientRect(); return [r.left + (x - camX + 0.5) * PX, r.top + (y - camY + 0.5) * PX]; },
+  zoom: () => ({ PX, base: basePX, lo: zoomLo, hi: zoomHi, to: +zoomTo.toFixed(3) }),
+  view2d: () => ({ camX, camY, LW, LH }),
   // centre the view on a world pixel
   lookAt(x, y) { cam.x = x - LW / 2; cam.y = y - LH / 2; clampCam(); },
   info: () => ({ items: items.map(i => i.type + ':' + i.form), flakes, plots: nClaimed, day: sky.day, unlocked: [...unlocked], earned: { ...earned }, villagers: people.length, birds: birds.length, market: marketOn(), tits: tits.length, tracks: tracks.length, lamps: lanterns.filter(l => l.form === 'post').map(l => l.out ? 0 : 1).join(''), fox: !!fox, pathCells: pathN, found: found.size, time: +time.toFixed(2), deer: herd.length, dogs: dogs.filter(d => !d.hide).length,
