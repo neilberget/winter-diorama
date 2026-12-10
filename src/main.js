@@ -2,7 +2,7 @@
 // Things you place bring the scene to life (a cabin brings a villager, pines bring birds, enough trees bring a fox),
 // that life earns snowflakes, and snowflakes buy new kinds of things and more land.
 import { mk, R, disc, hash2, fbm, bayer, css, mix, clamp, tag, text, textW } from './util.js';
-import { FOXI, BIRD, TIT, hillD, onHill, hillAt, hillTorch, HILL_TORCH, pondD, pondR, PRX, PRY, springD, SRX, SRY, ICONS, FLAKE_URL, SIGN, SIGN_ON, FIND_PIC, TREE_KINDS, TRADES, look, person, dog, deer, cat, hare, bear, squirrel, sled, horse, flames, stock as stockPic } from './sprites.js';
+import { FOXI, BIRD, TIT, hillD, onHill, hillAt, hillTorch, HILL_TORCH, pondD, pondR, PRX, PRY, springD, SRX, SRY, ICONS, FLAKE_URL, SIGN, SIGN_ON, FIND_PIC, TREE_KINDS, TRADES, look, person, dog, deer, cat, hare, bear, squirrel, sled, yuleLoad, horse, flames, stock as stockPic } from './sprites.js';
 import { STYLES, STYLE_NAMES, LIGHT_SETS, LIGHT_NAMES, SAIL_N, SAIL_R, sails, panes, openDoor } from './cabins.js';
 import { WORKS, workForm, BELL, BARN_LAMP, STALLS, BENCHES, FORGE, stall, bench } from './works.js';
 import { makeFolk } from './folk.js';
@@ -54,6 +54,7 @@ const SPEC = {
   fort:     { rx: 14, ry: 5, cy: -2, max: 2 },
   gifts:    { rx: 5,  ry: 2, cy: -1, max: 12 },
   board:    { rx: 7,  ry: 3, cy: -1, max: 1 },                // the notice board
+  yule:     { rx: 7,  ry: 3, cy: -1, max: 1 },                // the midwinter tree
   spring:   { rx: 26, ry: 14, cy: 0, max: 1 },
   // built by the village as a whole (src/works.js); the footprint leaves room to work round it
   belfry:   { rx: 16, ry: 8,  cy: -3, max: 1 },
@@ -118,6 +119,10 @@ let bury = 0;                                            // and how far the snow
 // provided before now (and so was thanked for); and what has been sent for, each with the day it is for.
 let posted = {}, sent = {};
 const granted = new Set();
+// Midwinter (see "midwinter" below): the day the next one falls on, the day the last one was kept, and in a show
+// whether this is the one it ends on (`last`) and whether that is over (`spent`).
+const MID_FIRST = 9, MID_EVERY = 12;
+let mid = { day: MID_FIRST, done: -1, last: false, spent: false };
 let worldN = 1 + Math.floor(rand() * 1e6);                // this world's own number: decides what lies under its snow, and which nights are which
 let flakes = 0, best = 0, dirty = false;
 const FIRST_PAID = 10;                                   // how many placements earn a snowflake of their own
@@ -623,6 +628,7 @@ function changed() {
   for (const it of items) if (it.lights && canLight(it)) LIGHTS.push(it.box ? { x: it.x, y: it.y + 3, rx: (it.box.w >> 1) + 10, ry: 13, c: bulbGlow(it.lights, 0.3) } : { x: it.x, y: it.y, rx: it.form === 'ancient' ? 28 : 20, ry: it.form === 'ancient' ? 14 : 10, c: bulbGlow(it.lights, 0.36) });
   strings = strings.filter(strand);
   for (const s of strings) LIGHTS.push({ x: s.mx, y: s.my, rx: Math.max(14, s.img.width * 0.5), ry: 9, c: bulbGlow(s.set, 0.26) });
+  for (const it of items) if (it.type === 'yule' && it.form === 'lit') LIGHTS.push({ x: it.x, y: it.y + 2, rx: 50, ry: 25, c: [206, 146, 52] });      // the midwinter tree, every candle on it
   for (const it of works) if (it.type === 'belfry' && it.form === 'built') LIGHTS.push({ x: it.x, y: it.y + 2, rx: 26, ry: 13, c: [120, 82, 26] });      // the lamp in the belfry
   for (const it of works) if (it.type === 'square' && it.form === 'built') LIGHTS.push({ x: it.x, y: it.y + 1, rx: 54, ry: 27, c: [200, 138, 40] });      // the lamp on the fountain
   for (const it of works) if (it.form === 'built' && SHOPS.includes(it.type) && it.type !== 'smithy') LIGHTS.push({ x: it.x + it.stand[0], y: it.y + 5, rx: it.type === 'inn' ? 34 : 24, ry: it.type === 'inn' ? 15 : 12, c: [136, 90, 26] });      // the lamp at a shop's door
@@ -779,10 +785,11 @@ function onLand(type, x, y) {
   const s = SPEC[type], cy = y + s.cy;
   return owned(x - s.rx, cy) && owned(x + s.rx, cy) && owned(x, cy - s.ry) && owned(x, cy + s.ry);
 }
-function canPlace(type, x, y) {
+function canPlace(type, x, y, but) {
   if (!onLand(type, x, y)) return false;
   const s = SPEC[type];
   for (const it of items) {
+    if (it === but) continue;
     const o = SPEC[it.type];
     const dx = (x - it.x) / (s.rx + o.rx), dy = (y + s.cy - it.y - o.cy) / (s.ry + o.ry);
     if (dx * dx + dy * dy < 1) return false;
@@ -1022,7 +1029,7 @@ function save() {
   if (closing) return false;                               // a show starting over: its scene is gone, and must stay gone
   try {
     localStorage.setItem(Worlds.key, JSON.stringify({
-      v: 1, flakes, best, seedN, housed, time, seen, world: worldN, shown: Math.round(showFor) || undefined, sky: sky.keep(), wonders: wonders.keep(), sleigh: sleigh.keep(), unlocked: [...unlocked], claimed: [...claimed], posted, granted: [...granted], sent,
+      v: 1, flakes, best, seedN, housed, time, seen, world: worldN, shown: Math.round(showFor) || undefined, sky: sky.keep(), wonders: wonders.keep(), sleigh: sleigh.keep(), unlocked: [...unlocked], claimed: [...claimed], posted, granted: [...granted], sent, mid: { day: mid.day, done: mid.done, last: mid.last || undefined, spent: mid.spent || undefined },
       // (a cabin adds which design it is and who lives there; a tree its kind, if one was chosen; anything, the lights strung on it)
       items: items.map(i => [i.type, i.x, i.y, i.seed, i.form, Math.round(i.age), i.uses, ...(i.type === 'cabin' ? [{ style: i.style, folk: i.folk, toys: i.toys, lights: i.lights || undefined }] : i.style !== undefined || i.lights ? [{ style: i.style, lights: i.lights || undefined }] : [])]), found: [...found],
       strings: strings.map(s => [items.indexOf(s.a), items.indexOf(s.b), s.set]),
@@ -1069,6 +1076,8 @@ function load() {
     for (const k in d.sent || {}) if (SEND[k]) sent[k] = d.sent[k] | 0;
     showFor = +d.shown || 0;
     sky.restore(d.sky); wonders.restore(d.wonders); sleigh.restore(d.sleigh);
+    // (a scene from before there was a midwinter has one a few days off)
+    if (d.mid) mid = { day: d.mid.day | 0, done: d.mid.done === undefined ? -1 : d.mid.done | 0, last: !!d.mid.last, spent: !!d.mid.spent }; else mid.day = Math.max(MID_FIRST, sky.day + 4);
     syncPathGrid();
     for (const n of d.drift || []) { const i = (n / 8) | 0; if (pathNear[i]) setDrift(i, (n & 7) / 7); }
     return true;
@@ -1158,9 +1167,49 @@ const folk = makeFolk({
   nextPerson: () => housed++, later: fn => setTimeout(fn, 0),
   routeTo, pace, tread, earn: (n, x, y) => earn(n, x, y, 'people'), say, moment, burst, pan, blocked, onPath, yardSpot, setWood, relook: applyLook,
   storm: () => sky.storm, snowing: () => sky.fall, settling: () => sky.settling(), aurora: () => sky.aurora, dogs: () => dogs,
-  sleigh: () => sleigh, tonight: () => wonders.tonight('carols') ? 'carols' : '', earlyBed: () => wonders.earlyBed(), carolled: () => wonders.carolled(),
+  sleigh: () => sleigh, tonight: () => wonders.tonight('carols') && !(toMid() === 0 && yuleOf()) ? 'carols' : '', earlyBed: () => wonders.earlyBed(), carolled: () => wonders.carolled(),
   notice: () => { const b = boardOf(); return b && b.due ? b : null; }, pin: (b, v) => pin(b, v), sent: k => sent[k] === sky.day, fireworks: () => fw,
   seen: k => found.has('moment:' + k) || found.has(k), buriedNear: (x, y, r) => wonders.buriedNear(x, y, r), unearth: (s, dog) => wonders.unearth(s, dog),
+  // midwinter (below): how many days to go, the tree if it is up, whether tonight's has been kept, whether the tree is due to come down
+  mid: () => { const y = yuleOf(); return { to: toMid(), tree: y, held: mid.done === sky.day, down: !!y && yuleDown() }; },
+  // where the tree goes: in the square beside the fountain, if there is one; or else by the notice board, or the middle of the houses
+  yuleSpot() {
+    const sq = works.find(w => w.type === 'square' && w.form === 'built'), b = boardOf();
+    if (sq) for (const dx of worldN % 2 ? [15, -15] : [-15, 15]) if (canPlace('yule', sq.x + dx, sq.y + 8, sq)) return { x: sq.x + dx, y: sq.y + 8 };
+    if (b) return this.siteSpot('yule', clamp(b.x + (worldN % 2 ? 22 : -22), 20, WW - 20), b.y + 5, 120);
+    return cabins.length ? this.siteSpot('yule', cabins.reduce((n, c) => n + c.x, 0) / cabins.length, cabins.reduce((n, c) => n + c.y, 0) / cabins.length + 18, 140) : null;
+  },
+  makeYule(x, y) {
+    const sq = works.find(w => w.type === 'square' && w.form === 'built' && Math.abs(x - w.x) < SPEC.square.rx && Math.abs(y - w.y) < SPEC.square.ry);
+    if (counts.yule || !canPlace('yule', x, y, sq)) return null;
+    const it = makeItem('yule', x, y, seedN++, still ? -9 : clock);
+    changed();
+    kiosk.note(it.x, it.y - 16, 6);
+    return it;
+  },
+  dress(it) {
+    it.uses++; dirty = true;
+    if (it.uses >= 6) { setForm(it, 'dressed'); changed(); } else applyLook(it);
+  },
+  takeYule(it) { it.dead = true; items.splice(items.indexOf(it), 1); burst(it.x, it.y, 8); Snd.remove(pan(it.x)); changed(); },
+  riteBegan(r) {
+    say('It is midwinter. Lanterns are being lit.', 7000);
+    kiosk.note(r.x, r.y - 10, 8);
+    if (following) walkOn(false);                        // (Watch, down among them: back up, to where the whole line can be seen)
+  },
+  // the lanterns have reached the tree: every candle on it, the bell if there is one, and that is midwinter kept
+  lightYule(it, n) {
+    setForm(it, 'lit'); changed();
+    if (!still) for (let k = 0; k < 26; k++) sparks.push({ x: it.x + (rand() - 0.5) * 16, y: it.y - 6 - rand() * 30, vx: (rand() - 0.5) * 10, vy: -4 - rand() * 12, age: 0, life: 0.9 + rand() * 1.4 });
+    Snd.glint(pan(it.x));
+    const bell = works.find(w => w.type === 'belfry' && w.form === 'built');
+    if (bell && !bell.toll) bell.toll = { n: 3, t: 0.8 };
+    say('The midwinter tree is lit.', 7000);
+    mid.done = sky.day; mid.day = sky.day + MID_EVERY; dirty = true;
+    earn(Math.min(30, 4 + n), it.x, it.y - it.h - 4, 'people');
+    kiosk.note(it.x, it.y - 16, 9);
+  },
+  midOver(kept) { if (mid.last && kept) { mid.spent = true; dirty = true; } },
   // the snowed-up stretches of path near a cabin's door
   drifts(c) {
     const x0 = c.x + c.dx, y0 = c.y + 5, out = [];
@@ -1300,7 +1349,8 @@ const kiosk = makeKiosk({
   // already; stroll(null) comes back up
   stroll(v) { if (!v) { if (following) walkOn(false); } else if (following) walk.follow(v); else walkOn(true, v); },
   strolling: () => following ? 'on' : walkLoading ? 'loading' : '',
-  canStroll: () => !walkBroken && !closing && !fw,
+  canStroll: () => !walkBroken && !closing && !fw && !folk.rite(),
+  rite: () => folk.rite(),
   called: v => called(v),
   // the notice board: what can be sent for just now (and afforded), and sending for it
   fireworks: () => fw, sendable: () => !boardOf() ? [] : Object.keys(SEND).filter(k => !(k in sent) && !SEND[k].no() && flakes >= SEND[k].cost).map(k => ({ k, cost: SEND[k].cost })), sendFor: k => !sendFor(k),
@@ -1496,7 +1546,7 @@ function drawFireworks() {
 }
 
 // The board itself, to read: the notices, each a slip of paper with who signed it, and under them what can be sent for.
-const boardEl = $('board'), boardWants = $('board-wants'), boardSends = $('board-sends'), boardSay = $('board-say');
+const boardEl = $('board'), boardWants = $('board-wants'), boardSends = $('board-sends'), boardSay = $('board-say'), boardMid = $('board-mid');
 let wantsKey = null;
 const sendBtns = Object.keys(SEND).map(k => {
   const li = document.createElement('li'), b = document.createElement('button'), words = document.createElement('span'), name = document.createElement('b'), line = document.createElement('small'), price = document.createElement('span');
@@ -1507,6 +1557,8 @@ const sendBtns = Object.keys(SEND).map(k => {
   return { k, b, line, price, was: '' };
 });
 function refreshBoard() {
+  const line = midLine();
+  if (boardMid.textContent !== line) { boardMid.textContent = line; boardMid.hidden = !line; }
   const key = Object.keys(posted).map(k => k + posted[k]).join('|');
   if (key !== wantsKey) {
     wantsKey = key;
@@ -1537,6 +1589,50 @@ function showBoard(open) {
 }
 $('board-close').addEventListener('click', () => { Snd.tick(); showBoard(false); });
 window.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !boardEl.hidden) showBoard(false); });
+
+/* midwinter: a count of days to one night, and what the village makes of it */
+// One night in twelve is midwinter (the first comes sooner). The board counts the days. Two days before, somebody
+// brings in a tree and stands it in the square, or by the board where there is no square; it is dressed by whoever
+// is passing; and on the night everyone who is up walks to it in a line with lanterns, and it is lit (src/folk.js
+// has all of that: `rite`). It is lit again the next evening, and then it comes down. Nothing is kept but the
+// day (`mid`) and the tree, which is an item like the board. A night of storm puts it off until the next.
+const toMid = () => mid.day - sky.day;
+const yuleOf = () => counts.yule ? items.find(i => i.type === 'yule') : null;
+const yuleDown = () => toMid() > 2 && sky.day >= mid.done + 2;      // its night is two days gone (or never came)
+function midLine() {
+  const n = toMid();
+  if (cabins.length < 2 || n > MID_EVERY) return '';
+  return mid.done === sky.day ? 'It is midwinter.' : n <= 0 ? 'Midwinter is tonight.' : n === 1 ? 'Midwinter is tomorrow.' : 'Midwinter is in ' + COUNT[n] + ' days.';
+}
+let midSaid = -1;
+function midTick() {
+  const y = yuleOf(), n = toMid();
+  if (n > MID_EVERY && !Worlds.show) { mid.day = sky.day + MID_EVERY; dirty = true; }
+  // the day went by without it (nobody about, or the clock was moved): tomorrow if the tree is up, and otherwise once there has been time to fetch one
+  if (n < 0) putOff(y ? 0 : 2);
+  else if (n === 0 && mid.done !== sky.day && time > 19.6 && !folk.rite()) { putOff(1); if (y && cabins.length > 1) say('Midwinter is put off until tomorrow.', 6000); }
+  if (n === 0 && y && cabins.length > 1 && time > 7 && time < 17 && midSaid !== sky.day) { midSaid = sky.day; say('Midwinter is tonight.', 7000); }
+  if (!y) return;
+  // while it stands after its night, the candles are lit again each evening; then somebody takes it down (and if nobody does, it goes)
+  if (y.form !== 'stood' && mid.done >= 0 && n > 2 && !y.by) {
+    const lit = lampsDue(time) && sky.day <= mid.done + 1 && sky.storm < 0.6;
+    if (lit !== (y.form === 'lit')) { setForm(y, lit ? 'lit' : 'dressed'); changed(); }
+  }
+  if (n > 2 && sky.day >= mid.done + 3 && !y.by) { y.dead = true; items.splice(items.indexOf(y), 1); changed(); }
+}
+function putOff(days) {
+  mid.day = sky.day + days; dirty = true;
+  if (mid.last && (mid.puts = (mid.puts || 0) + 1) > 2) mid.spent = true;      // (a show does not wait for ever)
+}
+// A show keeps a midwinter for its last night: at a midnight with about three days left it is set for two days on,
+// and from then the show does not end until it is over (see showOn). One that would fall just before that is let go.
+const SHOW_DAY = 290;                                     // about how long a day lasts, by the clock on the wall
+function showMid() {
+  if (!Worlds.show || !watching || mid.last) return;
+  const left = Worlds.show * 3600 - showFor, n = toMid();
+  if (left < SHOW_DAY * 3.2) { if (n < 0 || n > 2) mid.day = sky.day + 2; mid.last = true; mid.spent = false; dirty = true; }
+  else if (left < SHOW_DAY * 9 && n >= 0 && n <= 3 && !yuleOf()) { mid.day = sky.day + 99; dirty = true; }
+}
 
 // who the pointer is over, if anyone
 const personAt = (x, y) => people.find(v => !v.hide && Math.abs(v.x - x) <= 5 && y >= v.y - 12 && y <= v.y + 2) || null;
@@ -1870,7 +1966,7 @@ function update(dt) {
   for (const m of marks) m.age += dt;
   if (marks.length && marks[0].age > 150) marks.shift();
   lifeT -= dt;
-  if (lifeT <= 0) { lifeT = 2; lifeTick(2 * LIFE_SPEED); noticeTick(); sendTick(); }
+  if (lifeT <= 0) { lifeT = 2; lifeTick(2 * LIFE_SPEED); noticeTick(); sendTick(); midTick(); }
   updateFireworks(dt);
 
   for (const p of trail) p.age += dt;
@@ -1959,7 +2055,7 @@ function gatherLights(t) {
     if (it.form === 'lit') lightsNow.push({ x: it.x, y: it.y - 1, rx: 74 + 2 * Math.sin(t * 8), ry: 37 + Math.sin(t * 8), c: [215 * f, 120 * f, 14 * f], n: 11 });
     else if (it.form === 'embers') lightsNow.push({ x: it.x, y: it.y - 1, rx: 26, ry: 13, c: [120 * f, 44 * f, 8] });
   }
-  for (const v of people) if (!v.hide && (v.held === 'lantern' || v.held === 'pole')) lightsNow.push({ x: v.x + v.dir * 4, y: v.y, rx: 22, ry: 11, c: [140, 90, 26] });
+  for (const v of people) if (!v.hide && (v.held === 'lantern' || v.held === 'pole')) lightsNow.push({ x: v.x + v.dir * 4, y: v.y, rx: 22, ry: 11, c: v.ringed ? [36, 24, 7] : [140, 90, 26] });      // (a crowd of them round the midwinter tree would bleach the snow)
   for (const m of snowmen) if (m.form === 'watchman' && !m.away) lightsNow.push({ x: m.x + 5, y: m.y + 1, rx: 22, ry: 11, c: [128, 86, 26] });      // the lantern he was given
   for (const w of works) if (w.type === 'smithy' && w.form === 'built') { const k = 0.3 + 0.7 * (w.lit || 0); lightsNow.push({ x: w.x - w.ax + FORGE[0], y: w.y + 5, rx: 26, ry: 13, c: [170 * k, 84 * k, 18 * k] }); }      // the forge: banked low, until the smith comes in
   const lamp = sleigh.lamp();
@@ -2257,6 +2353,7 @@ function render() {
     if (e.tow) {                                         // a sled dragged along behind, up a hill
       const s = e.tow, sx = Math.round(s.x), sy = Math.round(s.y);
       drawTinted(ctx, sled(s.dir), sx - 5, sy - 3, col);
+      if (s.load) drawTinted(ctx, yuleLoad(s.dir), sx - 7, sy - 7, col);      // with the midwinter tree on it
       ctx.fillStyle = css([col[0] * 0.45, col[1] * 0.38, col[2] * 0.32]);
       for (let k = 0; k <= 6; k++) ctx.fillRect(Math.round(sx + s.dir * 4 + (e.x - sx - s.dir * 4) * k / 6), Math.round(sy - 2 + (e.y - 5 - sy + 2) * k / 6), 1, 1);
     }
@@ -2351,7 +2448,7 @@ function render() {
       ctx.globalAlpha = eyes ? Math.max(li.night, e.wake && clock - e.wake < 4 ? 1 : 0) * (Math.sin(t * 0.7 + e.x) > -0.9 ? 1 : 0) : Math.min(1, li.L * 1.4) * tw;
       const X = Math.round(e.x) - e.ax + gx, Y = Math.round(e.y) - e.ay + gy;
       R(ctx, X, Y, 1, 1, col);
-      if (k !== undefined) { ctx.globalAlpha *= e.type === 'pine' && gy < 3 ? 0.5 : 0.26; R(ctx, X - 1, Y, 3, 1, col); R(ctx, X, Y - 1, 1, 3, col); }
+      if (k !== undefined) { ctx.globalAlpha *= (e.type === 'pine' || e.type === 'yule') && gy < 3 ? 0.5 : 0.26; R(ctx, X - 1, Y, 3, 1, col); R(ctx, X, Y - 1, 1, 3, col); }
     }
   }
   ctx.globalAlpha = 1;
@@ -2622,6 +2719,7 @@ function touch(it, x, y) {
     case 'woodpile': Snd.stack(P); it.shake = clock; break;
     case 'gifts': Snd.paper(P); it.shake = clock; break;
     case 'board': Snd.tap(P); it.shake = clock; showBoard(true); break;
+    case 'yule': Snd.bead(P, Math.floor(rand() * 5)); if (!still) it.shake = clock; say(it.form === 'lit' ? 'The midwinter tree.' : 'The midwinter tree. ' + midLine(), 4000); break;
     case 'fort': burst(it.x, it.y, 5); Snd.plop(P); break;
     case 'belfry': if (it.form === 'built') { if (!it.toll) it.toll = { n: 1, t: 0 }; } else { Snd.stack(P); it.shake = clock; } break;
     case 'hall': case 'sauna': case 'bakery': case 'store': case 'inn': if (it.form === 'built') Snd.knock(P); else { Snd.stack(P); it.shake = clock; } break;
@@ -2860,7 +2958,7 @@ const MOMENT_PIC = {
   water: () => person(3, false, 'side', 2, 1, 'pail'), wish: () => look('well', 'wishing', 1).img, tits: () => look('feeder', 'busy', 1).img, stalk: () => cat(0, 'sit', 1), loft: () => look('oak', 'treehouse', 3).img,
   lamps: () => person(10, false, 'side', 2, 1, 'pole'), hockey: () => person(8, true, 'side', 2, 1, 'hockey'), inn: () => look('inn', 'built', 1).img, open: () => look('store', 'built', 1).img, ski: () => person(4, false, 'skiside', 0, 1),
   bread: () => person(2, false, 'side', 2, 1, 'loaf'), forge: () => look('smithy', 'built', 1).img, market: () => stall(0), sledding: () => sled(1), spill: () => person(7, true, 'lie', 0, 1),
-  notice: () => look('board', 'pinned', 1, 2).img, sent: () => person(5, false, 'side', 2, 1, 'paper'), trade: () => person(5, false, 'front', 2, 1, null, 'baker'),
+  notice: () => look('board', 'pinned', 1, 2).img, sent: () => person(5, false, 'side', 2, 1, 'paper'), trade: () => person(5, false, 'front', 2, 1, null, 'baker'), midwinter: () => person(3, false, 'side', 2, 1, 'lantern'),
   fireworks: () => { const c = mk(15, 15), g = c.getContext('2d'); for (let k = 0; k < 12; k++) { const a = k / 12 * 6.283; for (const [r, col] of [[3, '#ffffff'], [5, '#ffd678'], [7, '#ff7a6e']]) R(g, 7 + Math.round(Math.cos(a) * r), 7 + Math.round(Math.sin(a) * r), 1, 1, col); } return c; }
 };
 function buildNotes() {
@@ -3113,7 +3211,11 @@ function showOn(dt) {
   if (closing) { bury = Math.min(1, (performance.now() - closedAt) / 9000); return; }      // (by the clock on the wall, as the fade and the reload are)
   if (!watching) return;
   showFor += dt;
-  const all = Worlds.show * 3600, left = all - showFor;
+  const all = Worlds.show * 3600;
+  // its last night is midwinter (showMid): the snow waits for the lanterns, and comes when they have gone home
+  if (mid.last && !mid.spent) showFor = Math.min(showFor, all - END_SNOW - 6);
+  else if (mid.last && !mid.snow) { mid.snow = true; showFor = Math.max(showFor, all - END_SNOW); }
+  const left = all - showFor;
   if (left < Math.min(END_SNOW, all / 3)) {
     if (sky.kind !== 'snow' && sky.kind !== 'blizzard') sky.set('snow');
     sky.left = Math.max(sky.left, left + 30);            // and it does not let up
@@ -3239,6 +3341,13 @@ if (import.meta.env.DEV) window.diorama = {
   board: () => { const b = boardOf(); return { up: !!b, at: b ? [b.x, b.y] : null, notices: Object.entries(posted), due: b && b.due ? b.due.key : null, granted: [...granted], sent: { ...sent }, fireworks: fw ? { on: fw.on, left: fw.left, stars: fw.stars.length, at: [fw.x, fw.y] } : null,
     callings: people.filter(v => v.trade).map(v => v.name + ' ' + v.trade), turns: people.filter(v => v.me[3]).map(v => [v.name, v.me[3]]), bury }; },
   sendFor: k => sendFor(k),
+  // midwinter: how it stands; with a number, it is that many days off (0: tonight)
+  midwinter(n) {
+    if (n !== undefined) { mid.day = sky.day + n; mid.done = Math.min(mid.done, sky.day - 1); dirty = true; }
+    const y = yuleOf(), r = folk.rite();
+    return { day: mid.day, in: toMid(), done: mid.done, last: mid.last, spent: mid.spent, line: midLine(), tree: y ? { form: y.form, uses: y.uses, at: [y.x, y.y] } : null,
+      rite: r ? { stage: r.stage, t: +r.t.toFixed(1), all: r.all.filter(v => v.rite === r).length, line: r.line.length, ringed: r.all.filter(v => v.ringed).length, head: Math.round(r.head), len: Math.round(r.L), from: [r.from.x, r.from.y], at: [Math.round(r.x), Math.round(r.y)], lit: r.lit } : null };
+  },
   bury: k => { bury = k; },                              // how a show's ending looks, part of the way under
   stock: () => stock.info(),
   weather(kind) { sky.set(kind); return WEATHERS; },
@@ -3258,11 +3367,13 @@ if (import.meta.env.DEV) window.diorama = {
 // The evening takes its time, since that is when people are out round the fire; the small hours hurry by.
 function passTime(dt) {
   time += dt * (fireSlow() || wonders.slow() || folk.slow() || sleigh.slow() || (time > 22.6 || time < 6 ? 0.4 : 0.07));      // the night waits while something is going on in it
-  if (time >= 24) { time -= 24; sky.day++; }
+  if (time >= 24) { time -= 24; sky.day++; showMid(); }
 }
 let last = performance.now(), lastSave = last;
 function frame(now) {
-  const real = (now - last) / 1000, dt = Math.min(0.05, real);
+  // (never less than nothing: the first frame after a load can be stamped earlier than the moment the page finished
+  // starting, and a clock run backwards below zero gave whoever stepped out of a door just then a walking frame of -1)
+  const real = Math.max(0, (now - last) / 1000), dt = Math.min(0.05, real);
   last = now;
   if (playing) {
     passTime(dt);

@@ -262,6 +262,16 @@ export const LIFE = {
       pinned: { name: 'Notice board, with notices', clue: 'A village that wants something says so. Tap the board.' }
     }
   },
+  // The midwinter tree: the village brings one in two days before the night (cut from your own wood, if there are trees
+  // to spare), dresses it, and lights it when the lantern procession reaches it. Two days after, it comes down.
+  yule: {
+    title: 'Midwinter tree', start: 'stood',
+    forms: {
+      stood: { name: 'Midwinter tree', clue: 'The board counts the days. Two before the night, somebody goes for a tree.' },
+      dressed: { name: 'Midwinter tree, dressed', clue: 'A box of ornaments, and a turn round the tree for anyone passing.' },
+      lit: { name: 'Midwinter tree, lit', clue: 'On the night itself, when the lanterns have come.' }
+    }
+  },
   spring: {
     title: 'Hot spring', start: 'spring',
     forms: {
@@ -407,7 +417,8 @@ export const MOMENTS = {
   notice: { name: 'A notice answered', clue: 'The village asks, on its board. Somebody listens.' },
   sent: { name: 'Sent for', clue: 'Snowflakes will bring most things, if you ask at the notice board.' },
   fireworks: { name: 'Fireworks', clue: 'Sent for, and worth staying up for.' },
-  trade: { name: 'A calling', clue: 'Open the same door often enough and it is yours to open.' }
+  trade: { name: 'A calling', clue: 'Open the same door often enough and it is yours to open.' },
+  midwinter: { name: 'Midwinter', clue: 'One night, counted down to on the board. Everyone is out, with a lantern.' }
 };
 
 // Things lost under the snow. Each is somewhere on the map, and gives itself away with a glint once the land is yours.

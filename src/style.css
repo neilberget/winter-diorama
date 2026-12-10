@@ -277,6 +277,7 @@ body.walking .bar.bottom .tray, body.walking .bar.bottom .kinds { display: none;
 .board-body ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .slip { padding: 9px 12px 8px; background: #efe6da; color: #3a3148; border-left: 4px solid #c2483c; font: 500 14px/1.35 var(--font-display); }
 .slip small { display: block; margin-top: 2px; color: #7a6f86; font: 500 12px/1.3 var(--font-display); text-align: right; }
+.board-mid { margin: 10px 0 0; color: var(--gold, #ffd98a); font: 600 15px/1.3 var(--font-display); }
 .board-none { color: var(--ink-dim); font: 500 13px/1.3 var(--font-display); }
 .send {
   display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; box-sizing: border-box;

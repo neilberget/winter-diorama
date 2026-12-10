@@ -32,6 +32,7 @@ Then open the address Vite prints (http://localhost:5173 by default). `npm run b
 - Point at someone to see their name and what they are doing.
 - Once there are two households somebody knocks in a notice board. The village pins up what it would like (a hill for the children, a lantern on the path home, a boulder for the goat), three notices at a time, each signed. Tap the board to read them. Provide one and the notice comes down, with thanks and a few snowflakes.
 - The board is also where snowflakes send for things: the horse and sleigh (40), a market day in the square (60), a fiddler for a dance at the hall (50), or a box of fireworks to be let off after dark (80), when everyone who is up comes out to watch.
+- One night in twelve is midwinter (the first comes on the ninth day), and the board counts the days to it. Two days before, somebody cuts a tree, drags it in on a sled and stands it in the square, or beside the board where there is no square yet; whoever is passing hangs something on it. On the night everyone who is up meets at the far end of the village with a lantern, walks to the tree in a line, and stands round it while it is lit. It is lit again the next evening, and then it comes down. A storm puts the night off until the next. A show left on a television ends on one.
 - A well gives the village somewhere to meet: each household draws water first thing and again before dark, and carries it home. A bird table near a house is kept filled, and small birds come to it and to the trees round it (and so, sometimes, does the cat).
 - A hill is for sledding. Children drag a sled up the side and come down the middle, and the more it is used the more of a run it becomes.
 - Lanterns light up at dusk, and cabin windows go on and off as the people inside move from room to room and turn in for the night.
@@ -46,7 +47,7 @@ Then open the address Vite prints (http://localhost:5173 by default). `npm run b
 
 ## Lifecycles
 
-Nothing you place stays as you placed it. Every item has a form and an age, and each form lists what it can become next, depending on time and on what is around it: a pine planted by a cabin door ends up decorated, one left with room to itself grows ancient and seeds a small grove, one in a crowded stand may die back to a snag and fall. There are 98 forms, 58 goings-on (things that happen rather than things that are) and 8 things buried under the snow.
+Nothing you place stays as you placed it. Every item has a form and an age, and each form lists what it can become next, depending on time and on what is around it: a pine planted by a cabin door ends up decorated, one left with room to itself grows ancient and seeds a small grove, one in a crowded stand may die back to a snag and fall. There are 101 forms, 59 goings-on (things that happen rather than things that are) and 8 things buried under the snow.
 
 - The Notes button opens the field notes: every form found so far, and a one-line clue for each one still hidden. Finding a new form is worth 3 snowflakes.
 - All of it is data in `src/life.js` (forms, timings, conditions, names, clues). The matching sprites are in `look()` in `src/sprites.js`.

@@ -22,6 +22,7 @@
     "doings": "node tools/doings.mjs",
     "festive": "node tools/festive.mjs",
     "board": "node tools/board.mjs",
+    "midwinter": "node tools/midwinter.mjs",
     "walk": "node tools/walk.mjs",
     "stroll": "node tools/stroll.mjs"
   },

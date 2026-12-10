@@ -23,7 +23,7 @@ import { clamp } from './util.js';
 import { makePlan } from './plan.js';
 
 // How much someone out of doors is worth watching, by what they are doing (the first that their label contains).
-const KEEN = [['carolling', 8], ['presents', 7], ['bonfire', 6.5], ['snowball', 6], ['by the fire', 6], ['sled', 6], ['skating', 5.5], ['dance', 5], ['fort', 5], ['snowman', 5],
+const KEEN = [['midwinter', 7], ['carolling', 8], ['presents', 7], ['bonfire', 6.5], ['snowball', 6], ['by the fire', 6], ['sled', 6], ['skating', 5.5], ['dance', 5], ['fort', 5], ['snowman', 5],
   ['angel', 5], ['tower', 5], ['hall', 5], ['plot', 5], ['lights', 5], ['hot spring', 5], ['swing', 4.5], ['fishing', 4.5], ['firewood', 4.5], ['sauna', 4.5], ['fire', 4.5], ['barn', 5], ['animals', 5.5], ['hello', 5],
   ['market', 6], ['square', 4.5], ['cobbles', 5], ['bakery', 4.5], ['smith', 5], ['forge', 5], ['store', 4.5], ['bread', 4.5], ['shopping', 4], ['sledding', 7], ['hill', 6], ['hockey', 6.5], ['lamps', 6.5], ['skiing', 5.5], ['treehouse', 5.5], ['wish', 5], ['well', 4.5], ['water', 4.5], ['bird', 4.5], ['inn', 4],
   ['fireworks', 7.5], ['notice', 5],
@@ -594,6 +594,8 @@ export function makeKiosk(G) {
     if (rig) add(9, 'sleigh', rig, 8);
     const fwk = G.fireworks();
     if (fwk) add(fwk.on ? 10 : 5, 'fireworks', fwk, 70);      // (looked at from where the rockets burst, well above where they are lit)
+    const rite = G.rite();
+    if (rite) add(10, 'rite', rite, 10);                 // midwinter: where they are meeting, then the head of the line, then the tree
     for (const e of G.visitors()) add(night ? 10 : 4, 'visitor', e, 6);
     const deer = G.herd().find(d => d.lag <= 0);
     if (deer) add(6, 'deer', deer, 8);
@@ -616,12 +618,13 @@ export function makeKiosk(G) {
       else if (it.type === 'feeder' && (f === 'stocked' || f === 'busy') && !dark) add(2.4, 'thing', it, 6);
       else if (it.type === 'well') add(f === 'frozen' ? 1.2 : 1.8, 'thing', it, 8);
       else if (it.type === 'board') add(f === 'pinned' ? 1.8 : 1.3, 'thing', it, 6);
+      else if (it.type === 'yule') add(f === 'lit' ? 4.5 : it.by ? 4 : 2.4, 'tree', it, up);
       else if (f === 'treehouse' || (f === 'watchman' && dark)) add(2, 'thing', it, up);
       else if (it.type === 'fort' || f === 'den' || f === 'cairn') add(1.6, 'thing', it, 4);
     }
     return out;
   }
-  const still = s => !['person', 'sleigh', 'visitor', 'deer', 'fox'].includes(s.what);
+  const still = s => !['person', 'sleigh', 'visitor', 'deer', 'fox', 'rite'].includes(s.what);
   const gone = s => s.what === 'person' ? s.o.hide : s.what === 'sleigh' ? G.sleigh() !== s.o : s.what === 'visitor' ? !G.visitors().includes(s.o) : s.what === 'deer' ? !G.herd().includes(s.o)
     : s.what === 'fox' ? G.fox() !== s.o : s.what === 'spot' ? false : !!s.o.dead || !!s.o.away;
   function take(s) {

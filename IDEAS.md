@@ -11,6 +11,8 @@ Where the diorama could go next. The list was started from a review on 2026-12-0
 
 ## The list
 
+The first half of 13 (the count of days, the tree, the lantern procession, and a show ending on it) was built on 2026-12-09 as well: see "Midwinter" in `CLAUDE.md`, and `npm run midwinter`. Still on this list from it: a tradition of each village's own (the lantern skate, the candles in ice), and carrying a lantern yourself in Walk.
+
 Marked **first** are the four chosen to start with. All four were built on 2026-12-09 (see "The notice board", "Callings" and "A show" in `CLAUDE.md`, and `npm run board`). Of them, still on this list: the later sentences of the callings idea (only the baker has a habit so far, and nothing shows on a house), and something moving before the first pine.
 
 ### A lighter kind of say for the player

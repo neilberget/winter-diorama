@@ -765,6 +765,46 @@ function branchLights(img, seed, set) {
   }
   return out;
 }
+// The midwinter tree: a fir cut for the purpose and stood in a tub. `k` is how much has been hung on it, 0 to 6, from
+// the ground up as far as an arm will reach and then to the top; `lit` is the night itself, with every candle alight
+// and the star on top of it shining.
+const BAUBLES = ['#d8453a', '#f0c04e', '#e8eefc', '#d8453a', '#6fb7ff', '#f0c04e'];
+const dim = c => '#' + [1, 3, 5].map(i => Math.round(parseInt(c.slice(i, i + 2), 16) * 0.62).toString(16).padStart(2, '0')).join('');
+function yuleTree(k, lit) {
+  const fir = memo('yulefir', () => makeConifer(431, 40, 5, { greens: FIR, wide: 0.21, snow: -0.22 }));
+  const w = fir.width, h = fir.height + 1, img = mk(w, h), g = img.getContext('2d'), cx = w >> 1, glow = [];
+  g.drawImage(fir, 0, 0);
+  R(g, cx - 3, h - 4, 7, 4, '#8a6a52'); R(g, cx - 3, h - 4, 7, 1, '#a58a6c'); R(g, cx + 2, h - 3, 2, 3, '#5e4636'); R(g, cx - 3, h - 2, 7, 1, '#6f5340');      // the tub, hooped
+  const d = fir.getContext('2d').getImageData(0, 0, w, fir.height).data, solid = (x, y) => x >= 0 && x < w && y >= 0 && y < fir.height && d[(y * w + x) * 4 + 3] > 0;
+  const from = fir.height - 5 - (fir.height - 9) * k / 6;      // everything below this is dressed
+  let n = 0;
+  // a garland in loops, as a string of lights goes round a pine; baubles between the loops; candles out at the tips
+  for (let y = 8; y < fir.height - 6; y += 6) for (let dx = -cx; dx <= cx; dx++) {
+    const yy = y + Math.round(dx * 0.2 + (1 - (dx / cx) ** 2) * 2), x = cx + dx;
+    if (yy >= from && solid(x, yy) && solid(x - 1, yy) && solid(x + 1, yy) && (dx & 1)) R(g, x, yy, 1, 1, '#d9b860');
+  }
+  for (let y = 6; y < fir.height - 5; y++) for (let x = 1; x < w - 1; x++) {
+    if (!solid(x, y) || !solid(x, y + 1) || hash2(x * 5 + 3, y * 11 + 7) > 0.17) continue;
+    const c = BAUBLES[n++ % BAUBLES.length];
+    if (y < from) continue;
+    if (hash2(x * 3 + 1, y * 7 + 2) < 0.62 || !solid(x, y - 1)) { R(g, x, y, 1, 1, c); if (lit) glow.push([x, y, dim(c)]); }      // a bauble, which catches the light once there is some
+    else { R(g, x, y - 1, 1, 1, lit ? '#ffe9a8' : '#efe6da'); R(g, x, y, 1, 1, '#efe6da'); if (lit) glow.push([x, y - 1, '#ffe9a8', 0, n]); }      // a candle
+  }
+  if (k >= 6) {                                          // and last of all the star
+    let top = 0; while (top < 6 && !solid(cx, top)) top++;
+    const pts = [[cx, top - 1, '#fff0b8'], [cx - 1, top, '#ffd98a'], [cx + 1, top, '#ffd98a'], [cx, top, '#fff6d8'], [cx, top + 1, '#ffd98a']];
+    for (const [x, y, c] of pts) { R(g, x, Math.max(0, y), 1, 1, lit ? c : '#d9b860'); if (lit) glow.push([x, Math.max(0, y), c, 0, 0]); }
+  }
+  return { img, h, hw: cx - 1, ax: cx, ay: h, glow };
+}
+// The same tree on its way in, lying on a sled: drawn over the sled somebody is towing.
+export const yuleLoad = dir => oneOf('yuleload', dir, () => sprite([
+  '....g.g.g.....',
+  '..GgggGgggGg..',
+  'bbGGgGGGgGGGgg',
+  '..GgGgGGgGgG..',
+  '....G.G.G.....'
+], { g: '#3a6650', G: '#1f4038', b: '#3f2f27' }));
 // A tree with a string of lights put on it by hand: the same picture, and the bulbs on top of it.
 const strungOf = new Map();
 function strung(L, seed, set, pine) {
@@ -806,6 +846,8 @@ function plain(type, form, seed, n, style, lights) {
       for (const [x, y, c] of glow) R(g, x, y, 1, 1, c);
       return { img, h: img.height, hw: (img.width >> 1) - 1, glow };
     }); }
+    // the midwinter tree: n is how much has been hung on it so far
+    case 'yule:stood': case 'yule:dressed': case 'yule:lit': { const k = form === 'stood' ? Math.max(0, Math.min(5, n | 0)) : 6; return memo('yule' + k + form, () => yuleTree(k, form === 'lit')); }
     case 'pine:felled': return memo('fell' + (n ?? 3) + (seed % 2), () => {
       const c = makeFelled(n ?? 3), left = seed % 2 === 1;
       return { img: left ? flip(c) : c, ax: left ? c.width - 4 : 3, ay: 8, small: true, hw: 4 };

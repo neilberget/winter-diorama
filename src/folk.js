@@ -178,6 +178,7 @@ export function makeFolk(W) {
     const gift = v.kid && h > 5 && h < 12 && items.find(i => i.type === 'gifts' && i.form === 'wrapped' && !i.by && near(i, 130));
     if (gift) { out.length = 0; add(1, 'opening presents', () => unwrap(v, gift)); return out; }
     if (W.aurora() > 0.6 && !asleep(v) && rand() < 0.6) { add(1, 'watching the sky', () => skywatch(v)); return out; }
+    if (rite && !asleep(v)) { add(1, 'off to the midwinter tree', () => midwinter(v)); return out; }      // midwinter: everybody, and nothing else
     if (W.fireworks() && !asleep(v) && rand() < 0.85) { add(1, 'watching the fireworks', () => fireWatch(v)); return out; }
     if (carol ? carol.join && carol.all.length < 7 && near(carol.lead, 300) : W.tonight() === 'carols' && !v.kid && h > 17.5 && h < 20 && W.cabins().length > 1 && W.people().filter(o => !o.hide || !asleep(o)).length > 2)
       add(carol ? 60 : 90, 'out carolling', () => carolling(v));
@@ -220,6 +221,10 @@ export function makeFolk(W) {
     if (hall && danceNight() && h > 17.9 && h < 20.2) add(v.kid ? 30 : 50, 'off to the dance', () => dance(v, hall));
     const barn = built('barn'), pals = barn && h > 8.6 && h < 16 ? W.stockOut(barn) : [];
     if (pals.length) { const a = pick(pals); add(v.kid ? 4 : 0.9, 'saying hello to the ' + (a.kind === 'hen' ? 'hens' : a.kind), () => pet(v, a)); }
+
+    // midwinter is coming: once the tree is up, anyone passing hangs something on it (and on the day, everyone means to)
+    const M = W.mid();
+    if (M.tree && M.tree.form === 'stood' && !M.tree.by && M.to <= 1 && day && near(M.tree, 420)) add((v.kid ? 8 : 12) * (M.to < 1 ? 3 : 1), 'dressing the midwinter tree', () => dressYule(v, M.tree));
 
     if (v.kid) {
       if (h < 19) add(1.4, 'making a snow angel', () => angel(v));
@@ -267,6 +272,9 @@ export function makeFolk(W) {
     if (!board && !boarder && !v.kid && day && W.cabins().length > 1 && !(nowhere.board > W.clock())) add(10, 'putting up a notice board', () => putUpBoard(v));
     if (board && day && !board.by && W.notice() && near(board, 420)) add(16, 'pinning up a notice', () => pinUp(v, board));
     if (board && board.uses && day && near(board, 300)) add(1.2, 'reading the notices', () => visit(v, board, 8, 1));
+    // two days before midwinter somebody goes for a tree; two days after, somebody takes it down
+    if (!M.tree && M.to >= 0 && M.to <= 2 && !yuler && day && h < 16.4 && W.cabins().length > 1 && !(nowhere.yule > W.clock())) add(40, 'going for the midwinter tree', () => fetchYule(v));
+    if (M.tree && M.down && !M.tree.by && day) add(14, 'taking down the midwinter tree', () => takeDown(v, M.tree));
     const stump = day && items.find(i => i.type === 'pine' && i.form === 'stump' && i.age > 45 && near(i) && !i.by);
     if (stump) add(2.5, 'planting a seedling', () => replant(v, stump));
 
@@ -539,7 +547,7 @@ export function makeFolk(W) {
     w.door = 1; Snd.door(W.pan(w.x));
     while (!toward(v, d.x, w.y - 1, 8 * v.dt)) { pose(v, 'back', Math.floor(W.clock() * 5) % 2); w.door = 1; yield; }
     v.hide = true; v.guest = w;
-    try { for (let t = 0; !w.dead && w.form === 'built' && stay(t); t += v.dt) yield; } finally { v.guest = null; v.hide = false; }
+    try { for (let t = 0; !w.dead && w.form === 'built' && stay(t) && !summoned(v); t += v.dt) yield; } finally { v.guest = null; v.hide = false; }
     v.x = d.x; v.y = w.y - 1;
     if (w.dead) return false;
     w.door = 1; Snd.door(W.pan(w.x));
@@ -682,7 +690,7 @@ export function makeFolk(W) {
     if (!v.kid && rand() < 0.3 || v.kid && rand() < 0.8) v.carry = 'stick';
     try {
       const stay = 22 + rand() * 30;
-      for (let t = 0, c = 3 + rand() * 6; t < stay && !f.dead && f.form === 'lit' && !asleep(v); t += v.dt) {
+      for (let t = 0, c = 3 + rand() * 6; t < stay && !f.dead && f.form === 'lit' && !asleep(v) && !summoned(v); t += v.dt) {
         pose(v, s[2], 2); if (s[2] === 'sit') v.z = 1;
         if ((c -= v.dt) < 0) { c = 6 + rand() * 9; v.bubble = 2; Snd.murmur(W.pan(v.x), v.who); }
         if (W.people().filter(o => o.at === f && o.by).length >= 3) W.moment('bonfire', f.x, f.y - 18, 'Everyone is round the fire.');
@@ -1204,6 +1212,215 @@ export function makeFolk(W) {
       W.earn(1, v.x, v.y - 12);
     } finally { b.by = null; v.carry = null; }
   }
+  /* midwinter (src/main.js keeps the count of days, and says where the tree goes): two days before, somebody goes for
+     a tree and brings it in on a sled; anyone passing dresses it; and on the night everyone who is up goes to the far
+     end of the village with a lantern, walks to the tree in a line, and stands round it while it is lit */
+  let yuler = null;                                      // (one person's job: whoever has gone for the tree)
+  // One of your own pines, if there are trees to spare: a grown one, out of anybody's yard, as near as there is.
+  function yuleFir(s) {
+    if (!W.mayFell() || W.trees().length < 8) return null;
+    const cs = W.cabins();
+    return W.trees().filter(o => o.type === 'pine' && o.form === 'grown' && !o.lights && !o.by && !o.fall && W.reach(o.x, o.y) && dist(o, s) < 340 && !cs.some(c => dist(o, c) < 90))
+      .sort((a, b) => dist(a, s) - W.near(a, 'tree', 40) * 30 - dist(b, s) + W.near(b, 'tree', 40) * 30)[0] || null;
+  }
+  const drag = v => { const s = v.tow, l = Math.hypot(s.x - v.x, s.y - v.y); if (l > 7) { s.x += (v.x - s.x) * (l - 7) / l; s.y += (v.y - s.y) * (l - 7) / l; if (Math.abs(v.x - s.x) > 2) s.dir = v.x > s.x ? 1 : -1; } };
+  function* fetchYule(v) {
+    if (yuler || W.mid().tree) return;
+    yuler = v;
+    try {
+      const s = W.yuleSpot();
+      if (!s) { nowhere.yule = W.clock() + 120; return; }
+      const tree = yuleFir(s);
+      if (tree) {                                        // cut it, and take the whole of it: only the stump stays
+        tree.by = v; v.carry = 'axe';
+        try {
+          const dir = tree.seed % 2 ? -1 : 1;
+          if (!(yield* walk(v, tree.x - dir * 7, tree.y + 1, tree))) return;
+          v.doing = 'cutting the midwinter tree';
+          if (!(yield* swing(v, 7, tree, () => { Snd.chop(W.pan(tree.x)); W.shake(tree); W.chips(tree.x - dir * 2, tree.y - 3); })) || tree.dead) return;
+          v.carry = null;
+          W.topple(tree, dir);
+          for (let t = 0; t < 4 && tree.fall && !tree.dead; t += v.dt) { pose(v, 'side', 2); yield; }
+          if (tree.dead || tree.form !== 'felled') return;
+          yield* bend(v, 1.2, tree);
+          if (tree.dead || tree.form !== 'felled') return;
+          W.setForm(tree, 'stump');
+        } finally { tree.by = null; v.carry = null; }
+      } else {                                           // or from the forest, out past the stakes
+        const b = W.bounds(), out = [[b.x0 - 24, s.y], [b.x1 + 24, s.y], [s.x, b.y0 - 20], [s.x, b.y1 + 20]].map(([x, y]) => ({ x: W.fitX(x), y: W.fitY(y) })).sort((p, q) => dist(p, s) - dist(q, s))[0];
+        v.carry = 'axe';
+        if (!(yield* walk(v, out.x, out.y))) return;
+        v.carry = null;
+        yield* bend(v, 3.5);
+      }
+      v.doing = 'bringing in the midwinter tree';
+      v.at = s; v.tow = { x: v.x - 6, y: v.y, dir: 1, load: true };      // (and with that in tow, the sleigh can go round without them)
+      const back = walk(v, s.x - 9, s.y + 2);
+      let step;
+      try { while (!(step = back.next()).done) { drag(v); yield; } } finally { back.return(); }
+      if (!step.value || W.mid().tree) return;
+      v.tow = null; v.at = null;
+      if (!(yield* swing(v, 3, s, () => Snd.tap(W.pan(s.x))))) return;
+      const y = W.makeYule(s.x, s.y);
+      if (!y) { nowhere.yule = W.clock() + 120; return; }
+      W.say(v.name + ' has brought in a tree for midwinter.', 7000);
+      W.earn(4, y.x, y.y - y.h - 4);
+      if (yield* walk(v, y.x - 14, y.y + 8, y)) { v.dir = 1; yield* rest(v, 2, 'upback', 0); }      // a step back, to see that it is straight
+    } finally { v.tow = null; v.at = null; v.carry = null; if (yuler === v) yuler = null; }
+  }
+  // A turn at dressing it: out with a box, something hung on either side, a step back to look. Six turns dress it.
+  function* dressYule(v, tree) {
+    if (!tree || tree.by || tree.dead || tree.form !== 'stood') return;
+    tree.by = v; v.carry = 'box';
+    try {
+      const side = rand() < 0.5 ? -1 : 1, high = tree.uses > 2 && !v.kid;
+      if (!(yield* walk(v, tree.x + side * 8, tree.y + 2, tree))) return;
+      v.carry = null; v.dir = -side;
+      for (let k = 0; k < 2; k++) {
+        yield* rest(v, 0.9, high ? 'upback' : 'side', high ? 0 : 2);
+        if (tree.dead || tree.form !== 'stood') return;
+        Snd.bead(W.pan(tree.x), tree.uses + k);
+        yield* rest(v, 0.4, 'side', 2);
+      }
+      W.dress(tree);
+      W.earn(2, tree.x, tree.y - tree.h - 4);
+      v.carry = 'box';
+      if (yield* walk(v, tree.x + side * 15, tree.y + 8, tree)) { v.carry = null; v.dir = -side; yield* rest(v, 1.6, 'upback', 0); }
+    } finally { tree.by = null; v.carry = null; }
+  }
+  function* takeDown(v, tree) {
+    if (!tree || tree.by || tree.dead) return;
+    tree.by = v;
+    try {
+      if (!(yield* walk(v, tree.x - 8, tree.y + 2, tree))) return;
+      v.dir = 1;
+      yield* rest(v, 1.2, 'upback', 0);
+      yield* bend(v, 1.6, tree);
+      if (tree.dead || !W.mid().down) return;
+      W.takeYule(tree);
+      v.carry = 'box';
+      W.earn(2, v.x, v.y - 12);
+    } finally { tree.by = null; }
+  }
+
+  // The night itself. `rite` is the whole of it, from the first lantern to the last carol: where everyone meets
+  // (`from`, by the door of the house furthest from the tree), the way from there to the tree (`pts`, as anyone would
+  // walk it, so along the paths), how far along it the head of the line has come, and who is in it. Its x and y are
+  // where to look. Each person's part is the `midwinter` job; this keeps them in step.
+  let rite = null;
+  const GAP = 12, MUSTER = [[0, 0], [-9, 3], [9, 3], [-5, 8], [6, 9], [-15, 7], [15, 8], [0, 13], [-11, 13], [11, 14], [-20, 12], [20, 13], [-6, 18], [6, 19], [-16, 18], [16, 19], [0, 23], [-25, 17], [25, 18], [-11, 24], [11, 24]];
+  const summoned = v => !!(rite && v.asked && v.asked.must);
+  function startRite(tree) {
+    const cs = W.cabins(), far = cs.filter(c => dist(c, tree) < 520).sort((a, b) => dist(b, tree) - dist(a, tree))[0] || cs[0], d = doorOf(far);
+    const from = { x: W.fitX(d.x), y: W.fitY(d.y + 12) }, pts = [[from.x, from.y], ...W.routeTo(from, tree.x, tree.y + 10)], len = [0];
+    for (let i = 1; i < pts.length; i++) len.push(len[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    const r = rite = { tree, from, pts, len, L: len[len.length - 1], head: 0, stage: 'muster', t: 0, all: [], line: [], ring: 0, lit: false, bar: 0, sing: 0, x: from.x, y: from.y, dead: false };
+    // everybody who is up is asked: whoever is indoors comes out, whoever is only on the way somewhere turns round,
+    // and whoever is in the middle of something comes when it is done (or goes straight to the tree, if that is late)
+    for (const v of W.people()) if (!asleep(v) && !v.riding) v.asked = { now: true, must: true, get off() { return r.dead; }, doing: 'off to the midwinter tree', run: () => midwinter(v) };
+    W.riteBegan(r);
+  }
+  function endRite(r) {
+    r.dead = true;
+    if (rite === r) rite = null;
+    for (const v of W.people()) if (v.asked && v.asked.must) v.asked = null;
+    W.midOver(r.lit);
+  }
+  // a point `s` along the way, and which way the way is going there
+  function along(r, s) {
+    let i = 1;
+    while (i < r.len.length - 1 && r.len[i] < s) i++;
+    const a = r.pts[i - 1], b = r.pts[i], l = r.len[i] - r.len[i - 1] || 1, u = clamp01((s - r.len[i - 1]) / l);
+    return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, b[0] - a[0], b[1] - a[1]];
+  }
+  const clamp01 = u => Math.max(0, Math.min(1, u));
+  function updateRite(dt) {
+    if (!rite) {
+      const M = W.mid(), h = W.hour();
+      if (M.to === 0 && !M.held && M.tree && !M.tree.dead && h > 17.3 && h < 19.3 && W.storm() < 0.5 && W.people().filter(v => !asleep(v)).length > 2) startRite(M.tree);
+      return;
+    }
+    const r = rite, here = r.all.filter(v => v.rite === r);
+    r.t += dt;
+    if (r.tree.dead || W.storm() > 0.85) { endRite(r); return; }
+    if (r.stage === 'muster') {                          // off once everyone who is coming has come, or it has been long enough
+      const ready = here.filter(v => v.there), due = W.people().filter(v => !asleep(v) && (v.rite === r || summoned(v))).length;
+      if (r.t > 60 && ready.length < 2) { endRite(r); return; }
+      if (ready.length > 1 && (ready.length >= due || r.t > 44)) {
+        const cs = W.cabins();                           // the lamplighter in front, with the pole; then house by house
+        r.line = ready.sort((a, b) => (b.trade === 'lamplighter') - (a.trade === 'lamplighter') || cs.indexOf(a.c) - cs.indexOf(b.c) || a.kid - b.kid);
+        r.stage = 'walk'; r.t = 0;
+      }
+    } else if (r.stage === 'walk') {
+      const [x, y] = along(r, Math.min(r.L, r.head));
+      r.head += W.pace(x, y) * 0.8 * dt;
+      r.x = x; r.y = y;
+      if (r.head > 30) W.moment('midwinter', x, y - 18, 'Midwinter. The whole village is out with lanterns.');
+      if (r.line.every(v => v.rite !== r || v.ringed) || r.t > 140) { r.stage = 'ring'; r.t = 0; r.x = r.tree.x; r.y = r.tree.y - 6; }
+    } else {
+      if (!r.lit && r.t > 2.2) { r.lit = true; W.lightYule(r.tree, here.length); }
+      if (r.lit && r.t > 4.5 && r.bar < 8 && r.t > 4.5 + r.bar * 1.957) { r.sing = 1; Snd.sing(r.bar++, W.pan(r.tree.x), Math.min(7, here.length)); }      // eight bars of the tune the scene has been humming all along
+      if (r.t > 4.5 + 8 * 1.957 + 2.5 || !here.length) { for (const v of here) v.sung = r; endRite(r); }
+    }
+  }
+  // somewhere to stand round the tree: an arc in front of it, as the scene is seen, a row at a time
+  function ringPlace(r) {
+    const t = r.tree;
+    for (let n = 0; n < 60; n++) {
+      const k = r.ring++, row = Math.floor(k / 9), i = (k * 5) % 9, a = Math.PI * (0.04 + 0.92 * (i + 0.5) / 9), R = 16 + row * 9 + (i % 2) * 4;
+      const x = W.fitX(Math.round(t.x + Math.cos(a) * R * 1.5)), y = W.fitY(Math.round(t.y + 5 + Math.sin(a) * R * 0.62));
+      if (!W.blocked(x, y) && !W.onIce(x, y) && W.reach(x, y)) return { x, y };
+    }
+    return { x: t.x, y: W.fitY(t.y + 30) };
+  }
+  function* midwinter(v) {
+    const r = rite;
+    if (!r || r.dead || v.rite === r) return;
+    r.all.push(v); v.rite = r;
+    const light = v.trade === 'lamplighter' ? 'pole' : 'lantern';
+    v.carry = light;
+    try {
+      if (r.stage === 'muster') {
+        const [px, py] = MUSTER[(r.all.length - 1) % MUSTER.length];
+        if (!(yield* walk(v, W.fitX(r.from.x + px), W.fitY(r.from.y + py))) || r.dead) return;
+        v.there = true;
+        while (r.stage === 'muster' && !r.dead) { lookAt(v, r.tree); pose(v, 'side', 2); yield; }
+      }
+      // In line: each a few steps behind the one in front. Whoever comes late falls in at the back, unless the head
+      // of the line is nearly there, and then they go straight to the tree. `at` is how far along the way they are.
+      let i = r.line.indexOf(v), at = 0;
+      if (i < 0 && r.stage === 'walk' && r.head < r.L * 0.7 && !r.dead) {
+        i = r.line.push(v) - 1;
+        at = Math.max(0, r.head - i * GAP);
+        const [jx, jy] = along(r, at);
+        if (!(yield* walk(v, jx, jy)) || r.dead) return;
+      }
+      while (i >= 0 && !r.dead && at < r.L - 0.5) {
+        const s = Math.min(r.L, r.head - i * GAP), [tx, ty, hx, hy] = along(r, at), ox = v.x, oy = v.y, off = Math.hypot(tx - ox, ty - oy);
+        if (s <= at && off < 1.5) { lookAt(v, { x: v.x + hx, y: 0 }); pose(v, 'side', 2); yield; continue; }      // waiting for the ones in front to move off
+        if (off >= 1.5) toward(v, tx, ty, W.pace(ox, oy) * 1.5 * v.dt);      // onto the way
+        else { at = Math.min(s, at + W.pace(ox, oy) * 1.5 * v.dt); const p = along(r, at); v.x = p[0]; v.y = p[1]; }
+        W.tread(v, ox, oy);
+        walkPose(v, off >= 1.5 ? tx - ox : hx, off >= 1.5 ? ty - oy : hy);
+        yield;
+      }
+      if (r.dead) return;
+      const spot = ringPlace(r);                         // and round the tree (which is where anyone very late comes straight to)
+      const there = yield* walk(v, spot.x, spot.y, r.tree);
+      v.ringed = true;
+      if (!there) return;
+      const side = Math.abs(v.x - r.tree.x) > 13 && v.y < r.tree.y + 9;
+      while (!r.dead) {
+        lookAt(v, r.tree);
+        const up = r.lit && r.t < 4.2 && (v.kid || (v.who + Math.floor(r.t * 3)) % 3 === 0);      // it is lit: arms in the air
+        pose(v, up ? 'upback' : side ? 'side' : 'back', up ? 0 : 2);
+        if (r.sing && rand() < v.dt * 0.4) W.note(v.x, v.y - (v.kid ? 12 : 15));
+        yield;
+      }
+      if (v.sung === r) W.earn(5, v.x, v.y - 12);
+    } finally { v.rite = null; v.there = false; v.ringed = false; v.sung = null; v.carry = null; v.walking = false; }
+  }
+
   // Fireworks, sent for at the board: out to where there is a view of them, and stay until the last one.
   function* fireWatch(v) {
     const f = W.fireworks();
@@ -1707,6 +1924,7 @@ export function makeFolk(W) {
   /* ---------- each frame ---------- */
   function update(dt) {
     const all = W.people();
+    updateRite(dt);
     for (const v of all) {
       v.dt = dt;
       if (v.bubble > 0) v.bubble -= dt;
@@ -1755,6 +1973,7 @@ export function makeFolk(W) {
       water: [0, 'off to the well', v => fetchWater(v, of('well'))], table: [0, 'off to fill the bird table', v => fillTable(v, of('feeder', ['bare', 'stocked', 'busy']))],
       inn: [0, 'off to the inn', v => tavern(v, inn)], hockey: [1, 'playing hockey', v => hockey(v, pond)], loft: [1, 'up in the treehouse', v => loft(v, of('oak', ['treehouse']))],
       wish: [1, 'making a wish', v => wish(v, of('well', ['wishing']))], skate: [0, 'out skating', v => skate(v, W.ponds()[0])],
+      yule: [0, 'going for the midwinter tree', v => fetchYule(v)], dress: [0, 'dressing the midwinter tree', v => dressYule(v, of('yule'))], undress: [0, 'taking down the midwinter tree', v => takeDown(v, of('yule'))],
       board: [0, 'putting up a notice board', v => putUpBoard(v)], pin: [0, 'pinning up a notice', v => pinUp(v, of('board'))], read: [0, 'reading the notices', v => visit(v, of('board'), 8, 1)]
     }[what];
     const v = JOBS && W.people().find(o => o.hide && !o.guest && !o.asked && !asleep(o) && !!o.kid === !!JOBS[0]);
@@ -1763,6 +1982,7 @@ export function makeFolk(W) {
     return v.name;
   }
 
-  // the evening waits for carol singers, and for a dance
-  return { update, settle, leave, balls, doorOf, asleep, knock, sleighCall, send, slow: () => carol && W.hour() > 17 ? 0.035 : dancing && W.hour() > 17 ? 0.022 : 0 };
+  // the evening waits for midwinter, for carol singers, and for a dance
+  return { update, settle, leave, balls, doorOf, asleep, knock, sleighCall, send, rite: () => rite,
+    slow: () => rite ? (rite.stage === 'muster' ? 0.02 : 0.011) : carol && W.hour() > 17 ? 0.035 : dancing && W.hour() > 17 ? 0.022 : 0 };
 }
