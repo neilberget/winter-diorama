@@ -18,6 +18,7 @@ import { Worlds, makeWorldPanels } from './worlds.js';
 import { makeCard } from './card.js';
 import { makeIce, BRUSH, BITE, POND_CELLS } from './ice.js';
 import { makeLand, SHAPE } from './land.js';
+import { PLAN } from './plan.js';
 
 const $ = id => document.getElementById(id);
 const stage = $('stage'), cv = $('scene'), ctx = cv.getContext('2d');
@@ -136,6 +137,7 @@ const MID_FIRST = 9, MID_EVERY = 12;
 let mid = { day: MID_FIRST, done: -1, last: false, spent: false };
 let worldN = 1 + Math.floor(rand() * 1e6);                // this world's own number: decides what lies under its snow, and which nights are which
 let landKind = SHAPE;                                      // and which shape of land it has (src/land.js): 0 in a world from before there was any, which is flat
+let planKind = PLAN;                                       // and which kind of plan Watch builds it toward (src/plan.js): 0, the ladder, in a world from before there was another
 let flakes = 0, best = 0, dirty = false;
 const FIRST_PAID = 10;                                   // how many placements earn a snowflake of their own
 const unlocked = new Set(['pine']);
@@ -1307,7 +1309,7 @@ function save() {
   if (closing) return false;                               // a show starting over: its scene is gone, and must stay gone
   try {
     localStorage.setItem(Worlds.key, JSON.stringify({
-      v: 1, flakes, best, seedN, housed, time, seen, world: worldN, land: landKind || undefined, shown: Math.round(showFor) || undefined, sky: sky.keep(), wonders: wonders.keep(), sleigh: sleigh.keep(), unlocked: [...unlocked], claimed: [...claimed], posted, granted: [...granted], sent, diary, put: put.d === sky.day ? put : undefined, mid: { day: mid.day, done: mid.done, last: mid.last || undefined, spent: mid.spent || undefined },
+      v: 1, flakes, best, seedN, housed, time, seen, world: worldN, land: landKind || undefined, plan: planKind || undefined, shown: Math.round(showFor) || undefined, sky: sky.keep(), wonders: wonders.keep(), sleigh: sleigh.keep(), unlocked: [...unlocked], claimed: [...claimed], posted, granted: [...granted], sent, diary, put: put.d === sky.day ? put : undefined, mid: { day: mid.day, done: mid.done, last: mid.last || undefined, spent: mid.spent || undefined },
       // (a cabin adds which design it is and who lives there; a tree its kind, if one was chosen; anything, the lights strung on it, and when, while they are news)
       items: items.map(i => [i.type, i.x, i.y, i.seed, i.form, Math.round(i.age), i.uses, ...(i.type === 'cabin' ? [{ style: i.style, folk: i.folk, toys: i.toys, lights: i.lights || undefined, hung: i.hung }] : i.style !== undefined || i.lights ? [{ style: i.style, lights: i.lights || undefined, hung: i.hung }] : [])]), found: [...found],
       strings: strings.map(s => s.hung === undefined ? [items.indexOf(s.a), items.indexOf(s.b), s.set] : [items.indexOf(s.a), items.indexOf(s.b), s.set, s.hung]),
@@ -1354,6 +1356,7 @@ function load() {
     }
     if (d.world) worldN = d.world;
     landKind = d.land | 0;                                 // (a scene from before the land had a shape is flat, as it was)
+    planKind = d.plan | 0;                                 // (and one from before ways wound is built toward the ladder it was begun under)
     land.shape(worldN, landKind);                          // (before anything that asks where the ground is level: what is buried, for one)
     for (const k in d.posted || {}) if (WISH[k]) posted[k] = String(d.posted[k]);
     for (const k of d.granted || []) granted.add(k);
@@ -1632,7 +1635,7 @@ const sleigh = makeSleigh({
 // The scene building and showing itself (the Watch button): everything it may see and do. It plays by your rules.
 const kiosk = makeKiosk({
   COLS, ROWS, CW, CH, still, land,
-  world: () => worldN, hour: () => time, dark: () => lightNow().L, storm: () => sky.storm,
+  world: () => worldN, planKind: () => planKind, hour: () => time, dark: () => lightNow().L, storm: () => sky.storm,
   items: () => items, cabins: () => cabins, ponds: () => ponds, works: () => works, lanterns: () => lanterns, snowmen: () => snowmen, people: () => people, feeders: () => feeders,
   market: () => marketOn(), herd: () => herd, fox: () => fox, visitors: () => wonders.entities(), night: () => wonders.act() === 'walk' || wonders.act() === 'bear', sleigh: () => sleigh.entities()[0] || null,
   bounds: () => bb, view: () => ({ x: cam.x, y: cam.y, w: LW, h: LH }),
@@ -1642,6 +1645,7 @@ const kiosk = makeKiosk({
   plots: () => nClaimed, landCost, signs: () => signs, own, owned, claim,
   arm(s) { armed = s; armedUntil = performance.now() + 2600; },      // a plot's outline and price, as when a sign is pointed at
   canPlace, place: (type, x, y, style) => tryPlace(x, y, true, type, style), offPaths,
+  ice: (fx, fy, x, y) => strokeIce(fx, fy, x, y, false), iceRoom: () => iceCap() - ice.cells(),      // painting a pond, as the Pond tool does, and how much more ice the land holds
   canLight, lightUp, hang: (a, b, set) => !hang(a, b, set), hook, strings: () => strings, onPath, pathSpot, pathLine, lay: (x0, y0, x1, y1) => stroke(x0, y0, x1, y1, false),
   doorOf: c => ({ x: c.x + c.dx, y: c.y + 6 }), bank: bankOf,
   warm: () => wonders.warm(), hidden: () => wonders.hidden(), lead: () => wonders.lead(), dig: (x, y) => wonders.dig(x, y),
@@ -2844,7 +2848,7 @@ function render() {
   const hand = posing ? null : kiosk.hand();
   if (hand) {
     const x = Math.round(hand.x), y = Math.round(hand.y);
-    if (hand.type === 'path') disc(ctx, Math.round(x / PC) * PC, Math.round(y / PC) * PC, 2, 2, 'rgba(150,168,204,0.8)');
+    if (hand.type === 'path' || hand.type === 'ice') disc(ctx, Math.round(x / PC) * PC, Math.round(y / PC) * PC, 2, 2, hand.type === 'ice' ? 'rgba(170,214,232,0.85)' : 'rgba(150,168,204,0.8)');
     else if (hand.type === 'lights') { for (const it of hand.on) if (!it.dead) silhouette(ctx, it.img, it.x - it.ax, it.y - it.ay, 'rgba(255,224,150,' + (0.4 * Math.min(1, hand.t / 0.5)).toFixed(2) + ')'); }
     else {
       const g = look(hand.type, LIFE[hand.type].start, seedN, 0, hand.type === 'cabin' ? nextStyle() : wild(hand.type, seedN));

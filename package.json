@@ -18,6 +18,7 @@
     "kiosk": "node tools/kiosk.mjs",
     "show": "node tools/show.mjs",
     "grown": "node tools/grown.mjs",
+    "plan": "node tools/plan.mjs",
     "picture": "node tools/picture.mjs",
     "doings": "node tools/doings.mjs",
     "festive": "node tools/festive.mjs",

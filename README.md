@@ -50,7 +50,7 @@ Then open the address Vite prints (http://localhost:5173 by default). `npm run b
 - Keyboard: focus the field, move the cursor with the arrow keys (Shift for bigger steps), Enter to place.
 - The game saves itself in the browser. New (top left) starts another world, with a name; Open lists every world you have, to switch to, rename or delete.
 - Adding `#dawn`, `#day`, `#dusk` or `#night` to the address jumps to that light and holds it.
-- Watch (top left) hands the scene over, as a screensaver. It builds itself at an easy pace, with the same snowflakes and the same rules as you, and the view wanders to whatever is going on. Click the snow or press a key to take it back; move the pointer for the sound and time controls. Adding `#kiosk` to the address starts that way, for a screen that is only there to be looked at. `#show` does the same on a world of its own, which it leaves alone when you take it back and starts over from empty snow every four hours (`#show=6` for six), so a television left on all day never runs out of village. It ends as a winter would: for the last minute the snow comes down thick, then it closes over the paths and the roofs until there is only white, and the new clearing comes up out of that. Your own worlds are not touched.
+- Watch (top left) hands the scene over, as a screensaver. It builds itself at an easy pace, with the same snowflakes and the same rules as you, and the view wanders to whatever is going on. No two worlds come out the same village: the street and its lanes wind round the lie of the land, in one world a long street, in another a ring round the green, a fork, or two clearings with a lane through the pines between. Click the snow or press a key to take it back; move the pointer for the sound and time controls. Adding `#kiosk` to the address starts that way, for a screen that is only there to be looked at. `#show` does the same on a world of its own, which it leaves alone when you take it back and starts over from empty snow every four hours (`#show=6` for six), so a television left on all day never runs out of village. It ends as a winter would: for the last minute the snow comes down thick, then it closes over the paths and the roofs until there is only white, and the new clearing comes up out of that. Your own worlds are not touched.
 
 ## Lifecycles
 
@@ -109,7 +109,7 @@ All sound is synthesised in the browser with Web Audio; there are no audio files
 - `src/worlds.js`: the saved worlds, and the New and Open panels
 - `src/card.js`: the greeting card
 - `src/kiosk.js`: Watch: the builder that plays the scene by itself, and the director that moves the view
-- `src/plan.js`: the layout Watch builds toward: a street, lanes and house lots, a green, where the woods go
+- `src/plan.js`: the layout Watch builds toward: winding ways found across the land, house lots beside them, a green, where the woods go
 - `src/life.js`: what each item turns into over time, and when
 - `src/route.js`: route finding (A*) for people and animals
 - `src/cabins.js`: the house designs

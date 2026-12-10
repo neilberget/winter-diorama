@@ -60,7 +60,7 @@ export function makeKiosk(G) {
   // ground kept open for what the village builds, and where the woods are to be. It is this world's own, and made the
   // first time it is wanted. What is there already is worked round, so a scene you began is carried on with as it is.
   let planOf = null, planFor = null;
-  const plan = () => { if (planFor !== G.world()) { planFor = G.world(); planOf = makePlan(planFor, G.COLS, G.ROWS, G.CW, G.CH); woodN = -1; } return planOf; };
+  const plan = () => { if (planFor !== G.world()) { planFor = G.world(); planOf = makePlan(planFor, G.COLS, G.ROWS, G.CW, G.CH, G.land, G.planKind()); woodN = -1; } return planOf; };
   const landMid = () => { const b = G.bounds(); return { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }; };
   function plots() {
     const out = [];
@@ -214,7 +214,7 @@ export function makeKiosk(G) {
   function lanternSpot() {
     const homes = G.cabins(), lamps = G.lanterns(), P = plan();
     const s = best('lantern', () => { const p = G.pathSpot(); return p && ring(p, 7, 10)(); },
-      (x, y) => G.onPath(x, y, 5) || nearest(lamps, x, y) < 60 ? null : (nearest(homes, x, y) < 125 ? 2 : 0) + (Math.abs(y - P.street(x)) < 14 && Math.abs(x - P.gx) < 310 ? 1.5 : 0) + rand(), 60);
+      (x, y) => G.onPath(x, y, 5) || nearest(lamps, x, y) < 60 ? null : (nearest(homes, x, y) < 125 ? 2 : 0) + (P.high(x, y) ? 1.5 : 0) + rand(), 60);
     if (s) return s;
     const bare = homes.filter(c => nearest(lamps, c.x, c.y) > 70);
     if (!bare.length) return null;
@@ -256,6 +256,26 @@ export function makeKiosk(G) {
       return (homes.length ? -Math.abs(nearest(homes, x, y) - 170) / 80 : 0) + (P.wood(x, y - 36) ? 0.7 : 0) - G.land.h(x, y) / 14 + rand() * 0.8;      // (and water lies in the low ground)
     }, G.land.on ? 700 : 300);      // (level ground wide enough for one is harder to come by where the land has a shape)
   }
+  // A pond is painted, as you would paint one, and no two come out alike: a middle, and up to three more lobes strung
+  // out from it to one side or both, more across the picture than up it, each only where a pond could go. So a pond
+  // with nothing round it is a long mere with a bay or two, and one in a tight spot is small and round. How big goes by
+  // how much ice the land still holds.
+  function mereSpot() {
+    const c = pondSpot(), room = G.iceRoom();
+    if (!c || room < 260) return null;
+    const P = plan(), green = P.keep(c.x, c.y) === 'green', size = clamp(room / 900, 0.62, 1) * span(0.8, 1.12);
+    const lobes = [{ x: c.x, y: c.y, rx: span(30, 43) * size, ry: span(15, 21) * size }];
+    let last = lobes[0], dir = rand() < 0.5 ? -1 : 1, area = lobes[0].rx * lobes[0].ry * 0.785;
+    const lean = span(-0.5, 0.5);
+    for (let k = Math.floor(rand() * rand() * 4.6); k > 0; k--) {
+      const rx = span(17, 31) * size, ry = span(9.5, 16) * size, a = lean + span(-0.35, 0.35), d = (last.rx + rx) * span(0.5, 0.74);
+      const x = Math.round(last.x + dir * Math.cos(a) * d), y = Math.round(last.y + Math.sin(a) * d * 0.5);
+      if (area + rx * ry * 0.785 < room * 0.9 && G.canPlace('pond', x, y) && fair('pond', x, y, green) && (!green || P.keep(x, y) === 'green')) { last = { x, y, rx, ry }; lobes.push(last); area += rx * ry * 0.785; }
+      else { dir = -dir; last = lobes[0]; }
+      if (rand() < 0.3) { dir = -dir; last = lobes[0]; }      // a bay on the other side
+    }
+    return { x: c.x, y: c.y, lobes };
+  }
   // A well goes where several doors can reach it, beside a path, and for choice where two ways meet: it is the
   // village's, not one house's.
   function wellSpot() {
@@ -286,39 +306,28 @@ export function makeKiosk(G) {
   }
   const SPOT = { hill: hillSpot, oak: oakSpot, rock: rockSpot, snowman: snowmanSpot, lantern: lanternSpot, cabin: cabinSpot, pond: pondSpot, well: wellSpot, feeder: feederSpot };
 
-  // The next stretch of a planned way to lay, as a list of points: the street as far along as anything stands on it
-  // (and right across, once all the land is yours), a lane as far as the houses on it and back to the cross lane that
-  // joins it to the street. Null when all that is wanted is down.
+  // The next stretch of a planned way to lay, as a list of points. The plan says which stretches there is a use for
+  // yet (as far along each way as anything stands beside it, and all of them once all the land is yours). Null when
+  // all that is wanted is down.
   let epoch = 1;                                         // a stretch that would not go down is not tried again until there is more land
   function wantedWay() {
     const P = plan(), homes = G.cabins();
     if (!homes.length) return null;
-    const [street, crossW, crossE, north, south] = P.ways, things = homes.concat(G.works(), G.ponds());
-    const reach = G.signs().length ? Math.max(112, ...things.filter(t => Math.abs(t.y - P.street(t.x)) < 80).map(t => Math.abs(t.x - P.gx) + 64)) : 1e9;
-    const meet = [crossW.pts[0].x, crossE.pts[0].x];
-    const row = f => {
-      const hs = homes.filter(c => Math.abs(c.y + 15 - f(c.x)) < 16);
-      if (!hs.length) return null;
-      let lo = Math.min(...hs.map(c => c.x)) - 34, hi = Math.max(...hs.map(c => c.x)) + 44;
-      const j = Math.abs(meet[0] - (lo + hi) / 2) < Math.abs(meet[1] - (lo + hi) / 2) ? meet[0] : meet[1];
-      return [Math.min(lo, j - 6), Math.max(hi, j + 6)];
-    };
-    const n = row(P.north), s = row(P.south), within = (r, x) => r && x >= r[0] && x <= r[1];
-    const jobs = [[street, p => Math.abs(p.x - P.gx) <= reach], [crossW, p => p.y < P.street(p.x) ? within(n, meet[0]) : within(s, meet[0])], [crossE, p => p.y < P.street(p.x) ? within(n, meet[1]) : within(s, meet[1])],
-      [north, p => within(n, p.x)], [south, p => within(s, p.x)]];
+    const use = P.wanted(homes, G.works().concat(G.ponds()), !G.signs().length);
     let pickOf = null, bd = 1e9;
-    for (const [way, wanted] of jobs) {
-      const open = p => wanted(p) && p.tried !== epoch && G.owned(p.x, p.y) && !G.onPath(p.x, p.y, 3);
+    for (let k = 0; k < P.ways.length; k++) {
+      const way = P.ways[k], wanted = use[k];
+      const open = i => wanted(way.pts[i], i) && way.pts[i].tried !== epoch && G.owned(way.pts[i].x, way.pts[i].y) && !G.onPath(way.pts[i].x, way.pts[i].y, 3);
       for (let i = 0; i < way.pts.length; i++) {
-        if (!open(way.pts[i])) continue;
+        if (!open(i)) continue;
         let j = i;
-        while (j + 1 < way.pts.length && j - i < 40 && open(way.pts[j + 1])) j++;
+        while (j + 1 < way.pts.length && j - i < 40 && open(j + 1)) j++;
         let run = way.pts.slice(i, j + 1);
         const before = way.pts[i - 1], after = way.pts[j + 1], laid = p => p && G.onPath(p.x, p.y, 3);
         // begun from where there is path already, so that it is one line; failing that, from the end nearer the middle
         if (laid(before)) run.unshift(before);
         else if (laid(after)) { run.push(after); run.reverse(); }
-        else if (Math.abs(run[run.length - 1].x - P.gx) < Math.abs(run[0].x - P.gx)) run.reverse();
+        else if (Math.hypot(run[run.length - 1].x - P.tree.x, run[run.length - 1].y - P.tree.y) < Math.hypot(run[0].x - P.tree.x, run[0].y - P.tree.y)) run.reverse();
         const d = Math.hypot(run[0].x - cam.x, run[0].y - cam.y) + (laid(before) || laid(after) ? 0 : 300);
         if (d < bd) { bd = d; pickOf = run; }
         i = j;
@@ -441,6 +450,47 @@ export function makeKiosk(G) {
     hand = null;
     return laid;
   }
+  // A pond is painted a lobe at a time, the brush going round it just inside where the bank is to be, a little in and
+  // a little out as it goes so that no bank is ruled, and then round again inside that until the middle is filled.
+  function* mere() {
+    const m = mereSpot();
+    if (!m) return false;
+    yield* show(m);
+    const had = G.ponds().length, pen = { x: m.lobes[0].x, y: m.lobes[0].y };
+    hand = { type: 'ice', x: pen.x, y: pen.y, t: 0 };
+    yield* pause(0.9);
+    let since = 0, fx = pen.x, fy = pen.y;
+    const to = function* (px, py, wet) {
+      for (;;) {
+        const l = Math.hypot(px - pen.x, py - pen.y), d = 58 * dt, there = l <= d;
+        if (there) { pen.x = px; pen.y = py; } else { pen.x += (px - pen.x) / l * d; pen.y += (py - pen.y) / l * d; }
+        hand.x = pen.x; hand.y = pen.y;
+        if (wet && (there || (since += dt) > 0.1)) { since = 0; G.ice(fx, fy, pen.x, pen.y); }
+        fx = pen.x; fy = pen.y;
+        if (there) return;
+        yield;
+      }
+    };
+    for (const l of m.lobes) {
+      const p1 = rand() * 6.283, p2 = rand() * 6.283, a0 = rand() * 6.283;
+      for (let k = 0; ; k++) {
+        const rx = l.rx - 11 - k * 13, ry = l.ry - 5.5 - k * 6.5;
+        if (ry < 1.5 || rx < 3) {                          // what is left of the middle: one stroke along it
+          if (!k || ry > -3) { const half = Math.max(2, l.rx - 11 - k * 13 + 6); yield* to(l.x - half, l.y, false); G.ice(pen.x, pen.y, pen.x, pen.y); yield* to(l.x + half, l.y, true); }
+          break;
+        }
+        for (let n = 0; n <= 20; n++) {
+          const a = a0 + n / 20 * 6.283, w = k ? 1 : 1 + 0.13 * Math.sin(a * 2 + p1) + 0.08 * Math.sin(a * 3 + p2);
+          yield* to(l.x + Math.cos(a) * rx * w, l.y + Math.sin(a) * ry * w, n > 0);
+          if (!n) G.ice(pen.x, pen.y, pen.x, pen.y);
+        }
+      }
+    }
+    hand = null;
+    if (G.ponds().length <= had) return false;
+    did.pond = (did.pond || 0) + 1;
+    return true;
+  }
   function* buy() {
     const s = plotToBuy();
     if (!s) return false;
@@ -525,7 +575,7 @@ export function makeKiosk(G) {
     if (open && flakes >= land && (!next || land < G.cost(next))) return ['land', buy];
     const jobs = [], add = (w, name, run) => jobs.push([w, name, run]);
     if (home) add(7, 'cabin', function* () { return !!(yield* put('cabin', home)); });
-    if (short('pond')) add(4, 'pond', null);
+    if (short('pond')) add(4, 'pond', mere);
     if (short('pine')) add(Math.min(6, 1 + short('pine') / 3), 'pine', () => stand(Math.min(short('pine'), 3 + Math.floor(rand() * 4))));
     if (short('oak')) add(2, 'oak', null);
     if (short('rock')) add(1.5, 'rock', null);
