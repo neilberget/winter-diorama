@@ -17,6 +17,8 @@ The first half of 13 (the count of days, the tree, the lantern procession, and a
 
 4 and 5 were built on 2026-12-10, as one round about the village noticing what you do.
 
+9, and the history line from 8, were built the same day (see "The diary" in `CLAUDE.md`, and `npm run diary`). Still on this list from them is said under each.
+
 Marked **first** are the four chosen to start with. All four were built on 2026-12-09 (see "The notice board", "Callings" and "A show" in `CLAUDE.md`, and `npm run board`). Of them, still on this list: the later sentences of the callings idea (only the baker has a habit so far, and nothing shows on a house), and something moving before the first pine.
 
 ### A lighter kind of say for the player
@@ -34,7 +36,11 @@ Marked **first** are the four chosen to start with. All four were built on 2026-
 
 7. **Callings** (first). Whoever keeps the bakery most becomes the baker, with an apron and an early lit window. The same for the smith, the innkeeper, the lamplighter. Give a few people habits you can recognize from across the clearing. This village's baker takes a heel of bread to the bird table. One child always tests the ice with a boot before skating. The habit shows on the house too: skis stood against that wall, a chair that comes out only for the one who sits longest by the fire.
 8. **Ties.** Friendships grow from chats in passing, and pointing at someone shows a line or two of their history ("Marta, who lit the lamps yesterday"). Two friends favor the same bench. Whoever arrives first brushes the snow off the other seat. Once you know them, you might put a lantern there for their walk home.
+
+    Built: the history line (one line: the latest thing of note while it is fresh, and otherwise what they are best known for). Still to do: all of the friendships.
 9. **A village diary.** One line a day, saved with the world: "Day 12. The bell rang for the first time." It would also give Watch its captions.
+
+    Built on 2026-12-10: the diary, read on the second page of the field notes, and the day's line said at bedtime, which is what it gives Watch (with the news about whoever the view is on). Still to do: nothing asked for here; 26 and 28 were to read from it, and do not yet.
 10. **The mill's sack.** On a windy day a sack sits by the windmill door. Somebody carries it across to the bakery, and the bread that morning is from the mill.
 11. **Water in the fountain.** After the hot spring is found, a dark line shows in the snow between it and the square, and the fountain runs under its lamp.
 

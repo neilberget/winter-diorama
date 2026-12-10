@@ -17,6 +17,8 @@ import { Snd } from './audio.js';
 const BASE = { z: 0, imgF: null, small: true, sh: true, box: null, born: -9 };
 // Who comes, in order: [kind, which one of its kind, how many seconds the barn must have stood].
 const ROLL = [['hen', 0, 12], ['hen', 1, 12], ['hen', 2, 12], ['sheep', 0, 100], ['sheep', 1, 100], ['sheep', 2, 100], ['goat', 0, 210], ['cow', 0, 330], ['donkey', 0, 460]];
+// (and as the village's diary has it)
+const WAS = { hen: 'Hens came to the barn, and a cock with them.', sheep: 'Three sheep came to the barn.', goat: 'A goat came to live at the barn.', cow: 'A cow came to the barn.', donkey: 'A donkey came to the barn.' };
 const CAME = { hen: 'Hens have found the barn, and a cock with them.', sheep: 'Three sheep are on their way to the barn.', goat: 'A goat has come to live at the barn.', cow: 'A cow has come to the barn.', donkey: 'A donkey has come to the barn.' };
 // sp: walking pace. gait: steps a second. out, home: the hours it keeps. wear: how much it packs the snow.
 // shade: half the width of the dark under it. yard: how far from the doors it strays, across and down. room: how
@@ -115,7 +117,7 @@ export function makeStock(G) {
       draw(a, 'stand');
       first = first || a;
     }
-    if (first) { G.say(CAME[kind], 7000); G.moment('stock', first.x, first.y - 8, CAME[kind]); G.cue(first.x, first.y - 6, 5); }
+    if (first) { G.say(CAME[kind], 7000); G.moment('stock', first.x, first.y - 8, CAME[kind]); G.jot(5, WAS[kind]); G.cue(first.x, first.y - 6, 5); }
   }
 
   function step(a, b, dt) {

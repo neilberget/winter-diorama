@@ -52,6 +52,7 @@ Then open the address Vite prints (http://localhost:5173 by default). `npm run b
 Nothing you place stays as you placed it. Every item has a form and an age, and each form lists what it can become next, depending on time and on what is around it: a pine planted by a cabin door ends up decorated, one left with room to itself grows ancient and seeds a small grove, one in a crowded stand may die back to a snag and fall. There are 101 forms, 66 goings-on (things that happen rather than things that are) and 8 things buried under the snow.
 
 - The Notes button opens the field notes: every form found so far, and a one-line clue for each one still hidden. Finding a new form is worth 3 snowflakes.
+- The second page of the notes is the village's diary: a line for each day that had something in it ("Day 12. The bell tower was finished. Nils laid the last stone."), kept with the world. As the village goes to bed the day's line is said along the bottom.
 - All of it is data in `src/life.js` (forms, timings, conditions, names, clues). The matching sprites are in `look()` in `src/sprites.js`.
 - Add `#fast` to the address to run every lifecycle twenty times quicker while exploring or tuning.
 
@@ -65,6 +66,7 @@ Nothing you place stays as you placed it. Every item has a form and an age, and 
 - On a fine day some of them go out on skis, in a long loop past the stakes and back, and the tracks stay for a while. At dusk one of them goes round with a light on a pole, lighting the street lamps one by one. Of an evening they look in at the inn, if the village has one.
 - Where a pond has goals on it the children play hockey, and a child with a treehouse is up it. Children throw coins into a wishing well.
 - Once there are shops they have errands: bread first thing (a child may be sent for it), the store some time in the day, and a stop in front of the forge to watch the sparks. Somebody takes a turn behind each counter.
+- People are remembered for what they do. Point at somebody and the line says what they are up to and what they last did of note, or what they are known for: "Kaisa, fetching water. Lit the lamps yesterday."
 - Whoever takes to a job makes it theirs. Three turns keeping the bakery and they are the baker, in a white cap and apron, up before anyone to open, with a heel of bread for the bird table on the way home; the same for the smith, the storekeeper, the innkeeper and the lamplighter, each dressed for it. Point at them and it says so. A calling stays with them, and is saved with their house.
 - Some afternoons a horse and sleigh comes by, bells first. It pulls up among the houses, whoever is free runs out and climbs in, and it takes them on a long loop round the village and back before going on its way. Its runners leave a track.
 - There are nine house designs in several colours, a gingerbread house, a tall town house and a windmill with turning sails among them; left to chance, none repeats until all nine are used.

@@ -31,7 +31,8 @@ export function makeFolk(W) {
   let dancing = false;                                   // somebody is in the hall, and the fiddle is going
 
   /* ---------- who lives where ---------- */
-  // `me` is their entry in the cabin's list of who lives there, which is what is saved: [who, child, calling, turns taken]
+  // `me` is their entry in the cabin's list of who lives there, which is what is saved: [who, child, calling, turns taken,
+  // the thing they are most remembered for, the latest thing worth a mention] (the last two: see `did`)
   function newPerson(c, me) {
     const [who, kid] = me;
     const v = { ...BASE, c, me, who, kid, trade: me[2] || null, name: NAMES[who % NAMES.length], ax: 8, ay: 15, x: c.x + c.dx, y: c.y + 1, dir: 1, hide: true, doing: '', carry: null, dt: 0,
@@ -44,15 +45,36 @@ export function makeFolk(W) {
   function settle(c) {
     const want = { new: [0], settled: hash2(c.seed, 19) < 0.65 ? [0, 0, 1] : [0, 0], homestead: [0, 0, 1, 1], lodge: hash2(c.seed, 19) < 0.65 ? [0, 0, 1] : [0, 0] }[c.form];
     c.folk = c.folk || [];
+    const was = c.folk.length;
     while (c.folk.length < want.length) c.folk.push([W.nextPerson(), want[c.folk.length]]);
     c.vils = c.vils || [];
     while (c.vils.length < c.folk.length) c.vils.push(newPerson(c, c.folk[c.vils.length]));
+    if (c.folk.length > was) W.movedIn(c, c.vils.slice(was), was ? c.vils[0] : null);      // (for the diary)
     const dog = c.form !== 'new' && (c.form === 'lodge' || c.luck < 0.55);
     if (dog && !c.dog) c.dog = { ...BASE, c, kind: Math.floor(hash2(c.seed, 33) * 4), x: c.x + c.dx + 12, y: c.y + 6, ax: 4, ay: 5, dir: 1, hide: true, idle: 0, img: dogSprite(0, 'sit', 1) };
     if (!dog && c.form !== 'new' && !c.cat) { c.cat = { ...BASE, c, kind: Math.floor(hash2(c.seed, 35) * 5), x: c.x + c.dx, y: c.y + 5, ax: 4, ay: 6, dir: 1, hide: true, state: 'in', t: 12, sat: 0, img: catSprite(0, 'sit', 1) }; }
     if (dog && !c.dog.told) { c.dog.told = true; W.later(() => W.moment('dog', c.x + c.dx + 12, c.y, 'A dog has moved in.')); }
   }
   function leave(c) { for (const v of c.vils || []) v.gen.return(); }          // the cabin is gone: let go of anything reserved
+  // What somebody is remembered for, which is the line of history when you point at them. Two things are kept, each
+  // with its day: the one of most note (`w` of 6 or more: the first to do a thing, a calling, the last stone of the
+  // tower), and the latest of any note at all (they lit the lamps, they kept the store). Words are a past tense with
+  // no subject: "lit the lamps".
+  function did(v, what, w = 0) {
+    if (!v || !v.me) return;
+    const m = v.me, d = W.day();
+    if (w >= 6 && (!m[4] || w >= m[4][2])) m[4] = [d, what, w]; else m[5] = [d, what];
+    W.touched();
+  }
+  // "lit the lamps yesterday", "moved into the cottage on day 3": whichever of the two is newer while either is fresh
+  // (two days), and otherwise the one of most note. With `fresh`, nothing at all once neither is.
+  function past(v, fresh) {
+    const m = v.me, d = W.day(), new2 = e => e && d - e[0] >= 0 && d - e[0] <= 2 ? e : null;
+    const a = new2(m[4]), b = new2(m[5]), e = a && b ? (b[0] > a[0] ? b : a) : a || b || (fresh ? null : m[4] || m[5]);
+    if (!e) return '';
+    const n = d - e[0];
+    return e[1] + (n === 0 ? ' today' : n === 1 ? ' yesterday' : n === 2 ? ' two days ago' : ' on day ' + (e[0] + 1));
+  }
 
   /* ---------- pictures ---------- */
   function pose(v, name, f) {
@@ -358,7 +380,7 @@ export function makeFolk(W) {
       if (!ok || tree.dead) return;
       v.carry = null;
       W.topple(tree, dir);
-      W.moment('timber', tree.x, tree.y - 20, 'Timber.');
+      W.moment('timber', tree.x, tree.y - 20, 'Timber.', v);
       yield* rest(v, 2, 'side', 2);
     } finally { tree.by = null; }
     if (!tree.dead && !leave) { v.doing = 'bringing firewood home'; yield* haul(v, tree); }
@@ -405,12 +427,13 @@ export function makeFolk(W) {
       yield* bend(v, 3, stump);
       if (stump.dead || stump.form !== 'stump') return;
       W.setForm(stump, 'sapling'); Snd.place('pine', W.pan(stump.x));
-      W.moment('plant', stump.x, stump.y - 12, 'Someone has planted a seedling where they cut a tree.');
+      W.moment('plant', stump.x, stump.y - 12, 'Someone has planted a seedling where they cut a tree.', v);
       W.earn(3, v.x, v.y - 12);
     } finally { stump.by = null; }
   }
 
   /* the village's own work: a bell tower, a hall, a sauna, a barn. One at a time, a load at a time, and anyone near may help */
+  const PLOT = { belfry: 'a bell tower', hall: 'a village hall', sauna: 'a sauna', barn: 'a barn', square: 'the square', bakery: 'a bakery', smithy: 'a smithy', store: 'a store', inn: 'an inn' };      // (as the diary has it)
   const WORDS = { belfry: ['fetching stone for the tower', 'laying stone'], hall: ['fetching timber for the hall', 'raising the hall'], sauna: ['fetching logs for the sauna', 'building the sauna'], barn: ['fetching timber for the barn', 'raising the barn'],
     bakery: ['fetching timber for the bakery', 'building the bakery'], smithy: ['fetching stone for the smithy', 'building the forge'], store: ['fetching timber for the store', 'building the store'], inn: ['fetching timber for the inn', 'raising the inn'], square: ['fetching cobbles for the square', 'laying cobbles in the square'] };
   // What to build next, if anything: one thing for every three households, and whichever there is most call for.
@@ -497,6 +520,7 @@ export function makeFolk(W) {
     W.say({ belfry: v.name + ' is pacing out a plot. The village means to build a tower.', hall: v.name + ' is pacing out a plot. The village means to build a hall.', sauna: v.name + ' is pacing out a plot by the water.', barn: v.name + ' is pacing out a plot. The village means to build a barn.', square: v.name + ' is pacing out a plot. The village means to have a square.',
       bakery: v.name + ' is pacing out a plot on the street. The village means to have a bakery.', smithy: v.name + ' is pacing out a plot on the street, for a smithy.', store: v.name + ' is pacing out a plot beside the shop, for a store.', inn: v.name + ' is pacing out a plot on the street. The village means to have an inn.' }[kind], 7000);
     W.earn(5, site.x, site.y - 12);
+    W.tell(5, '% paced out a plot for ' + PLOT[kind] + '.', v);
     yield* rest(v, 1.5, 'side', 2);
   }
   // Fetch a load and build it in, up to three times an outing. Stone is broken off the nearest boulder (which is none
@@ -539,7 +563,7 @@ export function makeFolk(W) {
       v.doing = WORDS[site.type][1];
       if (!(yield* swing(v, 3, site, () => { if (K.needs === 'stone') { Snd.stack(W.pan(site.x)); W.grit(v.x - side * 5, site.y - 5); } else { Snd.split(W.pan(site.x)); W.chips(v.x - side * 5, site.y - 5); } }))) return;
       if (!open()) return;
-      W.addLoad(site);
+      W.addLoad(site, v);
       W.earn(2, v.x, v.y - 12);
     }
   }
@@ -583,7 +607,7 @@ export function makeFolk(W) {
     if (rand() < 0.6 && W.storm() < 0.5 && W.reach(x, y) && !W.onIce(x, y) && !W.blocked(x, y)) {
       v.doing = 'cooling off in the snow';
       while (!toward(v, x, y, 34 * v.dt)) { walkPose(v, x - v.x, y - v.y); yield; }
-      W.moment('plunge', v.x, v.y - 10, v.name + ' is out of the sauna and into the snow.');
+      W.moment('plunge', v.x, v.y - 10, v.name + ' is out of the sauna and into the snow.', v);
       for (let t = 0; t < 2.6; t += v.dt) { v.dir = Math.floor(t / 0.45) % 2 ? -1 : 1; pose(v, 'lie', 0); if (rand() < v.dt * 9) W.burst(v.x + (rand() - 0.5) * 8, v.y, 1); yield; }
       W.mark('angel', v.x, v.y);
       yield* rest(v, 1.4, 'front', 2);
@@ -613,7 +637,7 @@ export function makeFolk(W) {
       Snd.plop(W.pan(s.x)); W.burst(s.x, s.y - 2, 4, [217, 184, 96]);
       const back = [[-30, 5], [30, 5], [-26, 12], [26, 12]].map(([dx, dy]) => [W.fitX(s.x + dx), W.fitY(s.y + dy)]).find(([x, y]) => !W.blocked(x, y) && !W.onIce(x, y));
       if (back && (yield* walk(v, back[0], back[1], barn))) lookAt(v, s);      // out of their way, and round to watch
-      W.moment('feed', s.x, s.y - 12, 'Hay in the yard, and they all know it.');
+      W.moment('feed', s.x, s.y - 12, 'Hay in the yard, and they all know it.', v); did(v, 'fed the animals');
       W.earn(4, v.x, v.y - 12);
     } finally { barn.by = null; }
   }
@@ -796,7 +820,7 @@ export function makeFolk(W) {
           const f = Math.pow(0.3, v.dt); k.vx *= f; k.vy *= f;
           if (Math.abs(k.x - p.x) > 26 && Math.abs(k.y - p.y - 1) < 4) {      // between the posts
             const who = k.by;
-            if (who && Math.sign(k.x - p.x) === (who.who % 2 ? 1 : -1)) { who.scored = 1.4; W.moment('hockey', k.x, k.y - 14, who.name + ' has scored.'); Snd.clack(W.pan(k.x)); W.burst(k.x, k.y, 4); }
+            if (who && Math.sign(k.x - p.x) === (who.who % 2 ? 1 : -1)) { who.scored = 1.4; W.moment('hockey', k.x, k.y - 14, who.name + ' has scored.', who); did(who, 'scored on the pond'); Snd.clack(W.pan(k.x)); W.burst(k.x, k.y, 4); }
             k.x = p.x; k.y = p.y + 1; k.vx = k.vy = 0; k.by = null;
           } else if (pondD(p, k.x, k.y) > 0.8 || Math.abs(k.x - p.x) > 27) {    // off the bank, and back toward the middle
             const a = Math.atan2(p.y - k.y, p.x - k.x) + (rand() - 0.5) * 1.2, sp = Math.max(10, Math.hypot(k.vx, k.vy) * 0.6);
@@ -839,7 +863,7 @@ export function makeFolk(W) {
       W.burst(v.x - 6, v.y - 1, 8);
       yield* rest(v, 1.6, 'up', 0);
       v.carry = 'pike'; v.bubble = 2;
-      W.moment('pike', v.x, v.y - 14, v.name + ' has caught the old pike.');
+      W.moment('pike', v.x, v.y - 14, v.name + ' has caught the old pike.', v);
       W.earn(12, v.x, v.y - 12);
       yield* rest(v, 3, 'front', 2);
       v.carry = null;                                     // and puts it back
@@ -877,7 +901,7 @@ export function makeFolk(W) {
         W.throwSnow(v.x, v.y - 3, v.dir);
         yield* rest(v, 0.45, 'scoop', 1);
       }
-      if (n > 8) { W.moment('dugout', v.x, v.y - 14, v.name + ' is digging out the path.'); W.earn(4, v.x, v.y - 12); }
+      if (n > 8) { W.moment('dugout', v.x, v.y - 14, v.name + ' is digging out the path.', v); did(v, 'dug out the path'); W.earn(4, v.x, v.y - 12); }
     } finally { c.digger = null; v.carry = null; }
   }
   function* relight(v, l) {
@@ -918,12 +942,13 @@ export function makeFolk(W) {
           yield* rest(v, 1, 'side', 2);
           if (l.dead) continue;
           l.out = false; l.yours = false; W.relit(); Snd.place('lantern', W.pan(l.x));
-          if (++lit === 2) W.moment('lamps', l.x, l.y - 22, v.name + ' is going round lighting the lamps.');
+          if (++lit === 2) W.moment('lamps', l.x, l.y - 22, v.name + ' is going round lighting the lamps.', v);
           W.earn(1, l.x, l.y - 22);
           yield* rest(v, 0.5, 'side', 2);
         } finally { l.by = null; }
       }
       if (done > 1 && !lit) W.done(v, 'lamps', v);         // the whole round, and nothing left to do on it
+      if (lit > 1) did(v, 'lit the lamps');
       if (lit + done > 1) turn(v, 'lamps');
     } finally { lighter = null; v.carry = null; }
   }
@@ -954,7 +979,7 @@ export function makeFolk(W) {
       if (w.dead) return;
       w.uses++; w.idle = 0; v.c.drew = drawTime();
       Snd.splash(W.pan(w.x)); W.burst(w.x - 5, w.y - 6, 3, [150, 180, 215]);
-      W.moment('water', w.x, w.y - 24, v.name + ' is drawing water.');
+      W.moment('water', w.x, w.y - 24, v.name + ' is drawing water.', v);
       v.carry = 'pail'; v.doing = 'carrying water home';
     } finally { w.by = null; }
     const d = doorOf(v.c);
@@ -969,7 +994,7 @@ export function makeFolk(W) {
     W.gold(w.x, w.y - 15); Snd.toss(W.pan(v.x));
     yield* rest(v, 0.9, 'throw', 1);
     Snd.drip(W.pan(w.x));
-    W.moment('wish', w.x, w.y - 24, v.name + ' has made a wish.');
+    W.moment('wish', w.x, w.y - 24, v.name + ' has made a wish.', v);
     yield* rest(v, 2.4, 'up', 0);
     W.earn(2, v.x, v.y - 10);
   }
@@ -1031,6 +1056,7 @@ export function makeFolk(W) {
      the chimney smokes, and (at the smithy) the hammer goes. At first nobody is the baker: it is whoever went in this
      morning. But whoever keeps going in ends up with it (see callings, below). */
   const HOURS = { bakery: [6.1, 10.6], smithy: [8.7, 16.4], store: [9.2, 16.6], inn: [16.8, 21] };
+  const KEPT = { bakery: 'baked the bread', smithy: 'worked the forge', store: 'kept the store', inn: 'kept the inn' };      // (what a turn at one is remembered as)
   const KEEPING = { bakery: ['off to light the oven', 'baking'], smithy: ['off to the forge', 'at the anvil'], store: ['off to open the store', 'keeping shop'], inn: ['off to open the inn', 'keeping the inn'] };
   function* tend(v, w) {
     if (w.keeper || w.dead) return;
@@ -1039,6 +1065,7 @@ export function makeFolk(W) {
       const [from, till] = HOURS[w.type], stint = v.trade === TRADE[w.type] ? 90 + rand() * 50 : 55 + rand() * 35;      // (its own keeper stays longer)
       if (!(yield* goIn(v, w, t => { v.doing = KEEPING[w.type][1]; if (t > 1) W.moment('open', w.x, w.y - w.ay * 0.6, 'The ' + (w.type === 'store' ? 'store' : w.type) + ' is open.'); return t < stint && W.hour() > from - 0.5 && W.hour() < till && !asleep(v); }))) return;
       W.earn(4, v.x, v.y - 12);
+      did(v, KEPT[w.type]);
       turn(v, w.type);
     } finally { if (w.keeper === v) w.keeper = null; }
     // the baker's habit: on the way home, the heel of a loaf for the bird table
@@ -1075,6 +1102,7 @@ export function makeFolk(W) {
     if (n[what] < CALLED) return;
     v.trade = v.me[2] = t; v.me[3] = null;
     const words = v.name + ' is ' + TRADES[t].name + ' now.';
+    W.tell(8, '% became ' + TRADES[t].name + '.', v);
     if (W.seen('trade')) W.say(words, 7000); else W.moment('trade', v.x, v.y - 16, words);
     W.earn(5, v.x, v.y - 14);
   }
@@ -1083,7 +1111,7 @@ export function makeFolk(W) {
     const stay = 4 + rand() * 5;
     if (!(yield* goIn(v, shop, t => t < stay))) return;
     v.carry = what;
-    if (what === 'loaf') { v.c.bread = W.day(); v.doing = 'bringing the bread home'; W.moment('bread', v.x, v.y - 16, v.name + ' has been to the bakery.'); }
+    if (what === 'loaf') { v.c.bread = W.day(); v.doing = 'bringing the bread home'; W.moment('bread', v.x, v.y - 16, v.name + ' has been to the bakery.', v); }
     else { v.c.stores = W.day(); v.doing = 'carrying the shopping home'; }
     const d = doorOf(v.c);
     if (yield* walk(v, d.x, d.y)) W.earn(3, v.x, v.y - 12);
@@ -1160,7 +1188,7 @@ export function makeFolk(W) {
         if (W.blocked(x, y) || W.onIce(x, y)) continue;
         if (!(yield* walk(v, x, y))) return;
         if (rand() < 0.4) Snd.swish(W.pan(v.x));
-        if (k === 5) { W.moment('ski', v.x, v.y - 14, v.name + ' is out on skis.'); yield* rest(v, 1.5 + rand() * 2, 'front', 2); }
+        if (k === 5) { W.moment('ski', v.x, v.y - 14, v.name + ' is out on skis.', v); did(v, 'went out on skis'); yield* rest(v, 1.5 + rand() * 2, 'front', 2); }
       }
       if (yield* walk(v, d.x, d.y + 3)) W.earn(4, v.x, v.y - 12);
     } finally { v.ski = false; v.haste = 0; }
@@ -1190,7 +1218,7 @@ export function makeFolk(W) {
         const dir = rand() < 0.5 ? -1 : 1, x0 = hl.x, y0 = ty, y1 = hl.y + 20, ex = hl.x + dir * (9 + rand() * 13), ey = hl.y + 30 + rand() * 5, jump = hl.form === 'jump';
         v.doing = 'sledding'; v.dir = dir; v.x = x0; v.y = y0; v.sled = { dir, to: null };
         Snd.swish(W.pan(v.x));
-        W.moment('sledding', hl.x, hl.y - 24, v.name + ' is off down the hill.');
+        W.moment('sledding', hl.x, hl.y - 24, v.name + ' is off down the hill.', v);
         for (let t = 0; t < 1; t += v.dt / 1.8) {         // faster and faster down the face, then out across the flat until it stops
           if (hl.dead) return;
           const e = t < 0.62 ? (t / 0.62) ** 2 * 0.68 : 0.68 + (1 - (1 - (t - 0.62) / 0.38) ** 2) * 0.32, u = Math.max(0, (e - 0.68) / 0.32);
@@ -1205,7 +1233,7 @@ export function makeFolk(W) {
         hl.uses++; hl.idle = 0;
         if (rand() < (jump ? 0.45 : 0.25)) {              // over it goes
           W.burst(v.x, v.y, 7); Snd.plop(W.pan(v.x));
-          W.moment('spill', v.x, v.y - 10, v.name + ' has come off at the bottom.');
+          W.moment('spill', v.x, v.y - 10, v.name + ' has come off at the bottom.', v);
           yield* rest(v, 1.1, 'lie', 0);
           v.y += 3;
         }
@@ -1222,7 +1250,7 @@ export function makeFolk(W) {
     try {
       if (!(yield* walk(v, o.x - 4, o.y + 2, o))) return;
       for (let t = 0; t < 1.4; t += v.dt) { if (o.dead) return; v.z = 17 * t / 1.4; pose(v, 'upback', 0); yield; }
-      W.moment('loft', o.x, o.y - 30, v.name + ' is up in the treehouse.');
+      W.moment('loft', o.x, o.y - 30, v.name + ' is up in the treehouse.', v);
       for (let t = 0, len = 11 + rand() * 7, wave = 0, cool = 2; t < len; t += v.dt) {
         if (o.dead || o.form !== 'treehouse') return;
         v.x = o.x + 2; v.y = o.y + 2; v.z = 17;
@@ -1253,6 +1281,7 @@ export function makeFolk(W) {
     const b = !W.count('board') && W.make('board', s.x, s.y);
     if (!b) return;
     W.say(v.name + ' has put up a notice board. Tap it to see what the village would like.', 8000);
+    W.tell(6, '% put up the notice board.', v);
     W.earn(3, b.x, b.y - 16);
     yield* rest(v, 1.5, 'side', 2);
   }
@@ -1322,6 +1351,7 @@ export function makeFolk(W) {
       const y = W.makeYule(s.x, s.y);
       if (!y) { nowhere.yule = W.clock() + 120; return; }
       W.say(v.name + ' has brought in a tree for midwinter.', 7000);
+      W.tell(6, '% brought in the tree for midwinter.', v);
       W.earn(4, y.x, y.y - y.h - 4);
       if (yield* walk(v, y.x - 14, y.y + 8, y)) { v.dir = 1; yield* rest(v, 2, 'upback', 0); }      // a step back, to see that it is straight
     } finally { v.tow = null; v.at = null; v.carry = null; if (yuler === v) yuler = null; }
@@ -1475,7 +1505,7 @@ export function makeFolk(W) {
         if (r.sing && rand() < v.dt * 0.4) W.note(v.x, v.y - (v.kid ? 12 : 15));
         yield;
       }
-      if (v.sung === r) W.earn(5, v.x, v.y - 12);
+      if (v.sung === r) { W.earn(5, v.x, v.y - 12); did(v, 'carried a lantern to the midwinter tree'); }
     } finally { v.rite = null; v.there = false; v.ringed = false; v.sung = null; v.carry = null; v.walking = false; }
   }
 
@@ -1534,7 +1564,7 @@ export function makeFolk(W) {
           yield* rest(v, 3, 'side', 2);
         } finally { oak.by = null; }
       }
-      W.moment('together', v.x, v.y - 14, v.name + ' and ' + o.name + ' are out for a walk.');
+      W.moment('together', v.x, v.y - 14, v.name + ' and ' + o.name + ' are out for a walk.', [v, o]);
     } finally { pact.off = true; if (o.asked === pact) o.asked = null; }
   }
   function* alongside(v, o, pact) {
@@ -1577,7 +1607,7 @@ export function makeFolk(W) {
         const a = 0.15 + rand() * 2.8, r = 45 + rand() * 55, x = W.fitX(d.x + Math.cos(a) * r), y = W.fitY(d.y + 8 + Math.sin(a) * r * 0.55);
         if (W.blocked(x, y)) continue;
         if (!(yield* walk(v, x, y))) return;
-        if (k === 1) W.moment('sled', kid.x, kid.y - 12, kid.name + ' is out on the sled.');
+        if (k === 1) W.moment('sled', kid.x, kid.y - 12, kid.name + ' is out on the sled.', kid);
         yield* rest(v, 1 + rand(), 'front', 2);
       }
       if (pact.ready && !pact.off) yield* walk(v, d.x - 6, d.y + 3);
@@ -1702,7 +1732,7 @@ export function makeFolk(W) {
       v.bath = true;
       for (let t = 0; t < 1; t = Math.min(1, t + v.dt / 1.6)) { if (p.dead) return; v.x = fx + (tx - fx) * t; v.y = fy + (ty - fy) * t; pose(v, 'bath', 0); yield; }
       v.doing = 'in the hot spring';
-      W.moment('bathe', v.x, v.y - 10, 'Warm water, cold air.');
+      W.moment('bathe', v.x, v.y - 10, 'Warm water, cold air.', v);
       for (let t = 18 + rand() * 18, c = 4 + rand() * 5; t > 0 && !p.dead && !asleep(v); t -= v.dt) {
         pose(v, 'bath', 0);
         if ((c -= v.dt) < 0 && k) { c = 7 + rand() * 8; v.bubble = 1.8; Snd.murmur(W.pan(v.x), v.who); }
@@ -1821,7 +1851,7 @@ export function makeFolk(W) {
     if (W.onPath(x, y, 8) || W.onIce(x, y) || !(yield* walk(v, x, y))) return;
     yield* rest(v, 3.6, 'lie', 0);
     W.mark('angel', v.x, v.y - 3);
-    W.moment('angel', v.x, v.y - 10, 'Someone has made a snow angel.');
+    W.moment('angel', v.x, v.y - 10, 'Someone has made a snow angel.', v);
     v.y += 4;
     yield* rest(v, 1.6, 'up', 0);
     W.earn(1, v.x, v.y - 10);
@@ -1845,7 +1875,7 @@ export function makeFolk(W) {
     const it = W.make('snowman', s.x, s.y);
     if (!it) return;
     Snd.place('snowman', W.pan(s.x));
-    W.moment('build', s.x, s.y - 14, 'A snowman. Not one of yours.');
+    W.moment('build', s.x, s.y - 14, 'A snowman. Not one of yours.', v); did(v, 'built a snowman');
     yield* rest(v, 1.5, 'up', 0);
     W.earn(3, v.x, v.y - 10);
   }
@@ -2067,7 +2097,7 @@ export function makeFolk(W) {
       a.wait = b.wait = 3.4; a.bubble = 1.5; b.talk = 1.6;
       lookAt(a, b); lookAt(b, a);
       Snd.murmur(W.pan(a.x), a.who);
-      W.moment('chat', a.x, a.y - 16, a.name + ' and ' + b.name + ' have stopped to talk.');
+      W.moment('chat', a.x, a.y - 16, a.name + ' and ' + b.name + ' have stopped to talk.', [a, b]);
     }
     for (const v of all) if (v.talk > 0) { v.talk -= dt; if (v.talk <= 0) { v.bubble = 1.6; Snd.murmur(W.pan(v.x), v.who); } }
     for (let i = balls.length - 1; i >= 0; i--) {
@@ -2099,6 +2129,6 @@ export function makeFolk(W) {
   }
 
   // the evening waits for midwinter, for carol singers, and for a dance
-  return { update, settle, leave, balls, doorOf, asleep, knock, sleighCall, send, words, mayStop, feedTime, danceNight, rite: () => rite,
+  return { update, settle, leave, balls, doorOf, asleep, knock, sleighCall, send, words, mayStop, feedTime, danceNight, did, past, rite: () => rite,
     slow: () => rite ? (rite.stage === 'muster' ? 0.02 : 0.011) : carol && W.hour() > 17 ? 0.035 : dancing && W.hour() > 17 ? 0.022 : 0 };
 }

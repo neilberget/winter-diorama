@@ -119,6 +119,9 @@ let bury = 0;                                            // and how far the snow
 // provided before now (and so was thanked for); and what has been sent for, each with the day it is for.
 let posted = {}, sent = {};
 const granted = new Set();
+// The village's diary (see "the diary" below): a line for each day that had something in it, oldest first, each
+// `[day, [weight, words], ...]`; and what has been put down today, which is a line of its own on a day with no other.
+let diary = [], put = { d: -1, n: {} };
 // Midwinter (see "midwinter" below): the day the next one falls on, the day the last one was kept, and in a show
 // whether this is the one it ends on (`last`) and whether that is over (`spent`).
 const MID_FIRST = 9, MID_EVERY = 12;
@@ -744,14 +747,19 @@ function discover(it, quiet) {
   if (quiet) return;
   const name = LIFE[it.type].forms[it.form].name;
   say('New in your field notes: ' + name + '.', 6000);
+  if (!WORKS[it.type] && !['cabin', 'board', 'yule'].includes(it.type)) jot(3, 'Seen for the first time: ' + name[0].toLowerCase() + name.slice(1) + '.');      // (what the village builds, and who moves in, have lines of their own)
   Snd.arrive();
   earn(3, it.x, it.y - (it.flat ? 8 : it.ay + 4), 'notes');
   kiosk.note(it.x, it.y - (it.flat ? 0 : it.ay * 0.4), 4);
 }
 // Something worth noting that happened: goes in the field notes the first time it is seen.
-function moment(key, x, y, words) {
-  if (found.has('moment:' + key)) return;
-  found.add('moment:' + key); dirty = true; notesStale = true;
+// (`who` is whoever did it, or the two of them, for the diary: see `tell`)
+const firstOn = {};
+function moment(key, x, y, words, who) {
+  const M = MOMENTS[key] || {};
+  if (found.has('moment:' + key)) { if (M.again && firstOn[key] !== sky.day) tell(M.aw, M.again, who); return; }      // (not "again" on the day it first happened)
+  found.add('moment:' + key); dirty = true; notesStale = true; firstOn[key] = sky.day;
+  if (M.diary) tell(6, M.diary, who);
   say(words, 6000);
   Snd.arrive();
   earn(3, x, y, 'notes');
@@ -832,6 +840,7 @@ function tryPlace(x, y, quiet, type = tool, style) {
   const it = makeItem(type, x, y, seedN, still ? -9 : clock, undefined, 0, 0, style === undefined ? undefined : { style });
   seedN++;
   if (first) say('Smoke from the chimney. Someone has moved in.');
+  putDown(type);
   burst(x, y, it.flat ? 0 : it.type === 'cabin' ? 14 : 6);
   Snd.place(it.type, pan(x));
   // a snowflake each for the first few things, to get a new clearing going; after that it is the life they bring that pays.
@@ -872,6 +881,7 @@ function claim(s) {
   Snd.arrive();
   say('The clearing grows.');
   changed();
+  jot(3, 'The clearing grew to ' + nClaimed + ' plots.', 'land');
   hud();
 }
 // Pay for a kind of thing, if there is the money. True if it is yours now.
@@ -1072,7 +1082,7 @@ function lightsTick(dt) {
       if (!v.kid && rand() > 0.4) continue;
       v.gaze = watching ? 3.8 : 2.7; v.gazeAt = p; v.gazed = clock + 30;
       const words = called(v) + ' has stopped to look at the lights.';
-      if (!found.has('moment:gaze')) moment('gaze', v.x, v.y - 16, words);
+      if (!found.has('moment:gaze')) moment('gaze', v.x, v.y - 16, words, v);
       else if (!l.seen) { say(words, 3500); kiosk.note(v.x, v.y - 10, 6); }
       if (!l.seen) speak(v, GAZE[v.kid ? 'kid' : 'grown'][Math.floor(rand() * 3)], 2.2, 0.3);      // (the first to see it says so)
       l.seen = true;
@@ -1087,6 +1097,7 @@ function toldLights(v, n, g) {
   speak(v, g.say, 3.2);
   Snd.murmur(pan(v.x), v.who);
   if (!found.has('moment:whodunit')) moment('whodunit', v.x, v.y - 16, words); else { say(words, 5000); kiosk.note(n.x, n.y - 12, 6); }
+  tell(5, g.who ? '% thought ' + g.who + ' hung the lights.' : '% wondered who hung the lights.', v);
 }
 
 /* Lending a hand. Three things the village does for itself can be done for it, with a touch: a street lamp not yet
@@ -1111,7 +1122,102 @@ function done(v, what, it) {
   speak(v, list[Math.floor(rand() * list.length)], 2.8);
   Snd.murmur(pan(v.x), v.who);
   if (!found.has('moment:already')) moment('already', it.x, it.y - 20, words); else { say(words, 4500); kiosk.note(it.x, it.y - 12, 5); }
+  tell(4, '%' + line, v);
 }
+
+/* ---------- the diary: a line for each day, and what each person is remembered for ---------- */
+// The village keeps a diary: a line a day, saved with the world, and read on the second page of the field notes.
+// Whatever happens that might be worth the line is offered with a weight (`jot`), and the day keeps the weightiest,
+// or the two weightiest where the second would have been worth a day to itself (`SECOND`). What was put down is the
+// line only for a day with nothing else in it, and a day with nothing at all gets the weather. As the village goes to
+// bed the day's line is said, once. A `%` in the words stands for whoever did it (`tell`), and a line that begins
+// with them is also what they are remembered for: the history when you point at somebody (`whoNow`; src/folk.js keeps
+// it with the house they live in: `did`, `past`).
+// What things are worth: 9 something built, midwinter, the first to move in; 8 a household, a calling; 7 a thing dug
+// up; 6 the first time of anything; 5 a plot paced out, a notice answered, a rare night; 4 a storm, a thing found
+// done; 3 a market, a dance, the sleigh, a new form in the notes, more land; 2 what was put down; 1 the weather.
+const SECOND = 5, DIARY_MAX = 240, BEDTIME = 21.5;
+let diaryStale = true, diarySaid = -1, offeredOn = -1, skies = { d: -1 };
+const offered = new Set();
+const dayWeight = e => Math.max(...e.slice(1).map(g => g[0]));
+const diaryLine = e => 'Day ' + (e[0] + 1) + '. ' + e.slice(1).map(g => g[1]).join(' ');
+const todays = () => { const e = diary[diary.length - 1]; return e && e[0] === sky.day ? e : null; };
+const listed = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0];      // "Maren, Ilo and Tove"
+// (`key`: a line that is written again as the day goes on, in place of the one before with that key)
+function jot(w, text, key) {
+  if (closing || !text) return;
+  if (offeredOn !== sky.day) { offeredOn = sky.day; offered.clear(); }
+  if (offered.has(text)) return;                          // (some of these are offered every frame while they last)
+  offered.add(text);
+  let e = todays();
+  if (!e) {
+    diary.push(e = [sky.day]);
+    // an old diary loses its quietest days first, and never any of the last forty
+    while (diary.length > DIARY_MAX) { let k = 0; for (let i = 1; i < diary.length - 40; i++) if (dayWeight(diary[i]) < dayWeight(diary[k])) k = i; diary.splice(k, 1); }
+  }
+  const got = e.slice(1), same = key && got.find(g => g[2] === key);
+  if (got.some(g => g[1] === text)) return;
+  if (same) { same[1] = text; same[0] = Math.max(same[0], w); }
+  else {
+    got.push(key ? [w, text, key] : [w, text]);
+    // one thing, or two if both are worth a line; and of two alike, the one that came first
+    while (got.length > 2 || (got.length > 1 && got.some(g => g[0] < SECOND))) { let k = 0; for (let i = 1; i < got.length; i++) if (got[i][0] <= got[k][0]) k = i; got.splice(k, 1); }
+  }
+  e.length = 1; e.push(...got);
+  dirty = true; diaryStale = true;
+}
+// A line about somebody, or about two people: "% drew the first water from the well."
+function tell(w, text, who) {
+  if (text.includes('%')) {
+    const vs = !who ? [] : Array.isArray(who) ? who : [who];
+    if (vs.length === 1 && text.startsWith('% ')) folk.did(vs[0], text.slice(2, -1), w);
+    text = text.replace('%', vs.length ? listed(vs.map(v => v.name)) : 'Somebody');
+  }
+  jot(w, text);
+}
+// what has gone in today, the most of anything first: "New today: five pines, an oak and a pond."
+function putDown(type) {
+  if (put.d !== sky.day) put = { d: sky.day, n: {} };
+  put.n[type] = (put.n[type] || 0) + 1;
+  const all = Object.entries(put.n).sort((a, b) => b[1] - a[1]);
+  const list = all.slice(0, 3).map(([t, n]) => { const name = NAME[t].toLowerCase(); return n > 1 ? (COUNT[n] || n) + ' ' + (t === 'snowman' ? 'snowmen' : name + 's') : (t === 'oak' ? 'an ' : 'a ') + name; });
+  if (all.length > 3) list.push('more');
+  jot(2, 'New today: ' + listed(list) + '.', 'put');
+}
+// who has come to live in a house (from folk.js, as they arrive): the first of all, somebody in a new house, or company for whoever was there
+function movedIn(c, vs, old) {
+  const first = vs.some(v => v.who === 0), house = STYLE_NAMES[c.style] ? 'the ' + STYLE_NAMES[c.style].toLowerCase() : 'a new house';
+  const names = listed(vs.map(v => v.name));
+  for (const v of vs) folk.did(v, old ? 'came to live with ' + old.name : 'moved into ' + house, 6);
+  if (old) jot(7, names + ' came to live with ' + old.name + '.');
+  else jot(first ? 9 : 8, names + ' moved into ' + house + (first ? ': the first to live here.' : '.'));
+}
+const QUIET = {
+  clear: ['A clear, cold day.', 'A bright day, and a hard frost.', 'Blue shadows on the snow all day.'], flurry: ['A few flakes, on and off.', 'Grey, with a little snow in the air.'],
+  snow: ['It snowed most of the day.', 'Snow, steadily, all day.'], blizzard: ['It blew all day. Nobody went far.'], mist: ['Mist, and not much to be seen.']
+};
+// Every couple of seconds: keep count of the weather, and at bedtime say the day's line (the weather, if there is no other).
+function diaryTick() {
+  if (skies.d !== sky.day) skies = { d: sky.day };
+  skies[sky.kind] = (skies[sky.kind] || 0) + 1;
+  if (time < BEDTIME || time > 23.9 || diarySaid === sky.day) return;
+  if (!todays() && diary.length && cabins.length) {
+    const kind = Object.keys(QUIET).reduce((a, k) => (skies[k] || 0) > (skies[a] || 0) ? k : a), list = QUIET[kind];
+    jot(1, list[Math.min(list.length - 1, Math.floor(hash2(worldN, sky.day) * list.length))]);
+  }
+  if (performance.now() < sayUntil) return;               // (something is being said: after it, then)
+  diarySaid = sky.day;
+  const e = todays();
+  if (e && (watching || dayWeight(e) >= 3)) say(diaryLine(e), 9000);
+}
+// Who somebody is, in a line: "Kaisa the baker, fetching water. Lit the lamps yesterday." (`fresh`: the last of it only
+// while it is news, for Watch's caption, which comes round to the same people again and again)
+function whoNow(v, fresh) {
+  const h = v.me ? folk.past(v, fresh) : '';
+  return called(v) + (v.doing ? ', ' + v.doing : '') + '.' + (h ? ' ' + h[0].toUpperCase() + h.slice(1) + '.' : '');
+}
+// and when it is them you have touched: "Kaisa the baker, who lit the lamps yesterday."
+function whoIs(v) { const h = v.me ? folk.past(v) : ''; return called(v) + (h ? ', who ' + h : '') + '.'; }
 
 /* ---------- saving ---------- */
 // Which save this is, of the several there may be, is up to src/worlds.js.
@@ -1121,7 +1227,7 @@ function save() {
   if (closing) return false;                               // a show starting over: its scene is gone, and must stay gone
   try {
     localStorage.setItem(Worlds.key, JSON.stringify({
-      v: 1, flakes, best, seedN, housed, time, seen, world: worldN, shown: Math.round(showFor) || undefined, sky: sky.keep(), wonders: wonders.keep(), sleigh: sleigh.keep(), unlocked: [...unlocked], claimed: [...claimed], posted, granted: [...granted], sent, mid: { day: mid.day, done: mid.done, last: mid.last || undefined, spent: mid.spent || undefined },
+      v: 1, flakes, best, seedN, housed, time, seen, world: worldN, shown: Math.round(showFor) || undefined, sky: sky.keep(), wonders: wonders.keep(), sleigh: sleigh.keep(), unlocked: [...unlocked], claimed: [...claimed], posted, granted: [...granted], sent, diary, put: put.d === sky.day ? put : undefined, mid: { day: mid.day, done: mid.done, last: mid.last || undefined, spent: mid.spent || undefined },
       // (a cabin adds which design it is and who lives there; a tree its kind, if one was chosen; anything, the lights strung on it, and when, while they are news)
       items: items.map(i => [i.type, i.x, i.y, i.seed, i.form, Math.round(i.age), i.uses, ...(i.type === 'cabin' ? [{ style: i.style, folk: i.folk, toys: i.toys, lights: i.lights || undefined, hung: i.hung }] : i.style !== undefined || i.lights ? [{ style: i.style, lights: i.lights || undefined, hung: i.hung }] : [])]), found: [...found],
       strings: strings.map(s => s.hung === undefined ? [items.indexOf(s.a), items.indexOf(s.b), s.set] : [items.indexOf(s.a), items.indexOf(s.b), s.set, s.hung]),
@@ -1167,6 +1273,9 @@ function load() {
     for (const k in d.posted || {}) if (WISH[k]) posted[k] = String(d.posted[k]);
     for (const k of d.granted || []) granted.add(k);
     for (const k in d.sent || {}) if (SEND[k]) sent[k] = d.sent[k] | 0;
+    // (a scene from before there was a diary begins one at the next thing that happens)
+    if (Array.isArray(d.diary)) diary = d.diary.filter(e => Array.isArray(e) && e.length > 1 && e.slice(1).every(g => Array.isArray(g) && typeof g[1] === 'string'));
+    if (d.put && d.put.n) put = { d: d.put.d | 0, n: d.put.n };
     showFor = +d.shown || 0;
     sky.restore(d.sky); wonders.restore(d.wonders); sleigh.restore(d.sleigh);
     // (a scene from before there was a midwinter has one a few days off)
@@ -1298,6 +1407,7 @@ const folk = makeFolk({
     const bell = works.find(w => w.type === 'belfry' && w.form === 'built');
     if (bell && !bell.toll) bell.toll = { n: 3, t: 0.8 };
     say('The midwinter tree is lit.', 7000);
+    jot(9, 'Midwinter. They walked to the tree with lanterns and it was lit' + (n > 1 ? ', with ' + (COUNT[n] || n) + ' there to see it.' : '.'));
     mid.done = sky.day; mid.day = sky.day + MID_EVERY; dirty = true;
     earn(Math.min(30, 4 + n), it.x, it.y - it.h - 4, 'people');
     kiosk.note(it.x, it.y - 16, 9);
@@ -1316,6 +1426,7 @@ const folk = makeFolk({
   throwSnow(x, y, dir) { if (!still) for (let i = 0; i < 9; i++) bits.push({ x: x + dir * 3, y, vx: dir * (18 + rand() * 26), vy: -22 - rand() * 20, end: y + 4 + rand() * 4 }); },
   relit: () => changed(),
   news, toldLights, done,                                // new lights, and things found done (both under "lights", above)
+  jot, tell, movedIn, touched() { dirty = true; },        // the diary, and who is remembered for what (under "the diary", above)
   heart: (x, y) => notes.push({ kind: 'heart', x, y, age: 0, ph: 0 }),
   note: (x, y) => notes.push({ kind: 'note', x: x + (rand() - 0.5) * 6, y, age: 0, ph: rand() * 6 }),
   // a child has looked up, and made up their mind
@@ -1359,7 +1470,7 @@ const folk = makeFolk({
     return null;
   },
   // One more load into something the village is building. The picture follows every load; the last one finishes it.
-  addLoad(w) {
+  addLoad(w, v) {
     w.uses++; dirty = true;
     const form = workForm(w.type, w.uses);
     if (form === w.form) { applyLook(w); return; }
@@ -1368,6 +1479,9 @@ const folk = makeFolk({
       say({ belfry: 'The bell tower is finished. Listen at noon.', hall: 'The village hall is finished.', bakery: 'The bakery is finished. There will be bread in the morning.', smithy: 'The smithy is finished, and the forge is lit.', store: 'The village store is finished.', inn: 'The inn is finished. Look in of an evening.', square: 'The square is finished. There will be a market in it every third day.', sauna: 'The sauna is finished, and the stove is lit.', barn: 'The barn is finished. It will not stand empty long.' }[w.type], 8000);
       for (let i = 0; i < 24; i++) burst(w.x + (rand() - 0.5) * w.hw * 2, w.y - rand() * w.ay * 0.6, 1);
       earn(10, w.x, w.y - w.ay - 2, 'people');
+      const name = BUILT[w.type], last = WORKS[w.type].needs === 'stone' ? 'laid the last stone' : 'nailed the last board';
+      jot(9, 'The ' + name + ' was finished.' + (v ? ' ' + v.name + ' ' + last + '.' : ''));
+      if (v) folk.did(v, last + ' of the ' + name, 9);
     }
   },
   // How much of an oval of ground is open snow of yours, 0 to 1: nothing built or growing on it, and no ice.
@@ -1390,7 +1504,7 @@ const folk = makeFolk({
     return true;
   },
   bank: bankOf,
-  firstSkate(v) { if (!seen.skate) { seen.skate = true; say('Someone is out skating.'); Snd.arrive(); earn(5, v.x, v.y - 12, 'notes'); } },
+  firstSkate(v) { if (!seen.skate) { seen.skate = true; tell(6, '% was the first out on the ice.', v); say('Someone is out skating.'); Snd.arrive(); earn(5, v.x, v.y - 12, 'notes'); } },
   scratch(x, y) {
     const lx = Math.round(x), ly = Math.round(y), last = trail[trail.length - 1];
     if (!last || last.x !== lx || last.y !== ly) trail.push({ x: lx, y: ly, age: 0 });
@@ -1407,7 +1521,7 @@ const wonders = makeWonders({
   mark: addMark, print(x, y, size) { prints.push({ x: Math.round(x), y: Math.round(y), age: 0, size }); },
   gold(x, y) { if (!still) sparks.push({ x, y, vx: (rand() - 0.5) * 5, vy: 8 + rand() * 9, age: 0, life: 1.2 + rand() * 1.4 }); },
   steam(x, y) { puffs.push({ x, y, age: 1.6, vx: 1 + rand() * 2, ph: rand() * 6 }); },
-  find(key, words, x, y, n) { found.add('find:' + key); dirty = true; notesStale = true; say(words, 7000); Snd.glint(pan(x)); earn(n, x, y, 'finds'); },
+  find(key, words, x, y, n) { found.add('find:' + key); dirty = true; notesStale = true; jot(7, 'Dug out of the snow: ' + FINDS[key].name[0].toLowerCase() + FINDS[key].name.slice(1) + '.'); say(words, 7000); Snd.glint(pan(x)); earn(n, x, y, 'finds'); },
   make(type, x, y, quiet) {
     if (counts[type] >= cap(type) || !canPlace(type, Math.round(x), Math.round(y))) return null;
     const it = makeItem(type, Math.round(x), Math.round(y), seedN++, still ? -9 : clock);
@@ -1446,7 +1560,7 @@ const kiosk = makeKiosk({
   strolling: () => following ? 'on' : walkLoading ? 'loading' : '',
   canStroll: () => !walkBroken && !closing && !fw && !folk.rite(),
   rite: () => folk.rite(),
-  called: v => called(v),
+  called: v => called(v), about: v => whoNow(v, true),
   // the notice board: what can be sent for just now (and afforded), and sending for it
   fireworks: () => fw, sendable: () => !boardOf() ? [] : Object.keys(SEND).filter(k => !(k in sent) && !SEND[k].no() && flakes >= SEND[k].cost).map(k => ({ k, cost: SEND[k].cost })), sendFor: k => !sendFor(k),
   strollFps: () => walk && following ? walk.fps() : 0
@@ -1456,7 +1570,7 @@ const stock = makeStock({
   works: () => works, items: () => items, bounds: () => bb, hour: () => time, clock: () => clock, storm: () => sky.storm, stamp: () => sceneStamp,
   free: openSnow, inView: (x, y) => x > camX && x < camX + LW && y > camY && y < camY + LH,
   fitX: x => clamp(x, 8, WW - 8), fitY: y => clamp(y, 14, WH - 6),
-  routeTo, addWear, say, moment, burst, pan, cue: (x, y, s) => kiosk.note(x, y, s),
+  routeTo, addWear, say, moment, jot, burst, pan, cue: (x, y, s) => kiosk.note(x, y, s),
   print(x, y) { prints.push({ x: Math.round(x), y: Math.round(y), age: 0 }); }
 });
 // Every third day there is a market in the square, from mid-morning to mid-afternoon, weather allowing: two stalls,
@@ -1475,27 +1589,29 @@ function stalls() {
 // it is short of. Each entry of WISHES is something you could provide: `want` says when it would be welcome and `got`
 // when it is there. A want that is not met is pinned up by whoever is passing, a notice at a time and three at most,
 // signed by whoever pinned it (or by one of the children, where it is theirs); met, the notice comes down, and the
-// first time that is worth a few snowflakes. The order here is the order they go up in.
+// first time that is worth a few snowflakes. The order here is the order they go up in. (`ask` is what the diary says
+// was asked for.)
 // somebody's name, with their calling if they have one: "Kaisa the baker"
 const called = v => v.name + (v.trade ? ' ' + TRADES[v.trade].name : '');
+const BUILT = { belfry: 'bell tower', hall: 'village hall', bakery: 'bakery', smithy: 'smithy', store: 'store', inn: 'inn', square: 'square', sauna: 'sauna', barn: 'barn' };      // what the diary calls each thing the village builds
 const boardOf = () => counts.board ? items.find(i => i.type === 'board') : null;
 const siteWanting = stone => works.some(w => w.form !== 'built' && (WORKS[w.type].needs === 'stone') === stone);
 const timberShort = () => (trees.length < 5 || stumps * 4 >= trees.length) && !items.some(i => i.form === 'felled' || i.form === 'log');
 const goatBarn = () => works.find(w => w.type === 'barn' && w.form === 'built' && (w.stock || []).some(a => a.kind === 'goat'));
 const WISHES = [
-  { key: 'wood', want: () => cabins.length > 0, got: () => trees.length >= 6, words: 'Firewood is short. A few more pines, and we will only cut what can be spared.', thanks: 'There are trees to spare again.' },
-  { key: 'path', want: () => cabins.length > 1, got: () => cabins.filter(c => world.path(c, 16)).length > 1, words: 'A path from door to door would save our boots.', thanks: 'There is a path between the houses.' },
-  { key: 'lamp', want: () => cabins.length > 1 && pathN > 0, got: () => lanterns.some(l => onPath(l.x, l.y, 13)), words: 'It is dark on the path home of an evening. A lantern beside it?', thanks: 'There is a light on the path.' },
-  { key: 'well', want: () => cabins.length > 1, got: () => counts.well > 0, words: 'Melting snow for water is slow work. A well would save it.', thanks: 'The village has a well.' },
-  { key: 'pond', want: () => cabins.length > 1, got: () => ponds.length > 0, words: 'Skates in every cupboard, and nowhere to use them.', thanks: 'There is ice to skate on.' },
-  { key: 'hill', kid: true, want: () => people.some(v => v.kid), got: () => counts.hill > 0, words: 'Wanted: a hill, for sleds.', thanks: 'The children have their hill.' },
-  { key: 'oak', kid: true, want: () => people.some(v => v.kid), got: () => items.some(i => i.type === 'oak' && world.near(i, 'cabin', 64)), words: 'Wanted: a good tree for climbing, close to a house.', thanks: 'There is an oak by the house. Give it time.' },
-  { key: 'table', want: () => cabins.length > 1, got: () => counts.feeder > 0, words: 'The small birds are going hungry. A bird table near a house?', thanks: 'There is a table for the birds.' },
-  { key: 'land', want: () => counts.cabin >= cap('cabin') && cap('cabin') < SPEC.cabin.max && signs.length > 0, got: () => counts.cabin < cap('cabin'), words: 'There are people who would come and live here, if there were room. More land?', thanks: 'There is room for another house.' },
-  { key: 'stone', want: () => siteWanting(true), got: () => counts.rock > 0, words: 'The builders have no stone. A boulder or two?', thanks: 'The builders have their stone.' },
-  { key: 'timber', want: () => siteWanting(false), got: () => !timberShort(), words: 'The builders are short of timber. We only cut where there are trees to spare.', thanks: 'The builders have their timber.' },
-  { key: 'goat', want: () => !!goatBarn(), got: () => { const b = goatBarn(); return !b || items.some(i => i.type === 'rock' && Math.hypot(i.x - b.x, (i.y - b.y - 20) * 1.4) < 120); }, words: 'The goat would like something to stand on. A boulder, near the barn.', thanks: 'The goat has its boulder.' },
-  { key: 'lights', want: () => cabins.length > 2, got: () => strings.length > 0 || items.some(i => i.lights), words: 'The evenings are long. A string of lights would cheer the place up.', thanks: 'There are lights up.' }
+  { key: 'wood', ask: 'more pines', want: () => cabins.length > 0, got: () => trees.length >= 6, words: 'Firewood is short. A few more pines, and we will only cut what can be spared.', thanks: 'There are trees to spare again.' },
+  { key: 'path', ask: 'a path between the houses', want: () => cabins.length > 1, got: () => cabins.filter(c => world.path(c, 16)).length > 1, words: 'A path from door to door would save our boots.', thanks: 'There is a path between the houses.' },
+  { key: 'lamp', ask: 'a lantern by the path', want: () => cabins.length > 1 && pathN > 0, got: () => lanterns.some(l => onPath(l.x, l.y, 13)), words: 'It is dark on the path home of an evening. A lantern beside it?', thanks: 'There is a light on the path.' },
+  { key: 'well', ask: 'a well', want: () => cabins.length > 1, got: () => counts.well > 0, words: 'Melting snow for water is slow work. A well would save it.', thanks: 'The village has a well.' },
+  { key: 'pond', ask: 'somewhere to skate', want: () => cabins.length > 1, got: () => ponds.length > 0, words: 'Skates in every cupboard, and nowhere to use them.', thanks: 'There is ice to skate on.' },
+  { key: 'hill', ask: 'a hill for sleds', kid: true, want: () => people.some(v => v.kid), got: () => counts.hill > 0, words: 'Wanted: a hill, for sleds.', thanks: 'The children have their hill.' },
+  { key: 'oak', ask: 'a tree to climb', kid: true, want: () => people.some(v => v.kid), got: () => items.some(i => i.type === 'oak' && world.near(i, 'cabin', 64)), words: 'Wanted: a good tree for climbing, close to a house.', thanks: 'There is an oak by the house. Give it time.' },
+  { key: 'table', ask: 'a bird table', want: () => cabins.length > 1, got: () => counts.feeder > 0, words: 'The small birds are going hungry. A bird table near a house?', thanks: 'There is a table for the birds.' },
+  { key: 'land', ask: 'more land', want: () => counts.cabin >= cap('cabin') && cap('cabin') < SPEC.cabin.max && signs.length > 0, got: () => counts.cabin < cap('cabin'), words: 'There are people who would come and live here, if there were room. More land?', thanks: 'There is room for another house.' },
+  { key: 'stone', ask: 'stone for the builders', want: () => siteWanting(true), got: () => counts.rock > 0, words: 'The builders have no stone. A boulder or two?', thanks: 'The builders have their stone.' },
+  { key: 'timber', ask: 'timber for the builders', want: () => siteWanting(false), got: () => !timberShort(), words: 'The builders are short of timber. We only cut where there are trees to spare.', thanks: 'The builders have their timber.' },
+  { key: 'goat', ask: 'a boulder for the goat', want: () => !!goatBarn(), got: () => { const b = goatBarn(); return !b || items.some(i => i.type === 'rock' && Math.hypot(i.x - b.x, (i.y - b.y - 20) * 1.4) < 120); }, words: 'The goat would like something to stand on. A boulder, near the barn.', thanks: 'The goat has its boulder.' },
+  { key: 'lights', ask: 'a string of lights', want: () => cabins.length > 2, got: () => strings.length > 0 || items.some(i => i.lights), words: 'The evenings are long. A string of lights would cheer the place up.', thanks: 'There are lights up.' }
 ];
 const WISH = Object.fromEntries(WISHES.map(w => [w.key, w]));
 let boardRead = false;                                   // the board has been looked at since the last notice went up
@@ -1517,6 +1633,7 @@ function noticeTick() {
       const words = w.thanks + ' A notice comes down from the board.';
       if (granted.has(w.key)) continue;                   // (wanted again, and provided again: thanked the once)
       granted.add(w.key);
+      jot(5, w.thanks);
       if (found.has('moment:notice')) { say(words, 6000); Snd.arrive(); } else moment('notice', b.x, b.y - 16, words);
       earn(6, b.x, b.y - 16, 'notes');
     } else if (!w.want()) delete posted[w.key];
@@ -1532,6 +1649,8 @@ function pin(b, v) {
   const kids = people.filter(o => o.kid);
   posted[w.key] = w.kid && kids.length ? kids[Math.floor(rand() * kids.length)].name : v.name;
   b.due = null; boardRead = false;
+  jot(3, posted[w.key] + ' asked on the board for ' + w.ask + '.');
+  folk.did(v, 'pinned up a notice');
   setNotices(b, Object.keys(posted).length);
   say('A new notice is up on the board.', 4000);
   kiosk.note(b.x, b.y - 8, 4);
@@ -1751,7 +1870,7 @@ function updateFox(dt) {
       fox = { img: FOXI[left ? 0 : 1], imgF: null, x: left ? bb.x0 - 140 : bb.x1 + 140, y: bb.y0 + 10 + rand() * (bb.y1 - bb.y0 - 20), ax: 5, ay: 5, z: 0,
         small: true, sh: true, box: null, born: -9, p: 1, pause: 0, fx: 0, fy: 0, hx: 0, hy: 0, tx: 0, ty: 0, side: 0, hops: 0, leaving: false, nap: false };
       foxGoal();
-      if (!seen.fox) { seen.fox = true; say('A fox has wandered in.'); Snd.arrive(); earn(5, fox.tx, fox.ty - 10, 'notes'); }
+      if (!seen.fox) { seen.fox = true; jot(6, 'A fox was seen among the trees.'); say('A fox has wandered in.'); Snd.arrive(); earn(5, fox.tx, fox.ty - 10, 'notes'); }
     }
     return;
   }
@@ -1873,7 +1992,7 @@ function updateBirds(dt, t) {
         const pp = perchPos(p);
         const b = { x: pp[0] + (rand() - 0.5) * 320, y: pp[1] - 230, fx: 0, fy: 0, p: 1, dur: 1, pause: 0, dir: 1, at: null, to: null, exit: null, img: BIRD.up, gone: false };
         birds.push(b); fly(b, p);
-        if (!seen.bird) { seen.bird = true; say('A cardinal has found your pines.'); Snd.arrive(); earn(5, pp[0], pp[1] - 8, 'notes'); }
+        if (!seen.bird) { seen.bird = true; jot(6, 'A cardinal found the pines.'); say('A cardinal has found your pines.'); Snd.arrive(); earn(5, pp[0], pp[1] - 8, 'notes'); }
       }
     } else if (birds.length > want) {
       const b = birds.find(o => o.at);
@@ -2062,7 +2181,7 @@ function update(dt) {
   for (const m of marks) m.age += dt;
   if (marks.length && marks[0].age > 150) marks.shift();
   lifeT -= dt;
-  if (lifeT <= 0) { lifeT = 2; lifeTick(2 * LIFE_SPEED); noticeTick(); sendTick(); midTick(); }
+  if (lifeT <= 0) { lifeT = 2; lifeTick(2 * LIFE_SPEED); noticeTick(); sendTick(); midTick(); diaryTick(); }
   updateFireworks(dt);
 
   for (const p of trail) p.age += dt;
@@ -2782,9 +2901,10 @@ function poke(x, y, any, standing) {
     const w = folk.words(v);
     v.greet = me ? 2.3 : 1.3; v.waves = w.turn ? 0 : me ? 0.8 : 9;
     Snd.murmur(pan(v.x), v.who);
+    const waved = found.has('moment:wave');
     if (!v.kid) moment('wave', v.x, v.y - 16, v.name + ' waves.');
-    if (me) { walk.face(v.x - me.x, (v.y - me.y) * 2); speak(me, w.ask, 1.5); speak(v, w.say, 2.8, 0.6); if (w.turn === 1) moment('word', v.x, v.y - 16, 'A word with ' + v.name + '.'); else if (!w.turn) say(called(v) + '.', 2600); }
-    else speak(v, w.say, 2.6);
+    if (me) { walk.face(v.x - me.x, (v.y - me.y) * 2); speak(me, w.ask, 1.5); speak(v, w.say, 2.8, 0.6); if (w.turn === 1) moment('word', v.x, v.y - 16, 'A word with ' + v.name + '.'); else if (!w.turn) say(whoIs(v), 3600); }
+    else { speak(v, w.say, 2.6); if (!w.turn && waved) say(whoIs(v), 3600); }      // (who they are, once the first wave has been noted)
     return true;
   }
   const d = dogs.find(o => over(o, 6, 8));
@@ -3125,9 +3245,36 @@ const MOMENT_PIC = {
   notice: () => look('board', 'pinned', 1, 2).img, sent: () => person(5, false, 'side', 2, 1, 'paper'), trade: () => person(5, false, 'front', 2, 1, null, 'baker'), midwinter: () => person(3, false, 'side', 2, 1, 'lantern'),
   fireworks: () => { const c = mk(15, 15), g = c.getContext('2d'); for (let k = 0; k < 12; k++) { const a = k / 12 * 6.283; for (const [r, col] of [[3, '#ffffff'], [5, '#ffd678'], [7, '#ff7a6e']]) R(g, 7 + Math.round(Math.cos(a) * r), 7 + Math.round(Math.sin(a) * r), 1, 1, col); } return c; }
 };
+// The panel has two pages: the notes themselves, and the village's diary (see "the diary", above).
+const diaryEl = $('diary-body'), notesPage = $('notes-page'), notesTitle = $('notes-title');
+let onDiary = false;
+function notesHead() {
+  notesTitle.textContent = onDiary ? 'Village diary' : 'Field notes';
+  notesCount.textContent = onDiary ? 'Day ' + (sky.day + 1) : found.size + ' of ' + FORM_COUNT + ' found';
+  notesPage.textContent = onDiary ? 'Notes' : 'Diary';
+}
+function buildDiary() {
+  diaryStale = false;
+  notesHead();
+  diaryEl.textContent = '';
+  for (const e of diary) {
+    const li = document.createElement('li'), day = document.createElement('b'), words = document.createElement('span');
+    day.textContent = 'Day ' + (e[0] + 1); words.textContent = e.slice(1).map(g => g[1]).join(' ');
+    if (e[0] === sky.day) li.className = 'today';
+    li.append(day, words); diaryEl.appendChild(li);
+  }
+  if (!diary.length) { const li = document.createElement('li'); li.className = 'diary-none'; li.textContent = 'Nothing has been written yet. The village keeps a line for each day that has something in it.'; diaryEl.appendChild(li); }
+  diaryEl.scrollTop = diaryEl.scrollHeight;               // (the latest is at the foot, as in any diary)
+}
+function turnPage(to) {
+  onDiary = to;
+  notesBody.hidden = to; diaryEl.hidden = !to;
+  if (to) buildDiary(); else { if (notesStale) buildNotes(); notesHead(); }
+}
+notesPage.addEventListener('click', () => { Snd.tick(); turnPage(!onDiary); });
 function buildNotes() {
   notesStale = false;
-  notesCount.textContent = found.size + ' of ' + FORM_COUNT + ' found';
+  notesHead();
   notesBody.textContent = '';
   for (const type in LIFE) {
     const sec = document.createElement('section'), h = document.createElement('h3'), row = document.createElement('div');
@@ -3182,6 +3329,7 @@ function showNotes(open) {
   if (open) { worldPanels.close(); card.close(); showBoard(false); }
   if (open && notesStale) buildNotes();
   notesEl.hidden = !open;
+  if (open && onDiary) buildDiary();                      // (after it is shown, so that it can be scrolled to its foot)
   if (open) $('notes-close').focus(); else btnNotes.focus();
 }
 btnNotes.addEventListener('click', () => { Snd.tick(); showNotes(notesEl.hidden); });
@@ -3483,7 +3631,7 @@ function passingBy() {
     v.chat = me; v.lob = false; v.thrown = false; v.bubble = 0; v.waves = 0.8; v.greet = 1.9; v.turn = 1;
     Snd.murmur(pan(v.x), v.who);
     speak(v, w.say, 2.2); speak(me, 'Hello!', 1.5, 0.7);
-    say(called(v) + '.', 2600);
+    say(whoIs(v), 3600);
     return;
   }
 }
@@ -3606,13 +3754,17 @@ if (import.meta.env.DEV) window.diorama = {
   // a photograph, as the greeting card takes it, as a data URL
   photo: (w, h) => photo(w, h).toDataURL(),
   moments: () => [...found].filter(k => k.startsWith('moment:')),
+  // the diary: every line of it, today's as it stands with its weights, and what each person is remembered for (the line
+  // when you point at them, and the two things kept: the one of most note, and the latest); jot(w, words) writes a line
+  diary: () => ({ lines: diary.map(diaryLine), today: todays() ? todays().slice(1) : null, said: diarySaid === sky.day, who: people.map(v => ({ name: v.name, about: whoNow(v), touched: whoIs(v), top: v.me[4] || null, late: v.me[5] || null })) }),
+  jot: (w, words) => jot(w, words),
   items: () => items.map(i => ({ type: i.type, form: i.form, x: i.x, y: i.y, uses: i.uses, style: i.style, lights: i.lights || 0, w: i.img.width, h: i.img.height, ax: i.ax, ay: i.ay }))
 };
 
 // The evening takes its time, since that is when people are out round the fire; the small hours hurry by.
 function passTime(dt) {
   time += dt * (fireSlow() || wonders.slow() || folk.slow() || sleigh.slow() || (time > 22.6 || time < 6 ? 0.4 : 0.07));      // the night waits while something is going on in it
-  if (time >= 24) { time -= 24; sky.day++; showMid(); }
+  if (time >= 24) { time -= 24; sky.day++; showMid(); diaryStale = true; }
 }
 let last = performance.now(), lastSave = last, heldStill = false;
 function frame(now) {
@@ -3637,10 +3789,11 @@ function frame(now) {
   showSays(); showDo();
   hud();
   const who = cur.on && !drag && !watching && !walking ? personAt(wx(), wy()) || sleigh.who(wx(), wy()) : null;      // point at someone to see what they are up to
-  if (who && who.doing) setStatus(called(who) + ', ' + who.doing + '.');
+  if (who && who.doing) setStatus(whoNow(who));
   else if (now > sayUntil) setStatus(watching ? kiosk.caption() : hint());      // nobody to give hints to: say who the view is on
   else if (sayText) setStatus(sayText);
   if (notesStale && !notesEl.hidden) buildNotes();
+  if (diaryStale && !notesEl.hidden && onDiary) buildDiary();
   if (!boardEl.hidden) refreshBoard();
   if (dirty && now - lastSave > 2000) { lastSave = now; save(); }
   requestAnimationFrame(frame);

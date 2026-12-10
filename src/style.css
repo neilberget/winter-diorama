@@ -211,6 +211,15 @@ body:not(.walking) .btn.do { display: none; }
 .note b { font: 600 13px/1.2 var(--font-display); }
 .note small { font: 500 12px/1.3 var(--font-display); }
 
+/* The diary, on the second page of the field notes: a line for each day, the day down the left. */
+#diary-body { list-style: none; margin: 0; padding: 10px 14px 14px; overflow-y: auto; }
+#diary-body[hidden] { display: none; }
+#diary-body li { display: flex; gap: 12px; padding: 5px 0 4px; border-bottom: 1px solid var(--tile); font: 500 14px/1.35 var(--font-display); }
+#diary-body li:last-child { border-bottom: 0; }
+#diary-body b { flex: none; width: 4.6em; color: var(--ink-dim); font: 600 13px/1.45 var(--font-display); letter-spacing: .04em; font-variant-numeric: tabular-nums; }
+#diary-body .today b { color: var(--accent); }
+#diary-body .diary-none { color: var(--ink-dim); border: 0; }
+
 /* Worlds: the New panel asks for a name, the Open panel lists every world with a small picture of it. */
 .worlds { width: min(460px, calc(100% - 24px)); }
 .new-form { padding: 14px; }

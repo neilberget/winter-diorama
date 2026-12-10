@@ -758,8 +758,9 @@ export function makeKiosk(G) {
     note(x, y, s) { if (on && !lead && !stroll && (!cue || s >= cue.s)) cue = { x, y, s, t: 10 }; },
     // what is about to be put down, and where: { type, x, y, t: how long it has been showing }
     hand: () => hand,
-    // who the view is on, and what they are up to, in the words used when you point at someone
-    caption: () => on && stroll && stroll.down ? (stroll.v.doing ? G.called(stroll.v) + ', ' + stroll.v.doing + '.' : '') : on && shot && shot.what === 'person' && shot.age > 2.5 && !shot.o.hide && shot.o.doing ? G.called(shot.o) + ', ' + shot.o.doing + '.' : '',
+    // who the view is on, and what they are up to, in the words used when you point at someone (with the latest thing
+    // they are remembered for, while that is news)
+    caption: () => on && stroll && stroll.down ? (stroll.v.doing ? G.about(stroll.v) : '') : on && shot && shot.what === 'person' && shot.age > 2.5 && !shot.o.hide && shot.o.doing ? G.about(shot.o) : '',
     // for the test drivers
     info: () => ({ on, doing, stroll: stroll ? stroll.v.name + (stroll.down ? '' : ' (going down)') : '', did: { ...did }, short: on && mine.length ? Object.fromEntries(['pine', 'oak', 'rock', 'snowman', 'lantern', 'cabin', 'pond', 'well', 'feeder', 'hill'].map(t => [t, (held(t) ? '~' : '') + Math.max(0, Math.min(want(t), G.cap(t)) - G.count(t))]).filter(e => e[1] !== '0')) : {}, shot: shot ? shot.what + (shot.o.name ? ' ' + shot.o.name : shot.o.type ? ' ' + shot.o.type + ':' + shot.o.form : '') : lead ? 'builder' : '', at: [Math.round(cam.x), Math.round(cam.y)], speed: +Math.hypot(cam.vx, cam.vy).toFixed(1) })
   };

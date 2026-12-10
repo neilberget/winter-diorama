@@ -33,8 +33,9 @@ async function until(test, secs, each = 2) { for (let t = 0; t < secs; t += each
 // the night itself, from the first lantern to the last carol: pictures of each part, and what there was to count
 async function night(mx, my) {
   await set(17.3);
-  let m = await until(async () => { const m = await mid(); return m.rite && m; }, 40, 1);
-  check('at dusk the lanterns come out', !!m.rite && m.rite.stage === 'muster', m);
+  let m = await until(async () => { const m = await mid(); return m.rite && m; }, 40, 1) || await mid();
+  // (if they do not, say what the evening was like: the weather is the scene's own, and so is who is awake)
+  check('at dusk the lanterns come out', !!m.rite && m.rite.stage === 'muster', [m, await hour(), await g.ev('window.diorama.sky()'), await g.ev('window.diorama.at()'), (await g.info()).folk.filter(f => !f.includes('indoors')).length]);
   if (!m.rite) return m;
   const [fx, fy] = m.rite.from;
   m = await until(async () => { const m = await mid(); return (!m.rite || m.rite.stage !== 'muster' || m.rite.t > 14) && m; }, 60, 1);
@@ -163,7 +164,11 @@ try {
     await mid(0);
     await set(16.7);                                       // (it blows up over a few seconds, and has to be blowing before the lanterns are lit)
     await g.ev(`window.diorama.weather('blizzard')`);
-    await step(60);
+    // (a blizzard lasts 30 to 46 seconds, and the evening needs 37 to get past the hour the lanterns would come out:
+    // a short one used to be over in time for them, about one run in six, so it is set blowing again part of the way)
+    await step(25);
+    await g.ev(`window.diorama.weather('blizzard')`);
+    await step(35);
     for (let k = 0; k < 40 && (await hour()) < 19.8 && (await hour()) > 12; k++) await step(4);
     m = await mid();
     check('a blizzard on the night puts it off until the next', !m.rite && m.in === 1 && m.done < 0, m);
@@ -176,6 +181,9 @@ try {
     m = await night(tx, ty - 20);
     check('and it paid a little', (await g.info()).flakes > flakes, [(await g.info()).flakes, flakes]);
     check('it is in the field notes', (await g.ev('window.diorama.moments()')).includes('moment:midwinter'), await g.ev('window.diorama.moments()'));
+    const book = await g.ev('window.diorama.diary()');
+    console.log('   the diary:', book.lines.slice(-2).join(' / '));
+    check('and in the diary', book.lines.some(l => /Midwinter\. They walked to the tree with lanterns and it was lit/.test(l)), book.lines);
 
     // the day after it is only dressed; that evening it is lit again; two days after it comes down
     await step(20);
