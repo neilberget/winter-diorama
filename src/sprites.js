@@ -250,12 +250,21 @@ const ROWS = {
   bath: ['.TTT.', '.FFF.', '.FFf.', 'FFFFf'],
   lie: ['J.....J', '.JHHH.J', '..FFf..', '.JSSSj.', 'J.JJj.j', '..N.N..', '.N...N.']
 };
+// A calling (src/folk.js), and what goes with it: `wear` changes the outfit's colours, `apron` goes on over the jacket.
+export const TRADES = {
+  baker: { name: 'the baker', wear: { H: '#f1ece0' }, apron: '#f1ece0' },
+  smith: { name: 'the smith', apron: '#4a382c' },
+  storekeeper: { name: 'the storekeeper', apron: '#3f6b52' },
+  innkeeper: { name: 'the innkeeper', apron: '#8a3a3a' },
+  lamplighter: { name: 'the lamplighter', wear: { H: '#2b3148', J: '#3a4468', j: '#2b3350' }, badge: '#ffd98a' }
+};
 const LEGS = { front: ['.N...', '...N.', '.N.N.'], back: ['.N...', '...N.', '.N.N.'], side: ['N..N.', '.NN..', '.N.N.'] };
 const poses = new Map();
 // pose: front back side (frames 0 and 1 walk, 2 stands), chop (0 axe up, 1 axe down), skate, sit, up, upback, bend, throw, lie
 // dir: 1 faces right, -1 left. carry: log, wood, stone, hay, axe, box, sapling, stick, lantern.
-export function person(who, kid, pose, f, dir, carry) {
-  const key = who + (kid ? 'k' : '') + pose + f + dir + (carry || '');
+// trade: someone with a calling dresses for it (TRADES below): an apron for whoever keeps a shop, a dark coat for the lamplighter.
+export function person(who, kid, pose, f, dir, carry, trade) {
+  const key = who + (kid ? 'k' : '') + pose + f + dir + (carry || '') + (trade ? '|' + trade : '');
   let c = poses.get(key);
   if (c) return c;
   if (pose.startsWith('ski')) {                          // on skis: the same figure, with a pair of them under it and a pole in each hand
@@ -264,12 +273,12 @@ export function person(who, kid, pose, f, dir, carry) {
     const g = c.getContext('2d');
     if (base === 'side') {
       R(g, 4, 15, 10, 1, ski); R(g, 14, 14, 1, 1, ski);
-      g.drawImage(person(who, kid, 'side', f, 1, null), 0, 0);
+      g.drawImage(person(who, kid, 'side', f, 1, null, trade), 0, 0);
       const lean = f ? 1 : 0;                              // one pole planted ahead, then behind
       R(g, 10, sh + 1, 1, 1, o.J);
       for (let k = 0; k < 5; k++) R(g, lean ? 11 + (k >> 1) : 10 - (k >> 1), sh + 2 + k, 1, 1, pole);
     } else {
-      g.drawImage(person(who, kid, base, 2, 1, null), 0, 0);
+      g.drawImage(person(who, kid, base, 2, 1, null, trade), 0, 0);
       R(g, 7, f === 0 ? 13 : 14, 1, 3, ski); R(g, 9, f === 1 ? 13 : 14, 1, 3, ski);
       R(g, 5, sh + 1, 1, 6, pole); R(g, 11, sh + 1, 1, 6, pole);
     }
@@ -277,7 +286,7 @@ export function person(who, kid, pose, f, dir, carry) {
     poses.set(key, c);
     return c;
   }
-  const o = OUTFITS[who % OUTFITS.length], s = SKIN[(who * 7 + 3) % 4], pal = { ...o, F: s[0], f: s[1], h: HAIR[(who * 3 + 1) % 5], N: '#2b3148', T: who % 3 ? HAIR[(who * 3 + 1) % 5] : '#f4f8fd' };
+  const T = TRADES[trade], o = { ...OUTFITS[who % OUTFITS.length], ...(T && T.wear) }, s = SKIN[(who * 7 + 3) % 4], pal = { ...o, F: s[0], f: s[1], h: HAIR[(who * 3 + 1) % 5], N: '#2b3148', T: who % 3 ? HAIR[(who * 3 + 1) % 5] : '#f4f8fd' };
   const base = pose === 'chop' || pose === 'throw' || pose === 'scoop' ? 'side' : pose === 'skate' ? 'front' : pose;
   let rows = ROWS[base].slice();
   if (pose === 'skate') rows.push(['.N.N.', 'N...N'][f]);
@@ -299,6 +308,12 @@ export function person(who, kid, pose, f, dir, carry) {
   }
   if (base === 'bath') { R(g, 5, 14, 7, 1, '#bfe0e2'); R(g, 4, 15, 9, 1, '#8fc0c6'); }
   const front = base === 'front' || base === 'sit', side = base === 'side';
+  if (T && T.apron && !kid) {                             // over the jacket: all of it from the front, its edge from the side, its strings from behind
+    if (front) { R(g, 7, sh + 1, 3, base === 'sit' ? 1 : 2, T.apron); R(g, 8, sh, 1, 1, T.apron); }
+    else if (side) R(g, 9, sh + 1, 1, 2, T.apron);
+    else if (base === 'back') R(g, 8, sh + 1, 1, 1, T.apron);
+  }
+  if (T && T.badge && !kid && (front || side)) R(g, front ? 8 : 9, sh, 1, 1, T.badge);
   if (carry === 'log') { R(g, 3, sh - 2, 11, 2, wood); R(g, 3, sh - 2, 11, 1, '#85684f'); R(g, 13, sh - 2, 1, 2, light); R(g, 3, sh - 2, 1, 2, light); }
   if (carry === 'wood' && base !== 'back') { const x = side ? 9 : 6; R(g, x, sh, side ? 4 : 5, 2, wood); R(g, x, sh, side ? 4 : 5, 1, '#85684f'); R(g, x + 1, sh, 1, 1, light); R(g, x + 3, sh + 1, 1, 1, light); }
   if (carry === 'hay') { if (base === 'back') { R(g, 5, sh, 1, 3, '#d9b860'); R(g, 11, sh, 1, 3, '#b9953f'); } else { const x = side ? 9 : 6, w = side ? 4 : 5; R(g, x, sh - 1, w, 4, '#d9b860'); R(g, x, sh - 1, w, 1, '#ecd589'); R(g, x + 1, sh + 2, 2, 1, '#b9953f'); R(g, x + w - 1, sh, 1, 2, '#b9953f'); R(g, x + (side ? 4 : -1), sh + 1, 1, 1, '#ecd589'); } }
@@ -315,6 +330,7 @@ export function person(who, kid, pose, f, dir, carry) {
   if (carry === 'parcel' && base !== 'back') { const x = side ? 9 : 7; R(g, x, sh + 1, 4, 3, '#b89870'); R(g, x, sh + 1, 4, 1, '#cfb28a'); R(g, x + 1, sh + 1, 1, 3, '#efe6da'); R(g, x, sh + 2, 4, 1, '#efe6da'); }
   if (carry === 'pail' && base !== 'bend') { const x = base === 'back' ? 4 : 11; R(g, x, sh + 2, 1, 1, '#3a3640'); R(g, x, sh + 3, 2, 2, '#8f9bb0'); R(g, x, sh + 3, 2, 1, '#c3ccd9'); }
   if (carry === 'seed' && base !== 'back') { const x = side ? 10 : 8; R(g, x, sh + 1, 3, 3, '#cdb88a'); R(g, x, sh + 1, 3, 1, '#e6d6ae'); R(g, x + 1, sh, 1, 1, '#8a6a52'); }
+  if (carry === 'paper' && base !== 'back') { const x = side ? 10 : 8; R(g, x, sh + 1, 2, 2, '#efe6da'); R(g, x, sh + 2, 2, 1, '#cfc4b2'); }
   if (carry === 'pole' && base !== 'bend') { R(g, 11, sh - 6, 1, 10, '#6f5340'); R(g, 11, sh - 8, 1, 2, '#ffd98a'); R(g, 10, sh - 7, 1, 1, '#f2913a'); }
   if (carry === 'hockey') { for (let k = 0; k < 5; k++) R(g, 10 + (k >> 1), sh + 1 + k, 1, 1, '#8a6a52'); R(g, 12, sh + 6, 3, 1, '#553d2e'); }
   if (carry === 'lantern' && (front || side || base === 'back')) { R(g, 11, sh + 1, 1, 1, '#2b2f3f'); R(g, 11, sh + 2, 2, 2, '#ffd98a'); R(g, 11, sh + 4, 2, 1, '#2b2f3f'); }
@@ -957,6 +973,19 @@ function plain(type, form, seed, n, style, lights) {
       '....p....', '....p....', '....p....', '...sps...'
     ], { s: '#f4f8fd', S: '#c4d4ea', r: '#8a4a3a', R: '#6c3a2e', b: '#9a7a58', B: '#6f5340', p: '#6f5340', P: '#553d2e', o: '#d9b860', n: '#4a4650', f: '#e9e0cc' })) };
 
+    // the notice board: n is how many notices are pinned up on it (three at most)
+    case 'board:bare': case 'board:pinned': { const k = Math.max(0, Math.min(3, n | 0)); return { small: true, ax: 6, ay: 13, img: memo('board' + k, () => {
+      const img = sprite([
+        '..sssssssss..',
+        '.rrrrrrrrrrR.',
+        '.pbbbbbbbbbP.', '.pbbbbbbbbbP.', '.pbbbbbbbbbP.', '.pbbbbbbbbbP.', '.pbbbbbbbbbP.',
+        '.pBBBBBBBBBP.',
+        '.p.........P.', '.p.........P.', '.p.........P.', '.p.........P.',
+        'sps.......sPs'
+      ], { s: '#f4f8fd', r: '#6f5340', R: '#4a372b', p: '#8a6a52', P: '#5e4636', b: '#9a7a58', B: '#7a5f45' }), g = img.getContext('2d');
+      [[3, 3], [6, 2], [8, 3]].slice(0, k).forEach(([x, y], i) => { R(g, x, y, 2, 3, '#efe6da'); R(g, x, y + 2, 2, 1, '#cfc4b2'); R(g, x + (i % 2), y, 1, 1, '#c2483c'); });      // a sheet of paper, and its pin
+      return img;
+    }) }; }
     case 'woodpile:block': case 'woodpile:few': case 'woodpile:stack': case 'woodpile:full': {
       const k = n ?? { block: 0, few: 3, stack: 7, full: 12 }[form];
       return { small: true, img: memo('wp' + k, () => makeWoodpile(k)), ax: 11, ay: 14 };

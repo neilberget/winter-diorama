@@ -50,8 +50,15 @@ try {
   await g.ev('window.diorama.step(25)');
   check('its time up, it says so and saves no more', (await g.status()).includes('Snowed under') && await g.ev('localStorage.getItem(window.diorama.saveKey())') === null, await g.status());
   await g.shot(out('2-over'), null, false);
-  await g.wait(4900);
-  check('and the snow closes over it', (await body()).includes('over'), await body());
+  // the snow closes over it: the paths first, then everything, and only then does the page take it
+  await g.wait(2800);
+  const half = await g.ev('window.diorama.board().bury');
+  check('the snow is closing over it', half > 0.15 && half < 0.6 && !(await body()).includes('over'), [half, await body()]);
+  await g.shot(out('2-burying'), null, false);
+  await g.wait(3200);
+  await g.shot(out('2-buried'), null, false);
+  await g.wait(2900);
+  check('and it is gone under', (await body()).includes('over') && await g.ev('window.diorama.board().bury') > 0.9, await body());
   await g.shot(out('2-snowed'), null, false);
 
   await turn(() => g.wait(100));

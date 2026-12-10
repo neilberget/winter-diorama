@@ -21,6 +21,7 @@
     "picture": "node tools/picture.mjs",
     "doings": "node tools/doings.mjs",
     "festive": "node tools/festive.mjs",
+    "board": "node tools/board.mjs",
     "walk": "node tools/walk.mjs",
     "stroll": "node tools/stroll.mjs"
   },

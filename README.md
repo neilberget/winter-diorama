@@ -30,6 +30,8 @@ Then open the address Vite prints (http://localhost:5173 by default). `npm run b
 - Zoom in and out by pinching (on a trackpad or a touch screen), Ctrl or Cmd with the wheel, or the + and - keys. All the way out, the whole map is in view.
 - Walk (top left) takes you down into the clearing in 3D, as a child of the village. W A S D or the arrows to walk, Shift to run, drag to look round, the wheel to come closer or stand back, a tap to walk somewhere (or over to something, to touch it), E to touch whatever is in front of you, C to change clothes, Escape to come back up. The village goes on as ever round you, and your footprints and trails are still there when you come back up.
 - Point at someone to see their name and what they are doing.
+- Once there are two households somebody knocks in a notice board. The village pins up what it would like (a hill for the children, a lantern on the path home, a boulder for the goat), three notices at a time, each signed. Tap the board to read them. Provide one and the notice comes down, with thanks and a few snowflakes.
+- The board is also where snowflakes send for things: the horse and sleigh (40), a market day in the square (60), a fiddler for a dance at the hall (50), or a box of fireworks to be let off after dark (80), when everyone who is up comes out to watch.
 - A well gives the village somewhere to meet: each household draws water first thing and again before dark, and carries it home. A bird table near a house is kept filled, and small birds come to it and to the trees round it (and so, sometimes, does the cat).
 - A hill is for sledding. Children drag a sled up the side and come down the middle, and the more it is used the more of a run it becomes.
 - Lanterns light up at dusk, and cabin windows go on and off as the people inside move from room to room and turn in for the night.
@@ -40,11 +42,11 @@ Then open the address Vite prints (http://localhost:5173 by default). `npm run b
 - Keyboard: focus the field, move the cursor with the arrow keys (Shift for bigger steps), Enter to place.
 - The game saves itself in the browser. New (top left) starts another world, with a name; Open lists every world you have, to switch to, rename or delete.
 - Adding `#dawn`, `#day`, `#dusk` or `#night` to the address jumps to that light and holds it.
-- Watch (top left) hands the scene over, as a screensaver. It builds itself at an easy pace, with the same snowflakes and the same rules as you, and the view wanders to whatever is going on. Click the snow or press a key to take it back; move the pointer for the sound and time controls. Adding `#kiosk` to the address starts that way, for a screen that is only there to be looked at. `#show` does the same on a world of its own, which it leaves alone when you take it back and starts over from empty snow every four hours (`#show=6` for six), so a television left on all day never runs out of village. Your own worlds are not touched.
+- Watch (top left) hands the scene over, as a screensaver. It builds itself at an easy pace, with the same snowflakes and the same rules as you, and the view wanders to whatever is going on. Click the snow or press a key to take it back; move the pointer for the sound and time controls. Adding `#kiosk` to the address starts that way, for a screen that is only there to be looked at. `#show` does the same on a world of its own, which it leaves alone when you take it back and starts over from empty snow every four hours (`#show=6` for six), so a television left on all day never runs out of village. It ends as a winter would: for the last minute the snow comes down thick, then it closes over the paths and the roofs until there is only white, and the new clearing comes up out of that. Your own worlds are not touched.
 
 ## Lifecycles
 
-Nothing you place stays as you placed it. Every item has a form and an age, and each form lists what it can become next, depending on time and on what is around it: a pine planted by a cabin door ends up decorated, one left with room to itself grows ancient and seeds a small grove, one in a crowded stand may die back to a snag and fall. There are 96 forms, 54 goings-on (things that happen rather than things that are) and 8 things buried under the snow.
+Nothing you place stays as you placed it. Every item has a form and an age, and each form lists what it can become next, depending on time and on what is around it: a pine planted by a cabin door ends up decorated, one left with room to itself grows ancient and seeds a small grove, one in a crowded stand may die back to a snag and fall. There are 98 forms, 58 goings-on (things that happen rather than things that are) and 8 things buried under the snow.
 
 - The Notes button opens the field notes: every form found so far, and a one-line clue for each one still hidden. Finding a new form is worth 3 snowflakes.
 - All of it is data in `src/life.js` (forms, timings, conditions, names, clues). The matching sprites are in `look()` in `src/sprites.js`.
@@ -60,6 +62,7 @@ Nothing you place stays as you placed it. Every item has a form and an age, and 
 - On a fine day some of them go out on skis, in a long loop past the stakes and back, and the tracks stay for a while. At dusk one of them goes round with a light on a pole, lighting the street lamps one by one. Of an evening they look in at the inn, if the village has one.
 - Where a pond has goals on it the children play hockey, and a child with a treehouse is up it. Children throw coins into a wishing well.
 - Once there are shops they have errands: bread first thing (a child may be sent for it), the store some time in the day, and a stop in front of the forge to watch the sparks. Somebody takes a turn behind each counter.
+- Whoever takes to a job makes it theirs. Three turns keeping the bakery and they are the baker, in a white cap and apron, up before anyone to open, with a heel of bread for the bird table on the way home; the same for the smith, the storekeeper, the innkeeper and the lamplighter, each dressed for it. Point at them and it says so. A calling stays with them, and is saved with their house.
 - Some afternoons a horse and sleigh comes by, bells first. It pulls up among the houses, whoever is free runs out and climbs in, and it takes them on a long loop round the village and back before going on its way. Its runners leave a track.
 - There are nine house designs in several colours, a gingerbread house, a tall town house and a windmill with turning sails among them; left to chance, none repeats until all nine are used.
 
@@ -105,7 +108,7 @@ All sound is synthesised in the browser with Web Audio; there are no audio files
 - `src/sprites.js`: the rest of the pixel art, drawn in code
 - `src/audio.js`: the music and sound effects
 - `src/util.js`: drawing and noise helpers
-- `tools/`: scripts that drive the game in headless Chrome and take screenshots (`npm run snap`, `npm run village`, `npm run worlds`, `npm run purse`, `npm run works`, `npm run sleigh`, `npm run barn`, `npm run kiosk`, `npm run show`, `npm run doings`, `npm run festive` and `npm run picture`, with the dev server running)
+- `tools/`: scripts that drive the game in headless Chrome and take screenshots (`npm run snap`, `npm run village`, `npm run worlds`, `npm run purse`, `npm run works`, `npm run sleigh`, `npm run barn`, `npm run kiosk`, `npm run show`, `npm run doings`, `npm run festive`, `npm run board` and `npm run picture`, with the dev server running)
 - `docs/village.png`: the picture above
 - `legacy/artifact-v2.html`: the earlier single-file diorama, kept for reference
 

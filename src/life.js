@@ -253,6 +253,15 @@ export const LIFE = {
       opened: { name: 'Wrapping paper', clue: 'Early the next morning.' }
     }
   },
+  // The village's notice board: somebody knocks it in once there are two households, and what the village would like
+  // is pinned up on it, a notice at a time (`wishes` in src/main.js). Touch it to read them, and to send for things.
+  board: {
+    title: 'Notice board', start: 'bare',
+    forms: {
+      bare: { name: 'Notice board', clue: 'Two households, and something to say to each other.' },
+      pinned: { name: 'Notice board, with notices', clue: 'A village that wants something says so. Tap the board.' }
+    }
+  },
   spring: {
     title: 'Hot spring', start: 'spring',
     forms: {
@@ -394,7 +403,11 @@ export const MOMENTS = {
   forge: { name: 'At the forge', clue: 'A smith at work is worth stopping to watch.' },
   market: { name: 'Market day', clue: 'A square, and every third day.' },
   sledding: { name: 'Down the hill', clue: 'A hill, and somebody to drag a sled up it.' },
-  spill: { name: 'A spill', clue: 'Not every run ends the right way up.' }
+  spill: { name: 'A spill', clue: 'Not every run ends the right way up.' },
+  notice: { name: 'A notice answered', clue: 'The village asks, on its board. Somebody listens.' },
+  sent: { name: 'Sent for', clue: 'Snowflakes will bring most things, if you ask at the notice board.' },
+  fireworks: { name: 'Fireworks', clue: 'Sent for, and worth staying up for.' },
+  trade: { name: 'A calling', clue: 'Open the same door often enough and it is yours to open.' }
 };
 
 // Things lost under the snow. Each is somewhere on the map, and gives itself away with a glint once the land is yours.

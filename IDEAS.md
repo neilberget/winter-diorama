@@ -1,0 +1,72 @@
+# Ideas
+
+Where the diorama could go next. The list was started from a review on 2026-12-09 (the code, the working notes, a fresh `npm run doings` and the four-hour Watch stills; not played by hand) and a second pass the same day was folded into it. The sounds and music were not part of either review: the owner has heard them and they are great as they are.
+
+## What the review found
+
+- **The player's hand stops early.** Everything added lately (works, shops, the square, the barn, the sleigh) is the village's doing, and the player can only watch. Snowflakes stop mattering too: the dearest plot costs about 400, and a village an hour old has thousands.
+- **What you arrange goes unseen.** Lights hung by hand never come back into the life of the village, and most of what the shovel turns up is a short speech and a few snowflakes.
+- **The people are interchangeable.** They have names, outfits and bedtimes, but nobody is the baker, only whoever went in that morning. There is nobody to get attached to.
+- **Time and place have no shape.** Days differ only by weather, the moon and the three-day round of dances and markets. Every world is the same flat field with the same ladder of streets, and a show just fades out when its hours are up. The day itself is a rota (bread, the well, the lamps, the hill, the animals, the inn) and little of it starts and then is over.
+
+## The list
+
+Marked **first** are the four chosen to start with. All four were built on 2026-12-09 (see "The notice board", "Callings" and "A show" in `CLAUDE.md`, and `npm run board`). Of them, still on this list: the later sentences of the callings idea (only the baker has a habit so far, and nothing shows on a house), and something moving before the first pine.
+
+### A lighter kind of say for the player
+
+1. **A notice board** (first). The village pins up what it wants ("a well would save a walk"). It moves the clues out of the Notes panel and into the world.
+2. **Snowflakes send for things** (first). Spend the surplus on the sleigh, a market day, a fiddler for the hall or a fireworks night. It gives the late purse a use.
+3. **Gifts on doorsteps.** Leave skates, a sled or a fiddle at a door and that household takes it up: another way to fork a household's future. A thing dug out of the snow can be set down the same way. The marble on a windowsill takes the lamp in the evening. The lost mitten is an errand of its own, below.
+4. **They saw the lights.** Hang a string on the hall and a child stops on the way past, looking up. That evening someone says, once, who must have done it. While you are watching, the view can hold on that pause.
+5. **Lend a hand.** A street lamp still dark at dusk can be lit by you, and a bird table that nobody filled can be filled. The lamplighter may come round the corner and find it done. When there is nothing left to spend snowflakes on, the line along the bottom can name the day: "The well is frozen." "The mill has a sack out."
+6. **The name in the letter.** The box holds a letter, and the name on it is nobody who lives here. The next time the sleigh stops, someone asks after that name and rides on. The evening the music box is dug up, the carollers sing its tune, and the night after they are back to the old one.
+
+### Make the people someone
+
+7. **Callings** (first). Whoever keeps the bakery most becomes the baker, with an apron and an early lit window. The same for the smith, the innkeeper, the lamplighter. Give a few people habits you can recognize from across the clearing. This village's baker takes a heel of bread to the bird table. One child always tests the ice with a boot before skating. The habit shows on the house too: skis stood against that wall, a chair that comes out only for the one who sits longest by the fire.
+8. **Ties.** Friendships grow from chats in passing, and pointing at someone shows a line or two of their history ("Marta, who lit the lamps yesterday"). Two friends favor the same bench. Whoever arrives first brushes the snow off the other seat. Once you know them, you might put a lantern there for their walk home.
+9. **A village diary.** One line a day, saved with the world: "Day 12. The bell rang for the first time." It would also give Watch its captions.
+10. **The mill's sack.** On a windy day a sack sits by the windmill door. Somebody carries it across to the bakery, and the bread that morning is from the mill.
+11. **Water in the fountain.** After the hot spring is found, a dark line shows in the snow between it and the square, and the fountain runs under its lamp.
+
+### Give time and place a shape
+
+12. **A lay of the land for each world.** A frozen stream with a footbridge, a rise, an old stone wall, set from `worldN`. The plan bends round it, which also answers "too orderly". Some worlds change the skeleton of the streets as well as the ground: a single long street, or the houses in a loose ring round the green, or two clearings with a lane through the pines between them. What may stand where stays as it is.
+13. **An arc toward midwinter.** A count of days to one big night: a tree in the square, a lantern procession, everyone out. Let each village find a tradition of its own. A well-used path to a skating pond could start a lantern skate. A child leaves a pail of water out overnight. The next dusk there's a candle in a shell of ice on the bank. Neighbors bring more until the skaters are tracing loops through colored reflections. In Walk you can carry one down yourself.
+14. **A show that ends** (first). On the last night heavy snow buries the village to white, and the new world starts from that. Before the first pine, something can already be moving: a hare across the stakes, or a line of prints in the empty field.
+15. **Three more skies.** A hoarfrost morning, every twig edged in white. A thaw with dripping eaves: the paths go dark and wet, the snowmen slump, and the pond softens along its edge. A deep-cold day after it, with breath clouds, the wet paths shining and the hill running fast.
+16. **A still day.** One day the shops stay shut and a single person has the bench in the square. It makes the next market feel like a day with a name: the donkey is led up with a pannier on each side and stands by a stall until the bread is sold.
+
+### Things that are over by dark
+
+17. **Someone is being looked for.** A child is not at home. A grown-up tries the hill, the pond, the barn and the treehouse, and finds them. Down in the walk, you can be the one who finds them, and the search ends there.
+18. **The hen at dusk.** One hen is not in the yard. Prints lead to the pond. She is brought home, and the cock has something to say about it. Some mornings, before anyone is out, prints run from the trees to the barn door and away again, and every hen is still there.
+19. **Opening the well.** When the well has frozen, two people come with a kettle from the bakery. Steam, a wait, and the bucket goes down again.
+20. **The chimney.** For an hour the smoke comes out of the door. A neighbor arrives with a broom. Then the plume goes up the right way.
+
+### For watching
+
+21. **A train.** A small halt at the edge of the map and one steam train a day, lit windows at night, a whistle. It gives the empty outer plots a purpose and could bring newcomers. The showpiece, if one is wanted.
+22. **Let the director zoom and linger.** A slow pull-out to the whole map as the lamps come on, and close in on the bird table. Sometimes follow one errand to its end. Frame a dark street, let the lamplighter walk away lighting one pool of snow after another, and hold the view a little after they turn the corner. When the sleigh bells sound, stay on the waiting children long enough to see them spot the horse. Let a viewer settle the camera at a favorite window or pond bank and watch who passes. When something is under way, stay until it finishes: the bucket comes up, the sled reaches the flat, the last lamp takes, and then a little longer.
+23. **The growth film.** Keep a small picture each hour and replay the village rising from empty in twenty seconds, to save beside the Card. When a show snows over, keep its last picture in the album beside the first.
+24. **Music that grows with the village.** Each building adds a voice to the waltz: the tower's bell on the hour, the hall's fiddle, the anvil in time.
+
+### For the children, in Walk
+
+25. **Things to do down there.** Sled down the hill, throw a snowball, skate, climb onto the sleigh, carry the bread home. Use the same touch that already lets you knock on a door. Drag a sled uphill beside another child and ride down together. Hop off the horse-drawn sleigh at your favorite bend and find the runners' tracks when you go back above.
+
+    **The lost red mitten** would make a good first errand. It's already under the snow. Give one child its mate. You can work out who lost it by sight, hand it back, and recognize that child by both red mittens on the sledding hill the next morning.
+
+### Small touches
+
+26. **Field notes as a photograph album.** Take a picture of the real moment in your own world when it first happens, in place of the stock one. Put the village diary's date and a line about who was there under a picture worth keeping. Let the player pick a view to photograph again each evening. The same crooked pine beside the first cabin and later beside a busy street makes a pair worth sending as a Card.
+27. **The first cardinal.** When you plant your third pine, let a cardinal land briefly on a boundary stake and cock its head toward the saplings. When the trees grow tall enough, it comes back and settles in. Even someone who stays for only a minute gets to see who noticed their planting.
+28. **Say why.** Point at a pine and the line can say it was decorated from growing by the Millers' door. Point at a cairn and it can say the path. The notes keep the longer clue.
+29. **The wrong hat.** The morning after the snowmen have swapped hats, a child wears one of them until noon.
+
+## A repair before the album
+
+Opening Field Notes can fail once someone has drawn water or gone sledding. The notebook tries to draw an illustration those entries don't have. Give entries a fallback picture and check that a saved village with either discovery can still open its notes.
+
+Done on 2026-12-09: every entry has a picture of its own now, one with none falls back to another's, and `npm run board` opens the notes on a village that has drawn water and been sledding.

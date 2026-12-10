@@ -13,7 +13,7 @@
 //
 // W is the game's side of things, passed in by main.js (see "what the villagers can see and do" there).
 import { hash2 } from './util.js';
-import { person, dog as dogSprite, cat as catSprite, NAMES, treeLights, pondD, HH as HILL_H } from './sprites.js';
+import { person, dog as dogSprite, cat as catSprite, NAMES, TRADES, treeLights, pondD, HH as HILL_H } from './sprites.js';
 import { Snd } from './audio.js';
 import { WORKS, SEATS, STALLS } from './works.js';
 import { SHOPS } from './life.js';
@@ -31,8 +31,10 @@ export function makeFolk(W) {
   let dancing = false;                                   // somebody is in the hall, and the fiddle is going
 
   /* ---------- who lives where ---------- */
-  function newPerson(c, who, kid) {
-    const v = { ...BASE, c, who, kid, name: NAMES[who % NAMES.length], ax: 8, ay: 15, x: c.x + c.dx, y: c.y + 1, dir: 1, hide: true, doing: '', carry: null, dt: 0,
+  // `me` is their entry in the cabin's list of who lives there, which is what is saved: [who, child, calling, turns taken]
+  function newPerson(c, me) {
+    const [who, kid] = me;
+    const v = { ...BASE, c, me, who, kid, trade: me[2] || null, name: NAMES[who % NAMES.length], ax: 8, ay: 15, x: c.x + c.dx, y: c.y + 1, dir: 1, hide: true, doing: '', carry: null, dt: 0,
       route: null, up: false, walked: 0, foot: 1, wait: 0, bubble: 0, stuck: 0, at: null, spot: 0, room: 0, roomT: 0, crumbs: [], gen: null, walking: false };
     pose(v, 'front', 2);
     v.gen = life(v);
@@ -44,7 +46,7 @@ export function makeFolk(W) {
     c.folk = c.folk || [];
     while (c.folk.length < want.length) c.folk.push([W.nextPerson(), want[c.folk.length]]);
     c.vils = c.vils || [];
-    while (c.vils.length < c.folk.length) c.vils.push(newPerson(c, c.folk[c.vils.length][0], c.folk[c.vils.length][1]));
+    while (c.vils.length < c.folk.length) c.vils.push(newPerson(c, c.folk[c.vils.length]));
     const dog = c.form !== 'new' && (c.form === 'lodge' || c.luck < 0.55);
     if (dog && !c.dog) c.dog = { ...BASE, c, kind: Math.floor(hash2(c.seed, 33) * 4), x: c.x + c.dx + 12, y: c.y + 6, ax: 4, ay: 5, dir: 1, hide: true, idle: 0, img: dogSprite(0, 'sit', 1) };
     if (!dog && c.form !== 'new' && !c.cat) { c.cat = { ...BASE, c, kind: Math.floor(hash2(c.seed, 35) * 5), x: c.x + c.dx, y: c.y + 5, ax: 4, ay: 6, dir: 1, hide: true, state: 'in', t: 12, sat: 0, img: catSprite(0, 'sit', 1) }; }
@@ -59,7 +61,7 @@ export function makeFolk(W) {
     v.held = carry;
     v.pose = name; v.frame = f || 0;                     // (the 3D view turns walkers to face the way they go, as it sees them)
     if (v.ski && (name === 'side' || name === 'front' || name === 'back')) { name = 'ski' + name; carry = null; }
-    v.img = person(v.who, v.kid, name, f || 0, v.dir, carry);
+    v.img = person(v.who, v.kid, name, f || 0, v.dir, carry, v.trade);
   }
   function walkPose(v, dx, dy) {
     const f = Math.floor(W.clock() * (v.kid ? 6.5 : 5) * (v.haste || 1)) % 2;
@@ -156,7 +158,7 @@ export function makeFolk(W) {
   // Each person keeps their own hours; children turn in earlier.
   function asleep(v) {
     const h = W.hour(), o = hash2(v.who, v.c.seed) * 0.9;
-    return h > (v.kid ? (W.earlyBed() ? 19.6 : 21) : 21.7) + o || h < (v.kid && W.earlyBed() ? 5.4 : 6.1 + o);
+    return h > (v.kid ? (W.earlyBed() ? 19.6 : 21) : 21.7) + o || h < (v.trade === 'baker' || (v.kid && W.earlyBed()) ? 5.4 : 6.1 + o);      // (a baker is up before anybody)
   }
   function choose(v) {
     if (W.storm() > 0.5 && !(v.kid ? false : rand() < 0.02)) return null;      // nobody goes out in that
@@ -176,6 +178,7 @@ export function makeFolk(W) {
     const gift = v.kid && h > 5 && h < 12 && items.find(i => i.type === 'gifts' && i.form === 'wrapped' && !i.by && near(i, 130));
     if (gift) { out.length = 0; add(1, 'opening presents', () => unwrap(v, gift)); return out; }
     if (W.aurora() > 0.6 && !asleep(v) && rand() < 0.6) { add(1, 'watching the sky', () => skywatch(v)); return out; }
+    if (W.fireworks() && !asleep(v) && rand() < 0.85) { add(1, 'watching the fireworks', () => fireWatch(v)); return out; }
     if (carol ? carol.join && carol.all.length < 7 && near(carol.lead, 300) : W.tonight() === 'carols' && !v.kid && h > 17.5 && h < 20 && W.cabins().length > 1 && W.people().filter(o => !o.hide || !asleep(o)).length > 2)
       add(carol ? 60 : 90, 'out carolling', () => carolling(v));
     const ride = W.sleigh().call();                      // the horse is standing, and there is a seat
@@ -259,6 +262,11 @@ export function makeFolk(W) {
     const sauna = built('sauna');
     if (sauna && h > 13.5 && h < 21 && W.people().filter(o => o.guest === sauna).length < 3) add(eve ? 6 : 2.5, 'off to the sauna', () => steamBath(v, sauna));
     if (barn && !barn.by && !barn.hay && barn.fedAt !== feedTime() && ((h > 7.9 && h < 10.8) || (h > 13.4 && h < 15.5)) && W.stockCount(barn)) add(18, 'off to feed the animals', () => feed(v, barn));
+    // the notice board: put one up, once there are neighbours to read it; pin up what the village is short of; stop to read it
+    const board = items.find(i => i.type === 'board');
+    if (!board && !boarder && !v.kid && day && W.cabins().length > 1 && !(nowhere.board > W.clock())) add(10, 'putting up a notice board', () => putUpBoard(v));
+    if (board && day && !board.by && W.notice() && near(board, 420)) add(16, 'pinning up a notice', () => pinUp(v, board));
+    if (board && board.uses && day && near(board, 300)) add(1.2, 'reading the notices', () => visit(v, board, 8, 1));
     const stump = day && items.find(i => i.type === 'pine' && i.form === 'stump' && i.age > 45 && near(i) && !i.by);
     if (stump) add(2.5, 'planting a seedling', () => replant(v, stump));
 
@@ -271,12 +279,17 @@ export function makeFolk(W) {
     // street lamps are the lamplighter's until well after dark; then anyone who sees one out will see to it
     const dark = W.lanterns().find(l => l.out && near(l, 300) && !l.by && (l.form !== 'post' || h > 18 || h < 6));
     if (dark && W.dark() > 0.4) add(14, 'relighting a lantern', () => relight(v, dark));
-    if (h > 16.1 && h < 20.5 && !lighter && W.lanterns().some(l => l.form === 'post' && l.out && !l.by && near(l, 420))) add(45, 'lighting the lamps', () => lampRound(v));
+    // (once somebody is the lamplighter the round is theirs, and anybody else's only if they are late for it)
+    if (h > 16.1 && h < 20.5 && !lighter && (v.trade === 'lamplighter' || h > 17.4 || !holder('lamplighter')) && W.lanterns().some(l => l.form === 'post' && l.out && !l.by && near(l, 420))) add(v.trade === 'lamplighter' ? 200 : 45 * taken(v, 'lamps'), 'lighting the lamps', () => lampRound(v));
     if (well && !well.by && c.drew !== drawTime() && h > 6.9 && h < 17.3) add(h < 10.5 || h > 14.5 ? 10 : 3, 'off to the well', () => fetchWater(v, well));
     if (inn && h > 17.2 && h < 20.6 && W.people().filter(o => o.guest === inn).length < 7) add(danceNight() ? 3 : open(inn) ? 10 : 4, 'off to the inn', () => tavern(v, inn));
     if (h > 8.5 && h < 15.5 && W.snowing() < 0.7) add(skis ? 4 : 0.8, 'out skiing', () => ski(v));
     // somebody has to open up: whoever is free takes a turn behind the counter (or at the anvil)
-    for (const w of [bakery, smithy, store, inn]) if (w && !w.keeper && h > HOURS[w.type][0] && h < HOURS[w.type][1] - 0.6 && W.storm() < 0.5) add(22, KEEPING[w.type][0], () => tend(v, w));
+    // (and whoever has made a shop their own opens it, early; then anyone else does only if they have not turned up)
+    for (const w of [bakery, smithy, store, inn]) if (w && !w.keeper && W.storm() < 0.5) {
+      const [from, till] = HOURS[w.type], mine = v.trade === TRADE[w.type], theirs = !mine && holder(TRADE[w.type]);
+      if (h > from + (mine ? -0.5 : theirs ? 1.2 : 0) && h < till - 0.6) add(mine ? 90 : theirs ? 4 : 22 * taken(v, w.type), KEEPING[w.type][0], () => tend(v, w));
+    }
     if (sq && h > 9 && h < 20.8 && W.snowing() < 0.5 && seatAt(sq) >= 0) add(eve ? 4 : 2, 'off to sit in the square', () => sitOut(v, sq));
 
     if (h > 20.6) { add(1, 'out for some air', () => stroll(v)); return out; }
@@ -534,7 +547,8 @@ export function makeFolk(W) {
     return true;
   }
   // Every third evening there is a dance at the hall. The clock dawdles while it lasts (see slow()).
-  const danceNight = () => W.day() % 3 === 1 && W.storm() < 0.5;
+  // (or whenever a fiddler has been sent for, at the notice board)
+  const danceNight = () => (W.day() % 3 === 1 || W.sent('dance')) && W.storm() < 0.5;
   function* dance(v, hall) {
     const stay = 40 + rand() * 40;
     if (yield* goIn(v, hall, t => t < stay && W.hour() > 17.5 && W.hour() < 20.8 && !asleep(v))) W.earn(4, v.x, v.y - 12);
@@ -872,7 +886,8 @@ export function makeFolk(W) {
     if (lighter) return;
     lighter = v; v.carry = 'pole';
     try {
-      for (let n = 0, lit = 0; n < 14; n++) {
+      let lit = 0;
+      for (let n = 0; n < 14; n++) {
         const l = W.lanterns().filter(o => o.form === 'post' && o.out && !o.by && !o.dead).sort((a, b) => dist(a, v) - dist(b, v))[0];
         if (!l || asleep(v) || W.storm() > 0.5) break;
         l.by = v;
@@ -887,6 +902,7 @@ export function makeFolk(W) {
           yield* rest(v, 0.5, 'side', 2);
         } finally { l.by = null; }
       }
+      if (lit > 1) turn(v, 'lamps');
     } finally { lighter = null; v.carry = null; }
   }
   /* the well: a bucket down, a bucket up, and home with it. A well left alone freezes over, and has to be broken open. */
@@ -946,17 +962,55 @@ export function makeFolk(W) {
     if (yield* walk(v, W.fitX(f.x - 24), W.fitY(f.y + 8), f)) { v.dir = 1; v.doing = 'watching the birds'; yield* rest(v, 5 + rand() * 5, 'side', 2); }
   }
   /* the shops. Somebody has to open up: whoever is free takes a turn inside, and while they are there the lamps are lit,
-     the chimney smokes, and (at the smithy) the hammer goes. Nobody is the baker: it is whoever went in this morning. */
+     the chimney smokes, and (at the smithy) the hammer goes. At first nobody is the baker: it is whoever went in this
+     morning. But whoever keeps going in ends up with it (see callings, below). */
   const HOURS = { bakery: [6.1, 10.6], smithy: [8.7, 16.4], store: [9.2, 16.6], inn: [16.8, 21] };
   const KEEPING = { bakery: ['off to light the oven', 'baking'], smithy: ['off to the forge', 'at the anvil'], store: ['off to open the store', 'keeping shop'], inn: ['off to open the inn', 'keeping the inn'] };
   function* tend(v, w) {
     if (w.keeper || w.dead) return;
     w.keeper = v;
     try {
-      const [from, till] = HOURS[w.type], stint = 55 + rand() * 35;
+      const [from, till] = HOURS[w.type], stint = v.trade === TRADE[w.type] ? 90 + rand() * 50 : 55 + rand() * 35;      // (its own keeper stays longer)
       if (!(yield* goIn(v, w, t => { v.doing = KEEPING[w.type][1]; if (t > 1) W.moment('open', w.x, w.y - w.ay * 0.6, 'The ' + (w.type === 'store' ? 'store' : w.type) + ' is open.'); return t < stint && W.hour() > from - 0.5 && W.hour() < till && !asleep(v); }))) return;
       W.earn(4, v.x, v.y - 12);
+      turn(v, w.type);
     } finally { if (w.keeper === v) w.keeper = null; }
+    // the baker's habit: on the way home, the heel of a loaf for the bird table
+    const table = v.trade === 'baker' && w.type === 'bakery' && !w.dead && W.items().filter(i => i.type === 'feeder' && i.form !== 'capped' && !i.by && dist(i, w) < 260).sort((a, b) => dist(a, v) - dist(b, v))[0];
+    if (table) yield* heel(v, table);
+  }
+  function* heel(v, f) {
+    f.by = v; v.carry = 'loaf'; v.doing = 'taking a heel of bread to the birds';
+    try {
+      if (!(yield* walk(v, f.x - 6, f.y + 1, f))) return;
+      v.dir = 1; v.carry = null;
+      yield* rest(v, 1.4, 'side', 2);
+      if (f.dead || f.form === 'capped') return;
+      f.uses++; f.idle = 0;
+      W.burst(f.x, f.y - 9, 3, [217, 184, 96]); Snd.tap(W.pan(f.x));
+      W.earn(2, v.x, v.y - 12);
+      yield* rest(v, 2.5, 'side', 2);
+    } finally { f.by = null; v.carry = null; }
+  }
+  /* callings. Three turns keeping the same shop, or three rounds of the lamps, and it is yours: the baker, the smith,
+     the storekeeper, the innkeeper, the lamplighter. One person to a calling and one calling to a person. It shows in
+     what they wear (TRADES in src/sprites.js) and in what they are called, and from then on the job is theirs first:
+     the baker is up before anybody, and the lamps do not wait for whoever happens to be free. Kept in the cabin's
+     list of who lives there, so it is saved with the house, and goes with it if the house does. */
+  const TRADE = { bakery: 'baker', smithy: 'smith', store: 'storekeeper', inn: 'innkeeper', lamps: 'lamplighter' }, CALLED = 3;
+  const holder = t => W.people().find(o => o.trade === t) || null;
+  // How much somebody has taken to a job: more with each turn at it, and less if their heart is somewhere else already.
+  const taken = (v, what) => v.trade ? 0.4 : 1 + 1.5 * ((v.me[3] || {})[what] || 0);
+  function turn(v, what) {
+    const t = TRADE[what];
+    if (v.kid || v.trade || holder(t)) return;
+    const n = v.me[3] = v.me[3] || {};
+    n[what] = (n[what] || 0) + 1;
+    if (n[what] < CALLED) return;
+    v.trade = v.me[2] = t; v.me[3] = null;
+    const words = v.name + ' is ' + TRADES[t].name + ' now.';
+    if (W.seen('trade')) W.say(words, 7000); else W.moment('trade', v.x, v.y - 16, words);
+    W.earn(5, v.x, v.y - 14);
   }
   // An errand: in at the door, a moment inside, and out with whatever it was.
   function* errand(v, shop, what) {
@@ -1116,6 +1170,48 @@ export function makeFolk(W) {
       v.z = 0;
       W.earn(3, v.x, v.y - 10);
     } finally { o.loft = null; v.z = 0; }
+  }
+  /* the notice board: somebody knocks one in near the middle of the village, and after that whoever is passing pins up
+     what the village is short of (src/main.js works out what, and W.pin puts it up) */
+  let boarder = null;                                    // (one person's job: whoever has set out to do it)
+  function* putUpBoard(v) {
+    if (boarder) return;
+    boarder = v;
+    try { yield* putUp(v); } finally { if (boarder === v) boarder = null; }
+  }
+  function* putUp(v) {
+    const cs = W.cabins(), s = !W.count('board') && W.siteSpot('board', cs.reduce((n, c) => n + c.x, 0) / cs.length, cs.reduce((n, c) => n + c.y, 0) / cs.length + 14, 140);
+    if (!s) { nowhere.board = W.clock() + 120; return; }
+    if (!(yield* walk(v, s.x - 8, s.y + 1))) return;
+    if (!(yield* swing(v, 3, s, () => Snd.tap(W.pan(s.x))))) return;      // (the back of an axe will do for a mallet)
+    const b = !W.count('board') && W.make('board', s.x, s.y);
+    if (!b) return;
+    W.say(v.name + ' has put up a notice board. Tap it to see what the village would like.', 8000);
+    W.earn(3, b.x, b.y - 16);
+    yield* rest(v, 1.5, 'side', 2);
+  }
+  function* pinUp(v, b) {
+    if (b.by || b.dead || !W.notice()) return;
+    b.by = v; v.carry = 'paper';
+    try {
+      if (!(yield* walk(v, b.x - 8, b.y + 1, b))) return;
+      v.dir = 1; v.carry = null; v.doing = 'pinning up a notice';
+      yield* rest(v, 0.7, 'side', 2);
+      yield* rest(v, 0.6, 'throw', 1);
+      if (b.dead || !W.pin(b, v)) return;
+      Snd.tap(W.pan(b.x));
+      yield* rest(v, 1.4, 'side', 2);
+      W.earn(1, v.x, v.y - 12);
+    } finally { b.by = null; v.carry = null; }
+  }
+  // Fireworks, sent for at the board: out to where there is a view of them, and stay until the last one.
+  function* fireWatch(v) {
+    const f = W.fireworks();
+    if (!f) return;
+    const a = 0.45 + rand() * 2.25, r = 30 + rand() * 44;      // in front of where they go up, as the scene is seen
+    if (!(yield* walk(v, W.fitX(f.x + Math.cos(a) * r), W.fitY(f.y + 10 + Math.sin(a) * r * 0.55)))) return;
+    for (let t = 0; W.fireworks() && t < 120; t += v.dt) { pose(v, v.kid && Math.floor(W.clock() * 1.5 + v.who) % 4 === 0 ? 'upback' : 'back', 2); yield; }
+    W.earn(3, v.x, v.y - 12);
   }
   function* skywatch(v) {
     const d = doorOf(v.c);
@@ -1658,7 +1754,8 @@ export function makeFolk(W) {
       ski: [0, 'out skiing', v => ski(v)], hill: [1, 'off to the hill', v => sledding(v, of('hill'))], lamps: [0, 'lighting the lamps', v => lampRound(v)],
       water: [0, 'off to the well', v => fetchWater(v, of('well'))], table: [0, 'off to fill the bird table', v => fillTable(v, of('feeder', ['bare', 'stocked', 'busy']))],
       inn: [0, 'off to the inn', v => tavern(v, inn)], hockey: [1, 'playing hockey', v => hockey(v, pond)], loft: [1, 'up in the treehouse', v => loft(v, of('oak', ['treehouse']))],
-      wish: [1, 'making a wish', v => wish(v, of('well', ['wishing']))], skate: [0, 'out skating', v => skate(v, W.ponds()[0])]
+      wish: [1, 'making a wish', v => wish(v, of('well', ['wishing']))], skate: [0, 'out skating', v => skate(v, W.ponds()[0])],
+      board: [0, 'putting up a notice board', v => putUpBoard(v)], pin: [0, 'pinning up a notice', v => pinUp(v, of('board'))], read: [0, 'reading the notices', v => visit(v, of('board'), 8, 1)]
     }[what];
     const v = JOBS && W.people().find(o => o.hide && !o.guest && !o.asked && !asleep(o) && !!o.kid === !!JOBS[0]);
     if (!v) return null;

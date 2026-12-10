@@ -222,7 +222,7 @@ export function makeWorld3D(G, canvas) {
       const f = facing(r, e, fx, fy);
       let name = f.name, carry = e.held;
       if (e.ski) { name = 'ski' + name; carry = null; }
-      img = G.person(e.who, e.kid, name, e.frame || 0, f.dir, carry);
+      img = G.person(e.who, e.kid, name, e.frame || 0, f.dir, carry, e.trade);
     } else if (kind === 'beast' && e.dir) {
       // seen side on: turned to the way it faces, as it looks from here
       let fx = r.fx, fy = r.fy;

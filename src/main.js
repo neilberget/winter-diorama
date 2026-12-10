@@ -2,7 +2,7 @@
 // Things you place bring the scene to life (a cabin brings a villager, pines bring birds, enough trees bring a fox),
 // that life earns snowflakes, and snowflakes buy new kinds of things and more land.
 import { mk, R, disc, hash2, fbm, bayer, css, mix, clamp, tag, text, textW } from './util.js';
-import { FOXI, BIRD, TIT, hillD, onHill, hillAt, hillTorch, HILL_TORCH, pondD, pondR, PRX, PRY, springD, SRX, SRY, ICONS, FLAKE_URL, SIGN, SIGN_ON, FIND_PIC, TREE_KINDS, look, person, dog, deer, cat, hare, bear, squirrel, sled, horse, flames, stock as stockPic } from './sprites.js';
+import { FOXI, BIRD, TIT, hillD, onHill, hillAt, hillTorch, HILL_TORCH, pondD, pondR, PRX, PRY, springD, SRX, SRY, ICONS, FLAKE_URL, SIGN, SIGN_ON, FIND_PIC, TREE_KINDS, TRADES, look, person, dog, deer, cat, hare, bear, squirrel, sled, horse, flames, stock as stockPic } from './sprites.js';
 import { STYLES, STYLE_NAMES, LIGHT_SETS, LIGHT_NAMES, SAIL_N, SAIL_R, sails, panes, openDoor } from './cabins.js';
 import { WORKS, workForm, BELL, BARN_LAMP, STALLS, BENCHES, FORGE, stall, bench } from './works.js';
 import { makeFolk } from './folk.js';
@@ -53,6 +53,7 @@ const SPEC = {
   fire:     { rx: 18, ry: 10, cy: -1, max: 12 },
   fort:     { rx: 14, ry: 5, cy: -2, max: 2 },
   gifts:    { rx: 5,  ry: 2, cy: -1, max: 12 },
+  board:    { rx: 7,  ry: 3, cy: -1, max: 1 },                // the notice board
   spring:   { rx: 26, ry: 14, cy: 0, max: 1 },
   // built by the village as a whole (src/works.js); the footprint leaves room to work round it
   belfry:   { rx: 16, ry: 8,  cy: -3, max: 1 },
@@ -112,6 +113,11 @@ let seedN = 1, tool = 'pine', ghost = null, housed = 0, stumps = 0;
 let clock = 0, time = 9.5, playing = true;
 let watching = false;                                    // the scene is building and showing itself (src/kiosk.js)
 let showFor = 0, closing = false;                        // a show (#show, src/worlds.js): the seconds it has run, and that it is starting over
+let bury = 0;                                            // and how far the snow has buried it, 0 to 1, as it does
+// The notice board (see "the notice board" below): what is pinned up, by its key and who signed it; what has been
+// provided before now (and so was thanked for); and what has been sent for, each with the day it is for.
+let posted = {}, sent = {};
+const granted = new Set();
 let worldN = 1 + Math.floor(rand() * 1e6);                // this world's own number: decides what lies under its snow, and which nights are which
 let flakes = 0, best = 0, dirty = false;
 const FIRST_PAID = 10;                                   // how many placements earn a snowflake of their own
@@ -472,18 +478,21 @@ function hint() {
   if (unlocked.has('cabin') && !cabins.length) return 'Build a cabin and someone will move in.';
   if (cabins.length && trees.length < 6 && !items.some(i => i.type === 'woodpile')) return 'People cut firewood once there are trees to spare. Five or six will do.';
   if (unlocked.has('path') && cabins.length && !pathN) return 'Lay a path from the cabin door. People walk faster on one.';
-  if (unlocked.has('pond') && !ponds.length) return 'Add a pond. People here like to skate.';
-  if (unlocked.has('hill') && people.some(v => v.kid) && !counts.hill) return 'Children want a hill. Put one where they can find it.';
-  if (unlocked.has('well') && cabins.length > 1 && !counts.well) return 'A well gives the village somewhere to meet of a morning.';
-  if (unlocked.has('feeder') && cabins.length && !counts.feeder) return 'Put a bird table near a house. Somebody will keep it filled.';
+  // (once there is a notice board, what the village is short of is said there, in its own words)
+  const nb = boardOf();
+  if (nb && nb.uses && !boardRead) return 'There ' + (nb.uses > 1 ? 'are notices' : 'is a notice') + ' up on the board in the village. Tap it.';
+  if (!nb && unlocked.has('pond') && !ponds.length) return 'Add a pond. People here like to skate.';
+  if (!nb && unlocked.has('hill') && people.some(v => v.kid) && !counts.hill) return 'Children want a hill. Put one where they can find it.';
+  if (!nb && unlocked.has('well') && cabins.length > 1 && !counts.well) return 'A well gives the village somewhere to meet of a morning.';
+  if (!nb && unlocked.has('feeder') && cabins.length && !counts.feeder) return 'Put a bird table near a house. Somebody will keep it filled.';
   if (unlocked.has('lights') && trees.length && !strings.length && !items.some(i => i.lights)) return 'Lights: tap a tree or a house to string it. Drag from one to another to hang a string across.';
   if (trees.length < 6) return 'Six standing trees is enough cover for a fox.';
   if (locked.length) return 'Birds, foxes and villagers earn snowflakes. The ' + NAME[locked[0]].toLowerCase() + ' costs ' + COST[locked[0]] + '.';
   if (signs.length && flakes >= landCost()) return 'You can afford more land. Tap a gold signpost past the stakes.';
   if (signs.length && counts.cabin >= cap('cabin') && cap('cabin') < SPEC.cabin.max) return 'A bigger clearing has room for another cabin. The next plot costs ' + landCost() + ' snowflakes.';
   const site = works.find(w => w.form !== 'built');
-  if (site && WORKS[site.type].needs === 'stone' && !items.some(i => i.type === 'rock')) return site.type === 'square' ? 'The square wants cobbles, and there is no boulder to break them from.' : 'The tower wants stone, and there is no boulder to take it from.';
-  if (site && WORKS[site.type].needs !== 'stone' && (trees.length < 5 || stumps * 4 >= trees.length) && !items.some(i => i.form === 'felled' || i.form === 'log')) return 'The builders are short of timber. They only cut where there are trees to spare.';
+  if (!nb && site && WORKS[site.type].needs === 'stone' && !items.some(i => i.type === 'rock')) return site.type === 'square' ? 'The square wants cobbles, and there is no boulder to break them from.' : 'The tower wants stone, and there is no boulder to take it from.';
+  if (!nb && site && WORKS[site.type].needs !== 'stone' && timberShort()) return 'The builders are short of timber. They only cut where there are trees to spare.';
   if (found.size < FORM_COUNT) return 'Things change with time and company. The field notes keep track: ' + found.size + ' of ' + FORM_COUNT + ' found.';
   if (signs.length) return 'More land costs ' + landCost() + ' snowflakes.';
   return '';
@@ -1013,7 +1022,7 @@ function save() {
   if (closing) return false;                               // a show starting over: its scene is gone, and must stay gone
   try {
     localStorage.setItem(Worlds.key, JSON.stringify({
-      v: 1, flakes, best, seedN, housed, time, seen, world: worldN, shown: Math.round(showFor) || undefined, sky: sky.keep(), wonders: wonders.keep(), sleigh: sleigh.keep(), unlocked: [...unlocked], claimed: [...claimed],
+      v: 1, flakes, best, seedN, housed, time, seen, world: worldN, shown: Math.round(showFor) || undefined, sky: sky.keep(), wonders: wonders.keep(), sleigh: sleigh.keep(), unlocked: [...unlocked], claimed: [...claimed], posted, granted: [...granted], sent,
       // (a cabin adds which design it is and who lives there; a tree its kind, if one was chosen; anything, the lights strung on it)
       items: items.map(i => [i.type, i.x, i.y, i.seed, i.form, Math.round(i.age), i.uses, ...(i.type === 'cabin' ? [{ style: i.style, folk: i.folk, toys: i.toys, lights: i.lights || undefined }] : i.style !== undefined || i.lights ? [{ style: i.style, lights: i.lights || undefined }] : [])]), found: [...found],
       strings: strings.map(s => [items.indexOf(s.a), items.indexOf(s.b), s.set]),
@@ -1055,6 +1064,9 @@ function load() {
       pathF[r * PGW + c] = pathF[r * PGW + c + 1] = pathF[(r + 1) * PGW + c] = pathF[(r + 1) * PGW + c + 1] = 1;
     }
     if (d.world) worldN = d.world;
+    for (const k in d.posted || {}) if (WISH[k]) posted[k] = String(d.posted[k]);
+    for (const k of d.granted || []) granted.add(k);
+    for (const k in d.sent || {}) if (SEND[k]) sent[k] = d.sent[k] | 0;
     showFor = +d.shown || 0;
     sky.restore(d.sky); wonders.restore(d.wonders); sleigh.restore(d.sleigh);
     syncPathGrid();
@@ -1147,6 +1159,7 @@ const folk = makeFolk({
   routeTo, pace, tread, earn: (n, x, y) => earn(n, x, y, 'people'), say, moment, burst, pan, blocked, onPath, yardSpot, setWood, relook: applyLook,
   storm: () => sky.storm, snowing: () => sky.fall, settling: () => sky.settling(), aurora: () => sky.aurora, dogs: () => dogs,
   sleigh: () => sleigh, tonight: () => wonders.tonight('carols') ? 'carols' : '', earlyBed: () => wonders.earlyBed(), carolled: () => wonders.carolled(),
+  notice: () => { const b = boardOf(); return b && b.due ? b : null; }, pin: (b, v) => pin(b, v), sent: k => sent[k] === sky.day, fireworks: () => fw,
   seen: k => found.has('moment:' + k) || found.has(k), buriedNear: (x, y, r) => wonders.buriedNear(x, y, r), unearth: (s, dog) => wonders.unearth(s, dog),
   // the snowed-up stretches of path near a cabin's door
   drifts(c) {
@@ -1287,7 +1300,10 @@ const kiosk = makeKiosk({
   // already; stroll(null) comes back up
   stroll(v) { if (!v) { if (following) walkOn(false); } else if (following) walk.follow(v); else walkOn(true, v); },
   strolling: () => following ? 'on' : walkLoading ? 'loading' : '',
-  canStroll: () => !walkBroken && !closing,
+  canStroll: () => !walkBroken && !closing && !fw,
+  called: v => called(v),
+  // the notice board: what can be sent for just now (and afforded), and sending for it
+  fireworks: () => fw, sendable: () => !boardOf() ? [] : Object.keys(SEND).filter(k => !(k in sent) && !SEND[k].no() && flakes >= SEND[k].cost).map(k => ({ k, cost: SEND[k].cost })), sendFor: k => !sendFor(k),
   strollFps: () => walk && following ? walk.fps() : 0
 });
 // The animals that come to live in the barn, once the village has built one.
@@ -1300,7 +1316,8 @@ const stock = makeStock({
 });
 // Every third day there is a market in the square, from mid-morning to mid-afternoon, weather allowing: two stalls,
 // which are simply there while it is on (src/folk.js sends people to them).
-const marketOn = () => sky.day % 3 === 2 && time > 8.7 && time < 15.3 && sky.storm < 0.5;
+// (and whenever one has been sent for, at the notice board)
+const marketOn = () => (sky.day % 3 === 2 || sent.market === sky.day) && time > 8.7 && time < 15.3 && sky.storm < 0.5;
 function stalls() {
   const sq = works.find(w => w.type === 'square' && w.form === 'built');
   if (!sq) return [];
@@ -1308,6 +1325,219 @@ function stalls() {
   if (!sq.seats) { sq.seats = BENCHES.map(([dx, dy]) => thing(dx, dy, bench())); sq.stalls = STALLS.map(([dx, dy], k) => thing(dx, dy, stall(k))); }
   return marketOn() ? sq.seats.concat(sq.stalls) : sq.seats;      // the benches are always there
 }
+/* ---------- the notice board: what the village would like, and what snowflakes will send for ---------- */
+// Somebody knocks the board in once there are two households (src/folk.js). From then on the village says on it what
+// it is short of. Each entry of WISHES is something you could provide: `want` says when it would be welcome and `got`
+// when it is there. A want that is not met is pinned up by whoever is passing, a notice at a time and three at most,
+// signed by whoever pinned it (or by one of the children, where it is theirs); met, the notice comes down, and the
+// first time that is worth a few snowflakes. The order here is the order they go up in.
+// somebody's name, with their calling if they have one: "Kaisa the baker"
+const called = v => v.name + (v.trade ? ' ' + TRADES[v.trade].name : '');
+const boardOf = () => counts.board ? items.find(i => i.type === 'board') : null;
+const siteWanting = stone => works.some(w => w.form !== 'built' && (WORKS[w.type].needs === 'stone') === stone);
+const timberShort = () => (trees.length < 5 || stumps * 4 >= trees.length) && !items.some(i => i.form === 'felled' || i.form === 'log');
+const goatBarn = () => works.find(w => w.type === 'barn' && w.form === 'built' && (w.stock || []).some(a => a.kind === 'goat'));
+const WISHES = [
+  { key: 'wood', want: () => cabins.length > 0, got: () => trees.length >= 6, words: 'Firewood is short. A few more pines, and we will only cut what can be spared.', thanks: 'There are trees to spare again.' },
+  { key: 'path', want: () => cabins.length > 1, got: () => cabins.filter(c => world.path(c, 16)).length > 1, words: 'A path from door to door would save our boots.', thanks: 'There is a path between the houses.' },
+  { key: 'lamp', want: () => cabins.length > 1 && pathN > 0, got: () => lanterns.some(l => onPath(l.x, l.y, 13)), words: 'It is dark on the path home of an evening. A lantern beside it?', thanks: 'There is a light on the path.' },
+  { key: 'well', want: () => cabins.length > 1, got: () => counts.well > 0, words: 'Melting snow for water is slow work. A well would save it.', thanks: 'The village has a well.' },
+  { key: 'pond', want: () => cabins.length > 1, got: () => ponds.length > 0, words: 'Skates in every cupboard, and nowhere to use them.', thanks: 'There is ice to skate on.' },
+  { key: 'hill', kid: true, want: () => people.some(v => v.kid), got: () => counts.hill > 0, words: 'Wanted: a hill, for sleds.', thanks: 'The children have their hill.' },
+  { key: 'oak', kid: true, want: () => people.some(v => v.kid), got: () => items.some(i => i.type === 'oak' && world.near(i, 'cabin', 64)), words: 'Wanted: a good tree for climbing, close to a house.', thanks: 'There is an oak by the house. Give it time.' },
+  { key: 'table', want: () => cabins.length > 1, got: () => counts.feeder > 0, words: 'The small birds are going hungry. A bird table near a house?', thanks: 'There is a table for the birds.' },
+  { key: 'land', want: () => counts.cabin >= cap('cabin') && cap('cabin') < SPEC.cabin.max && signs.length > 0, got: () => counts.cabin < cap('cabin'), words: 'There are people who would come and live here, if there were room. More land?', thanks: 'There is room for another house.' },
+  { key: 'stone', want: () => siteWanting(true), got: () => counts.rock > 0, words: 'The builders have no stone. A boulder or two?', thanks: 'The builders have their stone.' },
+  { key: 'timber', want: () => siteWanting(false), got: () => !timberShort(), words: 'The builders are short of timber. We only cut where there are trees to spare.', thanks: 'The builders have their timber.' },
+  { key: 'goat', want: () => !!goatBarn(), got: () => { const b = goatBarn(); return !b || items.some(i => i.type === 'rock' && Math.hypot(i.x - b.x, (i.y - b.y - 20) * 1.4) < 120); }, words: 'The goat would like something to stand on. A boulder, near the barn.', thanks: 'The goat has its boulder.' },
+  { key: 'lights', want: () => cabins.length > 2, got: () => strings.length > 0 || items.some(i => i.lights), words: 'The evenings are long. A string of lights would cheer the place up.', thanks: 'There are lights up.' }
+];
+const WISH = Object.fromEntries(WISHES.map(w => [w.key, w]));
+let boardRead = false;                                   // the board has been looked at since the last notice went up
+function setNotices(b, n) {
+  if (b.uses === n) return;
+  b.uses = n; dirty = true;
+  const form = n ? 'pinned' : 'bare';
+  if (form !== b.form) { setForm(b, form); changed(); } else applyLook(b);
+}
+// Every couple of seconds: take down what has been provided (or is no longer wanted), and say what is waiting to go up.
+function noticeTick() {
+  const b = boardOf();
+  if (!b) return;
+  let n = 0;
+  for (const w of WISHES) {
+    if (!(w.key in posted)) continue;
+    if (w.got()) {
+      delete posted[w.key];
+      const words = w.thanks + ' A notice comes down from the board.';
+      if (granted.has(w.key)) continue;                   // (wanted again, and provided again: thanked the once)
+      granted.add(w.key);
+      if (found.has('moment:notice')) { say(words, 6000); Snd.arrive(); } else moment('notice', b.x, b.y - 16, words);
+      earn(6, b.x, b.y - 16, 'notes');
+    } else if (!w.want()) delete posted[w.key];
+    else n++;
+  }
+  b.due = n < 3 && WISHES.find(w => !(w.key in posted) && w.want() && !w.got()) || null;
+  setNotices(b, n);
+}
+// Somebody has reached the board with the next notice (the `pinUp` job in src/folk.js).
+function pin(b, v) {
+  const w = b.due;
+  if (!w || w.key in posted || !w.want() || w.got()) return false;
+  const kids = people.filter(o => o.kid);
+  posted[w.key] = w.kid && kids.length ? kids[Math.floor(rand() * kids.length)].name : v.name;
+  b.due = null; boardRead = false;
+  setNotices(b, Object.keys(posted).length);
+  say('A new notice is up on the board.', 4000);
+  kiosk.note(b.x, b.y - 8, 4);
+  return true;
+}
+
+// What snowflakes will send for, at the board. `day` is the day it would be for, if asked for now; `no` says why it
+// cannot be had (nothing, when it can); `eve` that it is an evening's doing. Asked for, it is kept in `sent` with its
+// day, and sendTick sees that it happens: the sleigh is sent in, a market or a dance is simply on that day (marketOn,
+// and danceNight in src/folk.js), and the fireworks are let off after dark (below).
+const today = (before) => time < before ? sky.day : sky.day + 1;
+const built = t => works.some(w => w.type === t && w.form === 'built');
+const SEND = {
+  sleigh: { name: 'The horse and sleigh', words: 'Bells, and a ride round the village for whoever is at home.', cost: 40, day: () => today(14.5),
+    no: () => people.length < 2 ? 'It wants two people to call for.' : sleigh.entities().length ? 'It is here.' : '', sent: 'Word has gone out for the horse and sleigh' },
+  market: { name: 'A market day', words: 'Stalls in the square, from mid-morning.', cost: 60, day: () => today(12),
+    no: () => !built('square') ? 'It wants a square to stand in.' : SEND.market.day() % 3 === 2 ? 'There is one ' + when('market', SEND.market.day()) + ' as it is.' : '', sent: 'Word has gone round: there is to be a market' },
+  dance: { name: 'A fiddler', words: 'A dance at the hall, the whole evening.', cost: 50, eve: true, day: () => today(18.6),
+    no: () => !built('hall') ? 'It wants a village hall.' : SEND.dance.day() % 3 === 1 ? 'There is a dance ' + when('dance', SEND.dance.day()) + ' as it is.' : '', sent: 'A fiddler is on the way. There will be a dance' },
+  fireworks: { name: 'Fireworks', words: 'A box of rockets, to be let off after dark.', cost: 80, eve: true, day: () => today(18.4),
+    no: () => !cabins.length ? 'They want somebody to watch them.' : '', sent: 'A box of fireworks is on its way, for' }
+};
+const when = (k, d) => d <= sky.day ? (SEND[k].eve ? 'tonight' : 'today') : SEND[k].eve ? 'tomorrow night' : 'tomorrow';
+// Pay for one of them, if it can be had and there is the money. Says why not, if not.
+function sendFor(k) {
+  const S = SEND[k];
+  if (!S) return 'There is no such thing.';
+  if (k in sent) return 'That is on its way.';
+  const no = S.no();
+  if (no) return no;
+  if (flakes < S.cost) return 'That costs ' + S.cost + ' snowflakes. You have ' + flakes + '.';
+  flakes -= S.cost; sent[k] = S.day(); dirty = true;
+  const b = boardOf() || { x: camX + LW / 2, y: camY + LH / 2 }, words = S.sent + (k === 'sleigh' ? '.' : ' ' + when(k, sent[k]) + '.');
+  if (found.has('moment:sent')) { say(words, 7000); Snd.arrive(); } else moment('sent', b.x, b.y - 16, words);
+  hud();
+  return '';
+}
+function sendTick() {
+  if ('sleigh' in sent) {
+    if (sleigh.entities().length) delete sent.sleigh;
+    else if (sent.sleigh <= sky.day && time > 9 && time < 15.5 && sky.storm < 0.35 && people.length > 1) sleigh.force();
+  }
+  for (const k of ['market', 'dance']) if (k in sent) {
+    if (sent[k] < sky.day) { delete sent[k]; dirty = true; }
+    else if (sent[k] === sky.day && sky.storm > 0.5 && time > (k === 'market' ? 12.5 : 19.4) && (sky.day + 1) % 3 !== (k === 'market' ? 2 : 1)) { sent[k]++; dirty = true; }      // snowed off: it will be tomorrow
+  }
+  if ('fireworks' in sent && !fw && sent.fireworks <= sky.day && time > FW_AT - 0.7 && time < 21) {
+    if (sky.storm > 0.5) { if (time > 20) { sent.fireworks = sky.day + 1; dirty = true; } }      // not in this: tomorrow, then
+    else { const at = fireSpot(); fw = { x: at.x, y: at.y, on: false, left: 0, next: 0, shells: [], stars: [], flashes: [], dead: false }; kiosk.note(fw.x, fw.y - 10, 6); }
+  }
+}
+
+// Fireworks: a couple of dozen rockets one evening, from the front of the square if there is one, and otherwise from
+// beside the board. `fw` is the show from the time people start to gather for it (src/folk.js sends them: fireWatch)
+// until the last star is out. The clock dawdles while it lasts (fireSlow, in passTime).
+const FW_AT = 19.3, FW_COLS = [[255, 122, 110], [255, 214, 120], [140, 220, 255], [168, 255, 176], [240, 164, 255], [255, 250, 236]];
+let fw = null;
+function fireSpot() {
+  const sq = works.find(w => w.type === 'square' && w.form === 'built'), b = boardOf();
+  return sq ? { x: sq.x, y: sq.y + 14 } : b ? { x: clamp(b.x + 16, 20, WW - 20), y: b.y + 4 } : { x: (bb.x0 + bb.x1) / 2, y: (bb.y0 + bb.y1) / 2 };
+}
+const fireSlow = () => fw ? (fw.on ? 0.012 : 0.03) : 0;
+function updateFireworks(dt) {
+  if (!fw) return;
+  if (!fw.on) {
+    if (sky.storm > 0.6) { fw.dead = true; fw = null; return; }      // blown in before it began: sendTick will try again, or put it off
+    if (time < FW_AT) return;
+    fw.on = true; fw.left = 24 + Math.floor(rand() * 8); fw.next = 0.6;
+    if (following) walkOn(false);                        // (they are only drawn from above)
+    return;
+  }
+  if (fw.left > 0 && (fw.next -= dt) <= 0) {
+    fw.left--; fw.next = fw.left < 6 ? 0.25 + rand() * 0.25 : 0.8 + rand() * 1.5;      // and the last handful all together
+    fw.shells.push({ x: fw.x + (rand() - 0.5) * 30, y: fw.y - 2, vx: (rand() - 0.5) * 44, vy: -(112 + rand() * 46), fuse: 0.95 + rand() * 0.3, c: FW_COLS[Math.floor(rand() * FW_COLS.length)] });
+    Snd.rocket(pan(fw.x));
+  }
+  for (const r of fw.shells) {
+    r.x += r.vx * dt; r.y += r.vy * dt; r.vy += 30 * dt; r.fuse -= dt;
+    if (r.fuse > 0) continue;
+    const kind = rand(), n = still ? 18 : 44 + Math.floor(rand() * 28), willow = kind > 0.78, big = 0.8 + rand() * 0.5;
+    for (let i = 0; i < n; i++) {
+      const a = i / n * 6.283 + rand() * 0.2, v = (kind < 0.4 ? 62 : 22 + rand() * 48) * (willow ? 0.75 : 1) * big;      // a ring, or a ball of them
+      fw.stars.push({ x: r.x, y: r.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.9 - 5, age: 0, life: (willow ? 2.2 : 1.3) + rand() * 0.7, c: willow ? FW_COLS[1] : kind < 0.4 && i % 2 ? FW_COLS[5] : r.c, g: willow ? 26 : 13 });
+    }
+    fw.flashes.push({ x: r.x, c: r.c, t: 0 });
+    Snd.boom(pan(r.x), big > 1.1);
+    moment('fireworks', r.x, r.y, 'Fireworks over the village.');
+  }
+  fw.shells = fw.shells.filter(r => r.fuse > 0);
+  for (const p of fw.stars) { const d = Math.max(0, 1 - 1.7 * dt); p.age += dt; p.vx *= d; p.vy = p.vy * d + p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; }
+  fw.stars = fw.stars.filter(p => p.age < p.life);
+  for (const f of fw.flashes) f.t += dt;
+  fw.flashes = fw.flashes.filter(f => f.t < 0.9);
+  if (!fw.left && !fw.shells.length && !fw.stars.length) { fw.dead = true; fw = null; delete sent.fireworks; dirty = true; say('That was the last of them.', 5000); }
+}
+function drawFireworks() {
+  if (!fw) return;
+  for (const r of fw.shells) { R(ctx, Math.round(r.x), Math.round(r.y), 1, 2, '#ffe9a8'); ctx.globalAlpha = 0.45; R(ctx, Math.round(r.x - r.vx * 0.04), Math.round(r.y) + 2, 1, 3, '#f2a04a'); ctx.globalAlpha = 1; }
+  for (const p of fw.stars) {
+    const k = 1 - p.age / p.life;
+    if (k < 0.3 && Math.sin(p.age * 40 + p.x) < 0) continue;      // they flicker as they go out
+    ctx.globalAlpha = Math.min(1, k * 1.8);
+    R(ctx, Math.round(p.x), Math.round(p.y), 1, 1, k > 0.82 ? '#ffffff' : css(p.c));
+    if (k > 0.35) { const a = ctx.globalAlpha; for (const [back, f] of [[0.05, 0.5], [0.11, 0.25]]) { ctx.globalAlpha = a * f; R(ctx, Math.round(p.x - p.vx * back), Math.round(p.y - p.vy * back), 1, 1, css(p.c)); } }
+  }
+  ctx.globalAlpha = 1;
+}
+
+// The board itself, to read: the notices, each a slip of paper with who signed it, and under them what can be sent for.
+const boardEl = $('board'), boardWants = $('board-wants'), boardSends = $('board-sends'), boardSay = $('board-say');
+let wantsKey = null;
+const sendBtns = Object.keys(SEND).map(k => {
+  const li = document.createElement('li'), b = document.createElement('button'), words = document.createElement('span'), name = document.createElement('b'), line = document.createElement('small'), price = document.createElement('span');
+  b.type = 'button'; b.className = 'send'; words.className = 'words'; price.className = 'price';
+  name.textContent = SEND[k].name;
+  words.append(name, line); b.append(words, price); li.appendChild(b); boardSends.appendChild(li);
+  b.addEventListener('click', () => { const no = sendFor(k); if (no) Snd.nope(); boardSay.textContent = no; refreshBoard(); });
+  return { k, b, line, price, was: '' };
+});
+function refreshBoard() {
+  const key = Object.keys(posted).map(k => k + posted[k]).join('|');
+  if (key !== wantsKey) {
+    wantsKey = key;
+    boardWants.textContent = '';
+    for (const w of WISHES) if (w.key in posted) {
+      const li = document.createElement('li'), by = document.createElement('small');
+      li.className = 'slip'; li.textContent = w.words; by.textContent = posted[w.key];
+      li.appendChild(by); boardWants.appendChild(li);
+    }
+    if (!boardWants.children.length) { const li = document.createElement('li'); li.className = 'board-none'; li.textContent = 'Nothing is wanted just now.'; boardWants.appendChild(li); }
+  }
+  for (const o of sendBtns) {
+    const S = SEND[o.k], due = o.k in sent, no = due ? '' : S.no(), state = due ? 'due' + sent[o.k] + sky.day : no || (flakes >= S.cost ? 'can' : 'dear');
+    if (state === o.was) continue;
+    o.was = state;
+    o.b.disabled = due || !!no || flakes < S.cost;
+    o.b.classList.toggle('due', due);
+    o.line.textContent = due ? (o.k === 'sleigh' ? 'Sent for.' : 'Sent for: ' + when(o.k, sent[o.k]) + '.') : no || S.words;
+    o.price.textContent = '';
+    if (!due) { const i = document.createElement('i'); i.className = 'fl'; o.price.append(i, String(S.cost)); }
+  }
+}
+function showBoard(open) {
+  if (open === !boardEl.hidden) return;
+  if (open) { worldPanels.close(); card.close(); if (!notesEl.hidden) showNotes(false); boardSay.textContent = ''; refreshBoard(); boardRead = true; }
+  boardEl.hidden = !open;
+  if (open) $('board-close').focus(); else (walking ? walkCv : cv).focus();
+}
+$('board-close').addEventListener('click', () => { Snd.tick(); showBoard(false); });
+window.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !boardEl.hidden) showBoard(false); });
+
 // who the pointer is over, if anyone
 const personAt = (x, y) => people.find(v => !v.hide && Math.abs(v.x - x) <= 5 && y >= v.y - 12 && y <= v.y + 2) || null;
 
@@ -1640,7 +1870,8 @@ function update(dt) {
   for (const m of marks) m.age += dt;
   if (marks.length && marks[0].age > 150) marks.shift();
   lifeT -= dt;
-  if (lifeT <= 0) { lifeT = 2; lifeTick(2 * LIFE_SPEED); }
+  if (lifeT <= 0) { lifeT = 2; lifeTick(2 * LIFE_SPEED); noticeTick(); sendTick(); }
+  updateFireworks(dt);
 
   for (const p of trail) p.age += dt;
   while (trail.length && trail[0].age > 9) trail.shift();
@@ -1733,6 +1964,7 @@ function gatherLights(t) {
   for (const w of works) if (w.type === 'smithy' && w.form === 'built') { const k = 0.3 + 0.7 * (w.lit || 0); lightsNow.push({ x: w.x - w.ax + FORGE[0], y: w.y + 5, rx: 26, ry: 13, c: [170 * k, 84 * k, 18 * k] }); }      // the forge: banked low, until the smith comes in
   const lamp = sleigh.lamp();
   if (lamp) lightsNow.push({ x: lamp.x, y: lamp.y + 10, rx: 26, ry: 13, c: [150, 96, 26] });
+  if (fw) for (const f of fw.flashes) { const k = (1 - f.t / 0.9) * 0.5; lightsNow.push({ x: f.x, y: fw.y + 6, rx: 180, ry: 90, c: [f.c[0] * k, f.c[1] * k, f.c[2] * k], n: 5 }); }      // a firework lights the snow under it, in its own colour
 }
 function poolAt(x, y, k) {
   const out = [0, 0, 0];
@@ -1851,6 +2083,26 @@ const wx = () => cur.x + camX, wy = () => cur.y + camY;
 // The light now: the hour's, and what the weather lets through.
 const lightNow = () => sky.shade(lighting(time));
 
+// Snow closing over the scene, as a show ends (showOn): a veil that thickens in drifts, not evenly, and is fixed to the
+// ground so that a view on the move does not swim. k is how far it has come, 0 to 1; rgb its colour.
+const VEIL = 64, veilC = mk(VEIL, VEIL), veilG = veilC.getContext('2d');
+let veilAt = null;
+function snowIn(k, rgb) {
+  if (!veilAt) {                                         // when each pixel of the tile goes under: soft noise that wraps, broken up with a dither
+    veilAt = new Float32Array(VEIL * VEIL);
+    const lat = (x, y) => hash2((x & 7) + 3, (y & 7) * 13 + 5), ease = u => u * u * (3 - 2 * u);
+    for (let y = 0; y < VEIL; y++) for (let x = 0; x < VEIL; x++) {
+      const gx = x >> 3, gy = y >> 3, u = ease((x & 7) / 8), v = ease((y & 7) / 8);
+      const n = (lat(gx, gy) * (1 - u) + lat(gx + 1, gy) * u) * (1 - v) + (lat(gx, gy + 1) * (1 - u) + lat(gx + 1, gy + 1) * u) * v;
+      veilAt[y * VEIL + x] = n * 0.55 + bayer(x, y) * 0.45;
+    }
+  }
+  const id = veilG.createImageData(VEIL, VEIL), d = id.data;
+  for (let i = 0; i < veilAt.length; i++) if (veilAt[i] < k) { d[i * 4] = rgb[0]; d[i * 4 + 1] = rgb[1]; d[i * 4 + 2] = rgb[2]; d[i * 4 + 3] = 255; }
+  veilG.putImageData(id, 0, 0);
+  ctx.fillStyle = ctx.createPattern(veilC, 'repeat');
+  ctx.fillRect(camX, camY, LW, LH);
+}
 function render() {
   const t = clock, li = lightNow();
   const d = (Math.round(time * 25) / 25 - SUNRISE) / (SUNSET - SUNRISE);      // the sun moves in steps too small to see
@@ -1955,6 +2207,7 @@ function render() {
   if (fox) disc(ctx, Math.round(fox.x), Math.round(fox.y) - 1, 3, 1, SHADE);
   for (const o of sleigh.entities()) disc(ctx, o.x, o.y - 1, o.shade, 1, SHADE);
   for (const o of yard) if (!o.z) disc(ctx, Math.round(o.x), Math.round(o.y) - 1, o.shade, 1, SHADE);
+  if (bury > 0) snowIn(Math.min(1, bury * 2.2), [244, 248, 253]);      // a show ending: the paths and the tracks go first
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalCompositeOperation = 'multiply';
   ctx.drawImage(lmC, 0, 0);
@@ -2107,6 +2360,8 @@ function render() {
     ctx.globalAlpha = 1 - p.age / p.life;
     R(ctx, Math.round(p.x), Math.round(p.y), 1, 1, p.age < p.life * 0.5 ? '#ffd46e' : '#f2813a');
   }
+  ctx.globalAlpha = 1;
+  drawFireworks();
   if (li.L > 0.01) for (const v of people) if (!v.hide && v.held === 'lantern') { ctx.globalAlpha = 0.9; disc(ctx, Math.round(v.x) + v.dir * 3, Math.round(v.y) - 5, 3, 3, warmth(0.16 * Lk)); R(ctx, Math.round(v.x) + (v.dir > 0 ? 3 : -4), Math.round(v.y) - 6, 2, 2, '#ffe9a8'); }
   const dash = li.L > 0.01 && sleigh.lamp();
   if (dash) { ctx.globalAlpha = 0.9; disc(ctx, dash.x, dash.y, 3, 3, warmth(0.16 * Lk)); R(ctx, dash.x, dash.y, 1, 1, '#ffe9a8'); }
@@ -2189,15 +2444,17 @@ function render() {
     }
   }
 
+  if (bury > 0.25) snowIn((bury - 0.25) / 0.75, [lit[0] * 0.957, lit[1] * 0.973, lit[2] * 0.992]);      // and then everything else, in snow as the light has it
+
   // falling snow, in front of everything and fixed to the screen
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = css([lit[0] * 0.45 + 140, lit[1] * 0.45 + 140, lit[2] * 0.45 + 140]);
-  let shown = flakesFx.length * Math.min(1, sky.fall * 0.62);
+  let shown = bury > 0 ? flakesFx.length : flakesFx.length * Math.min(1, sky.fall * 0.62);
   const streak = Math.round(sky.storm * 3);
   for (const f of flakesFx) {
     if (shown-- <= 0) break;
     ctx.globalAlpha = f.a;
-    const s = f.big ? 2 : 1;
+    const s = f.big || bury > 0.15 ? 2 : 1;
     ctx.fillRect(f.x | 0, f.y | 0, s + streak, s);
   }
   ctx.globalAlpha = 1;
@@ -2364,6 +2621,7 @@ function touch(it, x, y) {
       break;
     case 'woodpile': Snd.stack(P); it.shake = clock; break;
     case 'gifts': Snd.paper(P); it.shake = clock; break;
+    case 'board': Snd.tap(P); it.shake = clock; showBoard(true); break;
     case 'fort': burst(it.x, it.y, 5); Snd.plop(P); break;
     case 'belfry': if (it.form === 'built') { if (!it.toll) it.toll = { n: 1, t: 0 }; } else { Snd.stack(P); it.shake = clock; } break;
     case 'hall': case 'sauna': case 'bakery': case 'store': case 'inn': if (it.form === 'built') Snd.knock(P); else { Snd.stack(P); it.shake = clock; } break;
@@ -2598,7 +2856,12 @@ const MOMENT_PIC = {
   walk: () => look('snowman', 'dapper', 2).img, together: () => person(6, false, 'side', 0, 1), sled: () => sled(1), cat: () => cat(1, 'sit', 1), bathe: () => person(2, false, 'bath', 0, 1), hare: () => hare('sit', 1), chase: () => FOXI[0],
   bear: () => bear('soak', 1), pike: () => person(3, false, 'front', 2, 1, 'pike'), wave: () => person(9, false, 'up', 0, 1), splat: () => person(2, true, 'throw', 0, 1), knock: () => look('cabin', 'new', 3, 0, 1).img, squirrel: () => squirrel(0, 1), box: () => FIND_PIC.box, deer: () => deer(true, 'up', 1), startle: () => deer(false, 'step', 1),
   toll: () => BELL, dance: () => person(11, false, 'up', 0, 1), plunge: () => person(6, false, 'lie', 0, 1), ride: () => horse(0, 'stand', 1),
-  stock: () => stockPic('sheep', 0, 'stand', 1), feed: () => person(3, false, 'side', 2, 1, 'hay'), perch: () => stockPic('goat', 0, 'stand', 1)
+  stock: () => stockPic('sheep', 0, 'stand', 1), feed: () => person(3, false, 'side', 2, 1, 'hay'), perch: () => stockPic('goat', 0, 'stand', 1),
+  water: () => person(3, false, 'side', 2, 1, 'pail'), wish: () => look('well', 'wishing', 1).img, tits: () => look('feeder', 'busy', 1).img, stalk: () => cat(0, 'sit', 1), loft: () => look('oak', 'treehouse', 3).img,
+  lamps: () => person(10, false, 'side', 2, 1, 'pole'), hockey: () => person(8, true, 'side', 2, 1, 'hockey'), inn: () => look('inn', 'built', 1).img, open: () => look('store', 'built', 1).img, ski: () => person(4, false, 'skiside', 0, 1),
+  bread: () => person(2, false, 'side', 2, 1, 'loaf'), forge: () => look('smithy', 'built', 1).img, market: () => stall(0), sledding: () => sled(1), spill: () => person(7, true, 'lie', 0, 1),
+  notice: () => look('board', 'pinned', 1, 2).img, sent: () => person(5, false, 'side', 2, 1, 'paper'), trade: () => person(5, false, 'front', 2, 1, null, 'baker'),
+  fireworks: () => { const c = mk(15, 15), g = c.getContext('2d'); for (let k = 0; k < 12; k++) { const a = k / 12 * 6.283; for (const [r, col] of [[3, '#ffffff'], [5, '#ffd678'], [7, '#ff7a6e']]) R(g, 7 + Math.round(Math.cos(a) * r), 7 + Math.round(Math.sin(a) * r), 1, 1, col); } return c; }
 };
 function buildNotes() {
   notesStale = false;
@@ -2630,7 +2893,7 @@ function buildNotes() {
     card.className = 'note' + (known ? ' known' : '');
     const pic = document.createElement('div'); pic.className = 'note-pic';
     if (known) {
-      const img = MOMENT_PIC[key](), c = mk(img.width, img.height);
+      const img = (MOMENT_PIC[key] || MOMENT_PIC.wave)(), c = mk(img.width, img.height);      // (one with no picture of its own must not keep the notes from opening)
       c.getContext('2d').drawImage(img, 0, 0);
       c.style.width = Math.min(44, img.width * 2) + 'px';
       pic.appendChild(c);
@@ -2654,7 +2917,7 @@ function buildNotes() {
   sec2.append(h2, row2); notesBody.appendChild(sec2);
 }
 function showNotes(open) {
-  if (open) { worldPanels.close(); card.close(); }
+  if (open) { worldPanels.close(); card.close(); showBoard(false); }
   if (open && notesStale) buildNotes();
   notesEl.hidden = !open;
   if (open) $('notes-close').focus(); else btnNotes.focus();
@@ -2732,12 +2995,12 @@ for (const b of [btnMusic, btnSfx]) b.addEventListener('click', () => {
 });
 const worldPanels = makeWorldPanels({
   save, about, renamed: titled, tick: () => Snd.tick(),
-  shut: () => { if (!notesEl.hidden) showNotes(false); card.close(); }
+  shut: () => { if (!notesEl.hidden) showNotes(false); card.close(); showBoard(false); }
 });
 // The greeting card: a photograph of the scene with a few words under it, to keep or send (src/card.js).
 const card = makeCard({
   photo, tick: () => Snd.tick(), world: () => Worlds.name(), tall: () => LH > LW * 1.15,
-  shut: () => { if (!notesEl.hidden) showNotes(false); worldPanels.close(); }
+  shut: () => { if (!notesEl.hidden) showNotes(false); worldPanels.close(); showBoard(false); }
 });
 
 /* ---------- time of day ---------- */
@@ -2794,7 +3057,7 @@ function watch(yes, byHand) {
   showKinds();
   if (yes) {
     cur.on = false; drag = null; stringing = null; held.clear(); touches.clear();
-    worldPanels.close(); card.close();
+    worldPanels.close(); card.close(); showBoard(false);
     if (!notesEl.hidden) showNotes(false);
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();      // so that the next key is nobody's in particular
     setPlaying(true);
@@ -2840,16 +3103,30 @@ window.addEventListener('keydown', ev => {
 // it has run its hours the scene is thrown away and the page started again, on fresh snow with a number of its own.
 // The hours are counted while it is being watched, and saved, so a page that is loaded again carries on. Taken back,
 // it waits: the address still says #show, so Watch, or loading the page again, goes on with it.
+// It ends as it says: for the last minute or so the snow comes down heavily, and then it closes over the village, the
+// paths first and then the roofs (`bury`, and snowIn in render), until there is only snow; the page behind is the same
+// white, and the new clearing arrives out of it.
+const END_SNOW = 70;
+let endSaid = false, closedAt = 0;
 function showOn(dt) {
-  if (!Worlds.show || !watching || closing) return;
+  if (!Worlds.show) return;
+  if (closing) { bury = Math.min(1, (performance.now() - closedAt) / 9000); return; }      // (by the clock on the wall, as the fade and the reload are)
+  if (!watching) return;
   showFor += dt;
-  if (showFor < Worlds.show * 3600) return;
+  const all = Worlds.show * 3600, left = all - showFor;
+  if (left < Math.min(END_SNOW, all / 3)) {
+    if (sky.kind !== 'snow' && sky.kind !== 'blizzard') sky.set('snow');
+    sky.left = Math.max(sky.left, left + 30);            // and it does not let up
+    if (!endSaid) { endSaid = true; say('The snow is coming down thicker.', 6000); }
+  }
+  if (left > 0) return;
   try { localStorage.removeItem(Worlds.key); } catch (e) { /* storage is switched off: there was nothing kept */ }
   Worlds.touch({ day: 0, pic: '' });
-  say('Snowed under. A new clearing begins.', 9000);
-  closing = true;                                        // nothing more is saved, and nothing else gets a word in (see save and say)
-  setTimeout(() => document.body.classList.add('over'), 3200);      // time to read that, then the snow closes in (style.css)
-  setTimeout(() => location.reload(), 7400);
+  say('Snowed under. A new clearing begins.', 12000);
+  closing = true; closedAt = performance.now();          // nothing more is saved, and nothing else gets a word in (see save and say)
+  if (following) walkOn(false);                         // back up to the view from above, which is where it happens
+  setTimeout(() => document.body.classList.add('over'), 8000);      // buried; then the last of it goes into the page (style.css)
+  setTimeout(() => location.reload(), 11800);
 }
 // leaving the whole screen (Escape, or the browser's own way out) only gives the window back: it goes on watching there
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) wentFull = false; });
@@ -2958,6 +3235,11 @@ if (import.meta.env.DEV) window.diorama = {
   wonder: k => k ? wonders.force(k) : wonders.act(), buried: () => wonders.spots(), at: () => ({ act: wonders.act(), cats: cats.filter(c => !c.hide).length, who: wonders.entities().map(e => [Math.round(e.x), Math.round(e.y)]) }),
   ride: go => go ? sleigh.force() : sleigh.info(),
   send: what => folk.send(what),
+  // the notice board: what is up on it (and who signed), what is waiting to go up, what has been thanked for and sent for; the fireworks; who has a calling, and who is on the way to one
+  board: () => { const b = boardOf(); return { up: !!b, at: b ? [b.x, b.y] : null, notices: Object.entries(posted), due: b && b.due ? b.due.key : null, granted: [...granted], sent: { ...sent }, fireworks: fw ? { on: fw.on, left: fw.left, stars: fw.stars.length, at: [fw.x, fw.y] } : null,
+    callings: people.filter(v => v.trade).map(v => v.name + ' ' + v.trade), turns: people.filter(v => v.me[3]).map(v => [v.name, v.me[3]]), bury }; },
+  sendFor: k => sendFor(k),
+  bury: k => { bury = k; },                              // how a show's ending looks, part of the way under
   stock: () => stock.info(),
   weather(kind) { sky.set(kind); return WEATHERS; },
   sky: () => ({ kind: sky.kind, left: sky.left, day: sky.day, aurora: sky.aurora, drift: nearCells.reduce((n, i) => n + drift[i], 0) / (nearCells.length || 1) }),
@@ -2975,7 +3257,7 @@ if (import.meta.env.DEV) window.diorama = {
 
 // The evening takes its time, since that is when people are out round the fire; the small hours hurry by.
 function passTime(dt) {
-  time += dt * (wonders.slow() || folk.slow() || sleigh.slow() || (time > 22.6 || time < 6 ? 0.4 : 0.07));      // the night waits while something is going on in it
+  time += dt * (fireSlow() || wonders.slow() || folk.slow() || sleigh.slow() || (time > 22.6 || time < 6 ? 0.4 : 0.07));      // the night waits while something is going on in it
   if (time >= 24) { time -= 24; sky.day++; }
 }
 let last = performance.now(), lastSave = last;
@@ -2997,10 +3279,11 @@ function frame(now) {
   if (walking) walk.frame(dt, real); else render();
   hud();
   const who = cur.on && !drag && !watching && !walking ? personAt(wx(), wy()) || sleigh.who(wx(), wy()) : null;      // point at someone to see what they are up to
-  if (who && who.doing) setStatus(who.name + ', ' + who.doing + '.');
+  if (who && who.doing) setStatus(called(who) + ', ' + who.doing + '.');
   else if (now > sayUntil) setStatus(watching ? kiosk.caption() : hint());      // nobody to give hints to: say who the view is on
   else if (sayText) setStatus(sayText);
   if (notesStale && !notesEl.hidden) buildNotes();
+  if (!boardEl.hidden) refreshBoard();
   if (dirty && now - lastSave > 2000) { lastSave = now; save(); }
   requestAnimationFrame(frame);
 }

@@ -26,6 +26,7 @@ import { makePlan } from './plan.js';
 const KEEN = [['carolling', 8], ['presents', 7], ['bonfire', 6.5], ['snowball', 6], ['by the fire', 6], ['sled', 6], ['skating', 5.5], ['dance', 5], ['fort', 5], ['snowman', 5],
   ['angel', 5], ['tower', 5], ['hall', 5], ['plot', 5], ['lights', 5], ['hot spring', 5], ['swing', 4.5], ['fishing', 4.5], ['firewood', 4.5], ['sauna', 4.5], ['fire', 4.5], ['barn', 5], ['animals', 5.5], ['hello', 5],
   ['market', 6], ['square', 4.5], ['cobbles', 5], ['bakery', 4.5], ['smith', 5], ['forge', 5], ['store', 4.5], ['bread', 4.5], ['shopping', 4], ['sledding', 7], ['hill', 6], ['hockey', 6.5], ['lamps', 6.5], ['skiing', 5.5], ['treehouse', 5.5], ['wish', 5], ['well', 4.5], ['water', 4.5], ['bird', 4.5], ['inn', 4],
+  ['fireworks', 7.5], ['notice', 5],
   ['no good', 4.5], ['together', 4], ['digging', 4], ['seedling', 4], ['sky', 4], ['playing', 3.5]];
 // How long the builder waits between one thing and the next, in seconds: at least, at most. This is what sets how fast
 // a clearing grows once it has an income; the purse is rarely what holds it back after the first quarter of an hour.
@@ -35,6 +36,9 @@ const HOLD = 8;
 // Going down to follow somebody: the first time after this many seconds of watching, then every so often after
 // coming back up, for so long down there (each at least, at most).
 const STROLL_FIRST = [150, 260], STROLL_EVERY = [300, 600], STROLL_LEN = [45, 80];
+// Sending for something at the notice board (the sleigh, a market, a fiddler, fireworks): how long between one and the
+// next, once there are snowflakes to spare.
+const SEND_EVERY = [420, 900];
 // What is unlocked first. A cabin before the rest: people are the life of the place, and its income.
 // (Lights last of all: they are for a village that is already there.)
 const ORDER = ['oak', 'cabin', 'rock', 'snowman', 'path', 'lantern', 'feeder', 'well', 'pond', 'hill', 'lights'];
@@ -361,7 +365,7 @@ export function makeKiosk(G) {
   }
 
   /* ---------- the builder: what it does ---------- */
-  let gen = null, hand = null, lead = null, doing = '', dugAt = -150, stuck = {}, did = {};
+  let gen = null, hand = null, lead = null, doing = '', dugAt = -150, sendAt = 240, stuck = {}, did = {};
   function* pause(s) { for (let t = s; t > 0; t -= dt) yield; }
   // Ask the view over, and give it a while to come. It may be busy with something better (see direct), in which case
   // the work goes ahead unseen, to be come across later.
@@ -529,6 +533,9 @@ export function makeKiosk(G) {
     // and whatever lies under the next house, or under the pond, comes up first: nothing big goes down on top of a find
     const under = !held('dig') && G.hidden().find(f => G.owned(f.x, f.y) && [...plan().lots.filter(l => !G.cabins().some(c => Math.abs(c.x - l.x) < 44 && Math.abs(c.y - l.y) < 34)), ...(G.ponds().length ? [] : [plan().pond])].some(l => Math.abs(l.x - f.x) < 46 && Math.abs(l.y - f.y) < 28));
     if (under) add(8, 'dig', () => digUp(under));
+    // with snowflakes to spare (the next plot's price, and more), it sends for something at the notice board now and then
+    const treats = now > sendAt ? G.sendable().filter(o => flakes >= o.cost + land + 60) : [];
+    if (treats.length) add(3, 'send', function* () { const o = pick(treats); if (!G.sendFor(o.k)) return false; did.sent = (did.sent || 0) + 1; sendAt = now + span(SEND_EVERY[0], SEND_EVERY[1]); yield* pause(2); return true; });
     if (!jobs.length) return null;
     let r = rand() * jobs.reduce((n, j) => n + j[0], 0);
     const [, name, run] = jobs.find(j => (r -= j[0]) <= 0) || jobs[0];
@@ -585,6 +592,8 @@ export function makeKiosk(G) {
     const out = [], dark = G.dark() > 0.5, add = (s, what, o, up) => out.push({ s, what, o, up });
     const rig = G.sleigh(), night = G.night(), folk = G.people().filter(v => !v.hide), fox = G.fox();
     if (rig) add(9, 'sleigh', rig, 8);
+    const fwk = G.fireworks();
+    if (fwk) add(fwk.on ? 10 : 5, 'fireworks', fwk, 70);      // (looked at from where the rockets burst, well above where they are lit)
     for (const e of G.visitors()) add(night ? 10 : 4, 'visitor', e, 6);
     const deer = G.herd().find(d => d.lag <= 0);
     if (deer) add(6, 'deer', deer, 8);
@@ -606,6 +615,7 @@ export function makeKiosk(G) {
       else if (it.type === 'lantern' && dark && !it.out) add(f === 'post' ? 1.9 : 1.5, 'lantern', it, 6);
       else if (it.type === 'feeder' && (f === 'stocked' || f === 'busy') && !dark) add(2.4, 'thing', it, 6);
       else if (it.type === 'well') add(f === 'frozen' ? 1.2 : 1.8, 'thing', it, 8);
+      else if (it.type === 'board') add(f === 'pinned' ? 1.8 : 1.3, 'thing', it, 6);
       else if (f === 'treehouse' || (f === 'watchman' && dark)) add(2, 'thing', it, up);
       else if (it.type === 'fort' || f === 'den' || f === 'cairn') add(1.6, 'thing', it, 4);
     }
@@ -729,7 +739,7 @@ export function makeKiosk(G) {
       on = true; gen = builder();
       cam.x = v.x + v.w / 2; cam.y = v.y + v.h / 2; cam.vx = cam.vy = 0;
       shot = cue = lead = led = hand = aim = null; linger = 1.5; seen = []; stuck = {}; dead = new Set(); epoch++; woodN = -1;
-      stroll = null; strollAt = now + span(STROLL_FIRST[0], STROLL_FIRST[1]);
+      stroll = null; strollAt = now + span(STROLL_FIRST[0], STROLL_FIRST[1]); sendAt = now + 240;
     },
     stop() { if (gen) gen.return(); if (stroll) G.stroll(null); on = false; gen = hand = lead = shot = cue = stroll = null; doing = ''; },
     update(step) {
@@ -746,7 +756,7 @@ export function makeKiosk(G) {
     // what is about to be put down, and where: { type, x, y, t: how long it has been showing }
     hand: () => hand,
     // who the view is on, and what they are up to, in the words used when you point at someone
-    caption: () => on && stroll && stroll.down ? (stroll.v.doing ? stroll.v.name + ', ' + stroll.v.doing + '.' : '') : on && shot && shot.what === 'person' && shot.age > 2.5 && !shot.o.hide && shot.o.doing ? shot.o.name + ', ' + shot.o.doing + '.' : '',
+    caption: () => on && stroll && stroll.down ? (stroll.v.doing ? G.called(stroll.v) + ', ' + stroll.v.doing + '.' : '') : on && shot && shot.what === 'person' && shot.age > 2.5 && !shot.o.hide && shot.o.doing ? G.called(shot.o) + ', ' + shot.o.doing + '.' : '',
     // for the test drivers
     info: () => ({ on, doing, stroll: stroll ? stroll.v.name + (stroll.down ? '' : ' (going down)') : '', did: { ...did }, short: on && mine.length ? Object.fromEntries(['pine', 'oak', 'rock', 'snowman', 'lantern', 'cabin', 'pond', 'well', 'feeder', 'hill'].map(t => [t, (held(t) ? '~' : '') + Math.max(0, Math.min(want(t), G.cap(t)) - G.count(t))]).filter(e => e[1] !== '0')) : {}, shot: shot ? shot.what + (shot.o.name ? ' ' + shot.o.name : shot.o.type ? ' ' + shot.o.type + ':' + shot.o.form : '') : lead ? 'builder' : '', at: [Math.round(cam.x), Math.round(cam.y)], speed: +Math.hypot(cam.vx, cam.vy).toFixed(1) })
   };

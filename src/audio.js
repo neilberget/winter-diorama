@@ -462,6 +462,19 @@ export const Snd = {
     const t = ac.currentTime + 0.01, pan = pos(x), f = (first ? 1560 : 1480) + Math.random() * 60;
     tone('sine', f, t, 0.001, first ? 0.07 : 0.05, 0.22, sfxG, sfxWet, pan); tone('sine', f * 2.76, t, 0.001, 0.025, 0.09, sfxG, null, pan); tone('triangle', 260, t, 0.001, 0.05, 0.03, sfxG, null, pan, 140);
   },
+  rocket(x) {                                             // a rocket going up: a thin rising whistle, and the hiss of its fuse
+    if (!live()) return;
+    const t = ac.currentTime + 0.01, pan = pos(x);
+    tone('sine', 620 + Math.random() * 120, t, 0.05, 0.022, 0.75, sfxG, sfxWet, pan, 1500 + Math.random() * 300);
+    noise(t, 0.03, 0.7, 0.03, 'bandpass', 2400, 5200, 1.2, sfxG, pan);
+  },
+  boom(x, big) {                                          // and bursting: a soft thump a long way up, then the crackle coming down
+    if (!live()) return;
+    const t = ac.currentTime + 0.01, pan = pos(x), k = big ? 1.25 : 1;
+    tone('sine', 120, t, 0.004, 0.2 * k, 0.5, sfxG, sfxWet, pan, 44);
+    noise(t, 0.004, 0.55, 0.16 * k, 'lowpass', 1100, 180, 0.7, sfxG, pan);
+    for (let i = 0; i < (big ? 14 : 9); i++) noise(t + 0.18 + Math.random() * 0.9, 0.002, 0.04, 0.018 + Math.random() * 0.02, 'highpass', 3600, 6000, 0.8, sfxG, pan);
+  },
   bark(x) {
     if (!live()) return;
     const t = ac.currentTime + 0.01, pan = pos(x);

@@ -270,6 +270,30 @@ body.walking .bar.bottom .tray, body.walking .bar.bottom .kinds { display: none;
   .card.tall #card-pic { max-width: 170px; }
 }
 
+/* The notice board: what the village has pinned up, each a slip of paper, and under them what snowflakes will send for. */
+.board { width: min(460px, calc(100% - 24px)); }
+.board-body { overflow-y: auto; padding: 4px 14px 14px; }
+.board-body h3 { margin: 12px 0 6px; color: var(--ink-dim); font: 600 13px/1 var(--font-display); letter-spacing: .08em; text-transform: uppercase; }
+.board-body ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.slip { padding: 9px 12px 8px; background: #efe6da; color: #3a3148; border-left: 4px solid #c2483c; font: 500 14px/1.35 var(--font-display); }
+.slip small { display: block; margin-top: 2px; color: #7a6f86; font: 500 12px/1.3 var(--font-display); text-align: right; }
+.board-none { color: var(--ink-dim); font: 500 13px/1.3 var(--font-display); }
+.send {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; box-sizing: border-box;
+  border: 0; border-radius: 0; background: var(--tile-on); color: var(--ink); text-align: left;
+  font-family: var(--font-display); cursor: pointer;
+}
+.send b { display: block; font: 600 14px/1.3 var(--font-display); }
+.send small { display: block; color: var(--ink-dim); font: 500 12px/1.3 var(--font-display); }
+.send .words { flex: 1 1 auto; min-width: 0; }
+.send .price { flex: none; display: flex; align-items: center; gap: 4px; color: var(--accent); font: 600 14px/1 var(--font-display); font-variant-numeric: tabular-nums; }
+.send:hover:not(:disabled) { background: var(--track); }
+.send:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.send:disabled { background: var(--tile); cursor: default; }
+.send:disabled b, .send:disabled .price { color: var(--ink-dim); }
+.send.due .price { color: var(--ink); }
+.board .worlds-say { margin-top: 10px; }
+
 .notes[hidden] { display: none; }
 
 /* A show (#show) arrives out of the snow and, when it starts over, goes back into it: the page behind is snow-coloured. */
