@@ -25,7 +25,8 @@
     "midwinter": "node tools/midwinter.mjs",
     "walk": "node tools/walk.mjs",
     "stroll": "node tools/stroll.mjs",
-    "outing": "node tools/outing.mjs"
+    "outing": "node tools/outing.mjs",
+    "hand": "node tools/hand.mjs"
   },
   "devDependencies": {
     "vite": "^7.0.0"

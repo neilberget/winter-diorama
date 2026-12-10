@@ -241,7 +241,7 @@ export function makeWalker(G, { DZ }) {
     if (shovel > now && deep()) return { label: 'Shovel' };
     if (me.tow && high(me.x, me.y) > 2.5) return { label: 'Sled down' };      // (before a hello: the top of a hill is where the village's children stand about)
     const b = before();
-    if (b) return { label: b.who ? 'Say hello' : b.o.type === 'lantern' ? (b.o.out ? 'Light it' : 'Put it out') : b.o.form === 'site' || b.o.form === 'rising' ? 'Touch' : TOUCHES[b.o.type] || 'Touch' };
+    if (b) return { label: b.who ? 'Say hello' : (b.o.type && G.hand(b.o)) || (b.o.type === 'lantern' ? (b.o.out ? 'Light it' : 'Put it out') : b.o.form === 'site' || b.o.form === 'rising' ? 'Touch' : TOUCHES[b.o.type] || 'Touch') };
     if (deep()) return { label: 'Shovel' };
     if (mayRoll()) return { label: pile ? (pile.n > 1 ? 'Roll his head' : 'Roll his middle') : 'Roll a snowball' };
     return null;

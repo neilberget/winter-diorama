@@ -15,6 +15,8 @@ The first ideas from somebody who had played it came the same day. The owner's n
 
 The first half of 13 (the count of days, the tree, the lantern procession, and a show ending on it) was built on 2026-12-09 as well: see "Midwinter" in `CLAUDE.md`, and `npm run midwinter`. Still on this list from it: a tradition of each village's own (the lantern skate, the candles in ice), and carrying a lantern yourself in Walk.
 
+4 and 5 were built on 2026-12-10, as one round about the village noticing what you do.
+
 Marked **first** are the four chosen to start with. All four were built on 2026-12-09 (see "The notice board", "Callings" and "A show" in `CLAUDE.md`, and `npm run board`). Of them, still on this list: the later sentences of the callings idea (only the baker has a habit so far, and nothing shows on a house), and something moving before the first pine.
 
 ### A lighter kind of say for the player
@@ -24,6 +26,8 @@ Marked **first** are the four chosen to start with. All four were built on 2026-
 3. **Gifts on doorsteps.** Leave skates, a sled or a fiddle at a door and that household takes it up: another way to fork a household's future. A thing dug out of the snow can be set down the same way. The marble on a windowsill takes the lamp in the evening. The lost mitten is an errand of its own, below.
 4. **They saw the lights.** Hang a string on the hall and a child stops on the way past, looking up. That evening someone says, once, who must have done it. While you are watching, the view can hold on that pause.
 5. **Lend a hand.** A street lamp still dark at dusk can be lit by you, and a bird table that nobody filled can be filled. The lamplighter may come round the corner and find it done. When there is nothing left to spend snowflakes on, the line along the bottom can name the day: "The well is frozen." "The mill has a sack out."
+
+    Both built on 2026-12-10 (see "They saw the lights" and "Lending a hand" in `CLAUDE.md`, and `npm run hand`). Still to do from them: nothing in 4; in 5, the mill's sack, which waits for 10.
 6. **The name in the letter.** The box holds a letter, and the name on it is nobody who lives here. The next time the sleigh stops, someone asks after that name and rides on. The evening the music box is dug up, the carollers sing its tune, and the night after they are back to the old one.
 
 ### Make the people someone

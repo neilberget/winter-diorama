@@ -422,7 +422,10 @@ export const MOMENTS = {
   word: { name: 'A word with you', clue: 'Go for a walk, and stop by somebody. They have a moment.' },
   ownrun: { name: 'Your own run', clue: 'Out walking, there is a sled for you too. Take it to the top.' },
   ownman: { name: 'A snowman of your making', clue: 'Out walking, in open snow: three balls, the biggest first.' },
-  lenthand: { name: 'Lent a hand', clue: 'Somebody digging out their path after snow, and you beside them.' }
+  lenthand: { name: 'Lent a hand', clue: 'Somebody digging out their path after snow, and you beside them.' },
+  gaze: { name: 'Looking up', clue: 'Hang lights where people walk. Somebody small will stop under them.' },
+  whodunit: { name: 'Who hung the lights?', clue: 'New lights, and an evening for somebody to wonder about them.' },
+  already: { name: 'Found it done', clue: 'A lamp lit at dusk, or a bird table filled, before whoever was on their way to do it.' }
 };
 
 // Things lost under the snow. Each is somewhere on the map, and gives itself away with a glint once the land is yours.

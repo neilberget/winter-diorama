@@ -3,7 +3,9 @@
 // The save format is the one written by save() in src/main.js; an item is [type, x, y, seed, form, age, uses], and
 // a cabin may add { style, folk } (which house design, and who lives there as [person, is a child]). A tree may add
 // { style } (its kind), and anything that can be strung { lights } (which colours, from 1). `strings` beside `items`
-// lists the strings hung between things, each as [index of one item, index of the other, colours].
+// lists the strings hung between things, each as [index of one item, index of the other, colours]. Lights that are
+// still news to the village carry `hung` as well (the day they went up, and how far through it): a fourth number on a
+// string, and beside `lights` on an item.
 const COLS = 10, ROWS = 8;
 
 export function demoSave({ flakes = 500, items = DEMO_ITEMS, plots = [[4, 3], [5, 3], [4, 4], [5, 4]] } = {}) {

@@ -2,7 +2,7 @@
 // time, a shovel on a drifted path, and a few words with whoever is about. A village with a street and a hill, entered
 // from above, and each of them done with the one touch. -> tools/out/outing-*.png; fails if a check does.
 //
-//   node tools/outing.mjs            all four          node tools/outing.mjs sled      (or snowman, shovel, talk)
+//   node tools/outing.mjs            all of them       node tools/outing.mjs sled      (or snowman, shovel, talk, hand, jump)
 // On a build of its own (see private.mjs); LIVE=1 uses `npm run dev`. Headless Chrome draws 3D slowly: allow some minutes.
 import { open } from './drive.mjs';
 import { doingsSave, hillSheet } from './scene.mjs';
@@ -202,6 +202,26 @@ try {
     check(left < on * 0.4, 'four shovelfuls and that stretch is clear', 'snow left there ' + left.toFixed(2) + ', further down ' + on.toFixed(2));
     check((await g.ev(W + '.me.held')) === 'shovel', 'and the shovel is still in hand');
     await shot('shovel-1-dug');
+  }
+
+  if (!only || only === 'hand') {
+    console.log('a hand');
+    const its = await g.ev('window.diorama.items()'), table = its.findIndex(i => i.type === 'feeder' && i.form === 'busy'), lamp = its.findIndex(i => i.type === 'lantern' && i.form === 'post' && i.x === 420);
+    const yours = () => g.ev('window.diorama.news().yours.join()');
+    for (const [k, h, label, name] of [[table, 0, 'Fill the bird table', 'table'], [lamp, 16.3, 'Light the lamp', 'lamp']]) {
+      if (h) { await g.ev(`(() => { const s = document.getElementById('time'); s.value = ${h}; s.dispatchEvent(new Event('input')); })()`); await step(0.3); }
+      await g.ev(`${W}.pose({ x: ${its[k].x}, y: ${its[k].y + 6}, yaw: 0, pitch: 0.34, dist: 80 })`);
+      await step(0.3);
+      await g.ev(`${W}.face(0, -1)`);
+      await step(0.2);
+      const o = await g.ev(W + '.offer()');
+      check(o?.label === label, 'in front of the ' + name + ' the button says "' + label + '"', JSON.stringify(o));
+      await g.ev(W + '.act()');
+      await step(0.4);
+      await shot('hand-' + name);
+      check((await yours()).includes(its[k].type), 'and one touch does it', await yours());
+      check((await g.ev(W + '.offer()'))?.label !== label, 'after which there is nothing more to do there', JSON.stringify(await g.ev(W + '.offer()')));
+    }
   }
 
   await g.ev('window.diorama.hold(false)');

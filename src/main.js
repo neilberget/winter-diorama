@@ -493,6 +493,8 @@ function hint() {
   if (unlocked.has('lights') && trees.length && !strings.length && !items.some(i => i.lights)) return 'Lights: tap a tree or a house to string it. Drag from one to another to hang a string across.';
   if (trees.length < 6) return 'Six standing trees is enough cover for a fox.';
   if (locked.length) return 'Birds, foxes and villagers earn snowflakes. The ' + NAME[locked[0]].toLowerCase() + ' costs ' + COST[locked[0]] + '.';
+  const today = dayLine();
+  if (today) return today;
   if (signs.length && flakes >= landCost()) return 'You can afford more land. Tap a gold signpost past the stakes.';
   if (signs.length && counts.cabin >= cap('cabin') && cap('cabin') < SPEC.cabin.max) return 'A bigger clearing has room for another cabin. The next plot costs ' + landCost() + ' snowflakes.';
   const site = works.find(w => w.form !== 'built');
@@ -500,6 +502,20 @@ function hint() {
   if (!nb && site && WORKS[site.type].needs !== 'stone' && timberShort()) return 'The builders are short of timber. They only cut where there are trees to spare.';
   if (found.size < FORM_COUNT) return 'Things change with time and company. The field notes keep track: ' + found.size + ' of ' + FORM_COUNT + ' found.';
   if (signs.length) return 'More land costs ' + landCost() + ' snowflakes.';
+  return '';
+}
+
+// With everything bought, the line says what today has in it: first whatever a hand would help with (see `handFor`),
+// then the day itself. Said plainly, as somebody in the village might: what to do about it is left to you.
+function dayLine() {
+  const dark = lanterns.filter(l => handFor(l)).length;
+  if (dark && time >= 16.1 && time < 20.5) return time < 17.6 ? 'Dusk is coming on, and the street lamps are dark.' : dark > 1 ? 'Some of the street lamps are still dark.' : 'A street lamp is still dark.';
+  if (items.some(i => i.type === 'well' && i.form === 'frozen')) return 'The well is frozen.';
+  const table = feeders.find(f => handFor(f));
+  if (table) return table.form === 'bare' ? 'The bird table is empty.' : 'Nobody has filled the bird table yet.';
+  if (toMid() === 0 && yuleOf()) return 'It is midwinter tonight.';
+  if (marketOn()) return 'It is market day.';
+  if (time > 12 && time < 20 && folk.danceNight() && works.some(w => w.type === 'hall' && w.form === 'built')) return 'There is a dance at the hall tonight.';
   return '';
 }
 
@@ -931,6 +947,7 @@ function lightUp(it, set) {
   const pine = it.type === 'pine';
   if (!set && !it.lights && !(pine && it.form === 'festive')) return false;      // nothing to take down
   it.lights = set;
+  hungNow(it, !!set);
   if (pine && set && it.form === 'grown') setForm(it, 'festive');
   else if (pine && !set && it.form === 'festive') setForm(it, 'grown');
   else { applyLook(it); if (!still) it.shake = clock; }
@@ -978,9 +995,9 @@ function hang(a, b, set) {
   if (Math.hypot(A.x - B.x, A.y - B.y) > STRING_MAX) return 'That is too far for one string.';
   if (Math.abs(A.x - B.x) < 6) return 'Those two are too close to hang anything between.';
   const old = strings.find(s => (s.a === a && s.b === b) || (s.a === b && s.b === a));
-  if (old) { old.set = set; old.key = ''; }
+  if (old) { old.set = set; old.key = ''; hungNow(old, true); }
   else if (strings.length >= STRINGS_MAX) return 'That is all the string there is.';
-  else strings.push({ a, b, set });
+  else strings.push(hungNow({ a, b, set }, true));
   Snd.bead(pan((A.x + B.x) / 2), set - 1);
   changed();
   return '';
@@ -1021,6 +1038,81 @@ function endString() {
   if (why) { Snd.nope(); say(why); } else say('A string of lights.', 2500);
 }
 
+/* They saw the lights. Something strung by hand is news until somebody has said who must have done it: `hung` is when
+   it went up (the day, and how far through it), on the item or the string, and saved. Until then whoever walks past
+   stops once and looks up, children always and grown-ups now and then (`lightsTick`; folk.js holds them there while
+   `v.gaze` runs down). That evening, or the next, one person goes and stands under the newest and makes their guess
+   (`tellLights` in folk.js, through `news` and `toldLights`), and that is the end of it. */
+const HUNG_WAIT = 0.1, HUNG_KEEP = 2.2;                  // days: before anybody says anything, and before it stops being news
+const dayNow = () => sky.day + time / 24;
+function hungNow(l, yes) { if (yes) l.hung = Math.round(dayNow() * 100) / 100; else delete l.hung; l.saw = null; l.seen = false; dirty = true; return l; }
+const newLights = () => [...items.filter(i => i.hung !== undefined && i.lights), ...strings.filter(s => s.hung !== undefined && s.img)];
+// where one is looked at from: in front of it, and this far to either side
+const lightSpot = l => l.type === 'string' ? { x: l.mx, y: Math.max(l.a.y, l.b.y), rx: l.img.width / 2 + 8 } : { x: l.x, y: l.y, rx: (l.box ? l.box.w / 2 : l.hw || 8) + 16 };
+function news() {
+  const now = dayNow();
+  let best = null;
+  for (const l of newLights()) if (now - l.hung > HUNG_WAIT && (!best || l.hung > best.hung)) best = l;
+  return best && { ...lightSpot(best), l: best };
+}
+const GAZE = { kid: ['Ooh!', 'Lights!', 'Look at that!'], grown: ['Well, now.', 'Those are new.', 'Who did that?'] };
+let gazeT = 0;
+function lightsTick(dt) {
+  if ((gazeT -= dt) > 0) return;
+  gazeT = 0.3;
+  const now = dayNow();
+  for (const l of newLights()) {
+    if (now - l.hung > HUNG_KEEP || now < l.hung - 0.02) { hungNow(l, false); continue; }
+    const p = lightSpot(l);
+    for (const v of people) {
+      if (!folk.mayStop(v) || clock < (v.gazed || 0) || Math.abs(v.x - p.x) > p.rx || v.y < p.y - 5 || v.y > p.y + 24) continue;
+      if (!l.saw) l.saw = new WeakSet();
+      if (l.saw.has(v)) continue;
+      l.saw.add(v);
+      if (!v.kid && rand() > 0.4) continue;
+      v.gaze = watching ? 3.8 : 2.7; v.gazeAt = p; v.gazed = clock + 30;
+      const words = called(v) + ' has stopped to look at the lights.';
+      if (!found.has('moment:gaze')) moment('gaze', v.x, v.y - 16, words);
+      else if (!l.seen) { say(words, 3500); kiosk.note(v.x, v.y - 10, 6); }
+      if (!l.seen) speak(v, GAZE[v.kid ? 'kid' : 'grown'][Math.floor(rand() * 3)], 2.2, 0.3);      // (the first to see it says so)
+      l.seen = true;
+    }
+  }
+}
+// somebody has stood under them and made up their mind: said once, and everything up long enough is news no longer
+function toldLights(v, n, g) {
+  const now = dayNow(), words = called(v) + (g.who ? ' thinks ' + g.who + ' hung the lights.' : ' wonders who hung the lights.');
+  for (const l of newLights()) if (now - l.hung > HUNG_WAIT) hungNow(l, false);
+  v.bubble = 0;
+  speak(v, g.say, 3.2);
+  Snd.murmur(pan(v.x), v.who);
+  if (!found.has('moment:whodunit')) moment('whodunit', v.x, v.y - 16, words); else { say(words, 5000); kiosk.note(n.x, n.y - 12, 6); }
+}
+
+/* Lending a hand. Three things the village does for itself can be done for it, with a touch: a street lamp not yet
+   lit at dusk, a bird table nobody has filled this half of the day, a well that has frozen over. `handFor` says what
+   a touch on something would do (for the walker's button, and the day's line); `touch` does it and marks the thing
+   `yours`; and whoever comes to do it next finds it done, and says so (`done`, from the jobs in folk.js). */
+function handFor(it) {
+  if (it.dead) return '';
+  if (it.type === 'lantern') return it.form === 'post' && it.out && (time >= 16.1 || time < 7.6) ? 'Light the lamp' : '';
+  if (it.type === 'feeder') return it.form === 'bare' || (it.form !== 'capped' && it.fedAt !== folk.feedTime() && time > 7.3 && time < 15.6) ? 'Fill the bird table' : '';
+  if (it.type === 'well') return it.form === 'frozen' ? 'Break the ice' : '';
+  return '';
+}
+const DONE = {
+  lamp: [['Lit already!', 'Somebody has been round.', 'That saves me a match.'], ' found the lamp already lit.'],
+  lamps: [['Every one of them!', 'All lit. Well, well.'], ' found every lamp already lit.'],
+  table: [['Somebody has fed them.', 'Full already!', 'The birds have a friend.'], ' found the bird table already filled.'],
+  well: [['Somebody broke the ice.', 'Open already. Good.'], ' found the well already open.']
+};
+function done(v, what, it) {
+  const [list, line] = DONE[what], words = called(v) + line;
+  speak(v, list[Math.floor(rand() * list.length)], 2.8);
+  Snd.murmur(pan(v.x), v.who);
+  if (!found.has('moment:already')) moment('already', it.x, it.y - 20, words); else { say(words, 4500); kiosk.note(it.x, it.y - 12, 5); }
+}
+
 /* ---------- saving ---------- */
 // Which save this is, of the several there may be, is up to src/worlds.js.
 let saveFails = false;
@@ -1030,9 +1122,9 @@ function save() {
   try {
     localStorage.setItem(Worlds.key, JSON.stringify({
       v: 1, flakes, best, seedN, housed, time, seen, world: worldN, shown: Math.round(showFor) || undefined, sky: sky.keep(), wonders: wonders.keep(), sleigh: sleigh.keep(), unlocked: [...unlocked], claimed: [...claimed], posted, granted: [...granted], sent, mid: { day: mid.day, done: mid.done, last: mid.last || undefined, spent: mid.spent || undefined },
-      // (a cabin adds which design it is and who lives there; a tree its kind, if one was chosen; anything, the lights strung on it)
-      items: items.map(i => [i.type, i.x, i.y, i.seed, i.form, Math.round(i.age), i.uses, ...(i.type === 'cabin' ? [{ style: i.style, folk: i.folk, toys: i.toys, lights: i.lights || undefined }] : i.style !== undefined || i.lights ? [{ style: i.style, lights: i.lights || undefined }] : [])]), found: [...found],
-      strings: strings.map(s => [items.indexOf(s.a), items.indexOf(s.b), s.set]),
+      // (a cabin adds which design it is and who lives there; a tree its kind, if one was chosen; anything, the lights strung on it, and when, while they are news)
+      items: items.map(i => [i.type, i.x, i.y, i.seed, i.form, Math.round(i.age), i.uses, ...(i.type === 'cabin' ? [{ style: i.style, folk: i.folk, toys: i.toys, lights: i.lights || undefined, hung: i.hung }] : i.style !== undefined || i.lights ? [{ style: i.style, lights: i.lights || undefined, hung: i.hung }] : [])]), found: [...found],
+      strings: strings.map(s => s.hung === undefined ? [items.indexOf(s.a), items.indexOf(s.b), s.set] : [items.indexOf(s.a), items.indexOf(s.b), s.set, s.hung]),
       paths2: Array.from(pathF.keys()).filter(i => pathF[i]),
       // trails: cells worn enough to matter, each as cell * 32 + how worn (0 to 31)
       drift: nearCells.filter(i => drift[i] > 0.05).map(i => i * 8 + Math.round(drift[i] * 7)),
@@ -1059,10 +1151,11 @@ function load() {
     const got = [];                                        // each saved item, by where it was in the list (a string of lights names its two ends that way)
     for (const [type, x, y, seed, form, age, uses, extra] of d.items) if (SPEC[type]) {
       const it = makeItem(type, x, y, seed, -9, form || LIFE[type].legacy, age, uses, extra && (type === 'cabin' ? { style: extra.style, folk: extra.folk, toys: extra.toys, lights: extra.lights | 0 } : { style: extra.style, lights: extra.lights | 0 }));
+      if (extra && extra.lights && +extra.hung) it.hung = +extra.hung;
       if (type === 'cabin' && it.folk) for (const [who] of it.folk) housed = Math.max(housed, who + 1);
       got.push(it);
     } else got.push(null);
-    for (const [a, b, set] of d.strings || []) if (got[a] && got[b] && got[a] !== got[b]) strings.push({ a: got[a], b: got[b], set: set | 0 || 1 });
+    for (const [a, b, set, hung] of d.strings || []) if (got[a] && got[b] && got[a] !== got[b]) { const s = { a: got[a], b: got[b], set: set | 0 || 1 }; if (+hung) s.hung = +hung; strings.push(s); }
     for (const n of d.wear || []) { const i = (n / 32) | 0; if (i >= 0 && i < wear.length) setWear(i, (n & 31) / 31 * 2); }
     for (const i of d.paths2 || []) if (i >= 0 && i < pathF.length) pathF[i] = 1;
     for (const i of d.paths || []) {                       // paths saved on the old, coarser grid
@@ -1222,6 +1315,7 @@ const folk = makeFolk({
   digOut(x, y, r) { dirty = true; return digOut(x, y, r); },
   throwSnow(x, y, dir) { if (!still) for (let i = 0; i < 9; i++) bits.push({ x: x + dir * 3, y, vx: dir * (18 + rand() * 26), vy: -22 - rand() * 20, end: y + 4 + rand() * 4 }); },
   relit: () => changed(),
+  news, toldLights, done,                                // new lights, and things found done (both under "lights", above)
   heart: (x, y) => notes.push({ kind: 'heart', x, y, age: 0, ph: 0 }),
   note: (x, y) => notes.push({ kind: 'note', x: x + (rand() - 0.5) * 6, y, age: 0, ph: rand() * 6 }),
   // a child has looked up, and made up their mind
@@ -1883,7 +1977,7 @@ function updateTits(dt, t) {
 const lampsDue = h => h >= 17.6 || h < 7.6;
 function setPosts(lit) {
   let any = false;
-  for (const l of lanterns) if (l.form === 'post' && !l.out !== lit) { l.out = !lit; any = true; }
+  for (const l of lanterns) if (l.form === 'post') { l.yours = false; if (!l.out !== lit) { l.out = !lit; any = true; } }
   if (any) changed();
 }
 // The bell rings at seven, at noon and at five: three strokes, and at the first of them every bird in the trees goes up.
@@ -1937,7 +2031,7 @@ function update(dt) {
   wonders.update(dt);
   Snd.wind(sky.storm);
   for (const p of springs) if (rand() < dt * 3) puffs.push({ x: p.x + (rand() - 0.5) * 34, y: p.y + (rand() - 0.5) * 12, age: 1.2, vx: 1 + rand() * 2, ph: rand() * 6 });
-  if (sky.storm > 0.8) for (const l of lanterns) if (!l.out && rand() < dt / 70) { l.out = true; puffs.push({ x: l.x, y: l.y - 11, age: 0.2, vx: 8, ph: 0 }); changed(); }      // a gust takes it
+  if (sky.storm > 0.8) for (const l of lanterns) if (!l.out && rand() < dt / 70) { l.out = true; l.yours = false; puffs.push({ x: l.x, y: l.y - 11, age: 0.2, vx: 8, ph: 0 }); changed(); }      // a gust takes it
   for (const n of notes) { n.age += dt; n.y -= 7 * dt; }
   if (notes.length && notes[0].age > 2.2) notes.shift();
   for (const s of splats) { const was = s.t; s.t += dt; if (was < 0.4 && s.t >= 0.4) Snd.splat(); }
@@ -1945,6 +2039,7 @@ function update(dt) {
   updateDeer(dt);
   updateBirds(dt, t);
   updateTits(dt, t);
+  lightsTick(dt);
   for (const f of falling) {                             // a cut tree comes down, slowly and then all at once
     f.fall.t += dt / 1.3;
     if (f.fall.t < 1 || f.dead) continue;
@@ -2706,7 +2801,9 @@ function poke(x, y, any, standing) {
   const tit = tits.find(o => o.p >= 1 && Math.abs(o.x - x) < 4 && Math.abs(o.y - 1 - y) < 4);
   if (tit) { if (tit.s.on === tit.f) scatter(tit.f, 4); else titTo(tit, titSpot(tit.f, tit, true) || tit.s); return true; }
   let it = null;
-  for (const o of items) if (!o.flat && !o.away && !o.fall && (any || (o.type !== 'pine' && o.type !== 'oak' && o.type !== 'rock')) && solidAt(o, x, y) && (!it || o.y > it.y)) it = o;
+  // (small things are given a pixel either side: a street lamp's post is one pixel wide, and it is there to be touched)
+  const on = o => solidAt(o, x, y) || (o.small && (o.type === 'lantern' || o.type === 'feeder') && (solidAt(o, x - 1, y) || solidAt(o, x + 1, y)));
+  for (const o of items) if (!o.flat && !o.away && !o.fall && (any || (o.type !== 'pine' && o.type !== 'oak' && o.type !== 'rock')) && on(o) && (!it || o.y > it.y)) it = o;
   if (!it && any && !standing) it = ponds.find(p => pondD(p, x, y) < 1) || springs.find(p => springD(p, x, y) < 1) || hills.find(p => onHill(p, x, y)) || null;
   if (!it) return false;
   touch(it, x, y);
@@ -2764,7 +2861,8 @@ function touch(it, x, y) {
       else if (r === 'asleep' && (time > 21 || time < 7)) say('A lamp goes on. Perhaps not at this hour.', 3000);
       break;
     }
-    case 'lantern': it.out = !it.out; if (it.out) puffs.push({ x: it.x, y: it.y - 11, age: 0.3, vx: 2, ph: 0 }); Snd.tap(P); changed(); break;
+    // (a street lamp lit by you at the hour for it is on the lamplighter's round still: they come by, and find it done)
+    case 'lantern': it.yours = !!handFor(it); it.out = !it.out; if (it.out) puffs.push({ x: it.x, y: it.y - 11, age: 0.3, vx: 2, ph: 0 }); Snd.tap(P); changed(); break;
     case 'snowman': it.born = clock; burst(it.x, it.y, 4); Snd.boop(P); break;
     case 'rock': burst(it.x, it.y, 6); Snd.stack(P); break;
     case 'fire':
@@ -2783,10 +2881,19 @@ function touch(it, x, y) {
     case 'barn': if (it.form !== 'built') { Snd.stack(P); it.shake = clock; } else if (!stock.rouse(it)) Snd.knock(P); break;
     case 'well':
       it.shake = clock;
-      if (it.form === 'frozen') Snd.ice(P);
-      else { Snd.drip(P); if (it.form === 'wishing' && !still) for (let k = 0; k < 5; k++) sparks.push({ x: it.x + (rand() - 0.5) * 6, y: it.y - 8, vx: (rand() - 0.5) * 5, vy: -8 - rand() * 8, age: 0, life: 0.8 + rand() * 0.6 }); }
+      if (it.form === 'frozen') {                         // three knocks, and it is open: whoever comes for water next will see
+        Snd.ice(P); burst(it.x, it.y - 6, 3, [150, 148, 158]);
+        if ((it.knocks = (it.knocks || 0) + 1) >= 3) { it.knocks = 0; it.idle = 0; it.yours = true; setForm(it, 'new'); changed(); Snd.splash(P); say('The ice gives. The well is open.', 3000); }
+      } else { Snd.drip(P); if (it.form === 'wishing' && !still) for (let k = 0; k < 5; k++) sparks.push({ x: it.x + (rand() - 0.5) * 6, y: it.y - 8, vx: (rand() - 0.5) * 5, vy: -8 - rand() * 8, age: 0, life: 0.8 + rand() * 0.6 }); }
       break;
-    case 'feeder': scatter(it, 4); Snd.tap(P); it.shake = clock; break;
+    case 'feeder':
+      if (handFor(it)) {                                  // nobody has filled it: seed from you, and it counts as a filling
+        it.uses++; it.idle = 0; it.fedAt = folk.feedTime(); it.yours = true; dirty = true;
+        burst(it.x, it.y - 9, 4, [217, 184, 96]);
+        const to = it.form === 'bare' ? 'stocked' : it.form === 'stocked' && it.uses >= 4 ? 'busy' : '';
+        if (to) { setForm(it, to); changed(); }
+      } else scatter(it, 4);
+      Snd.tap(P); it.shake = clock; break;
     case 'pond': {                                        // a crack runs out across the ice
       Snd.ice(P); wonders.startle(it);
       for (let n = 0; n < 3; n++) { let a = rand() * 6.283, px = x, py = y; for (let k = 0; k < 14; k++) { a += (rand() - 0.5) * 0.9; px += Math.cos(a) * 1.4; py += Math.sin(a) * 0.8; if (pondD(it, px, py) < 0.95) trail.push({ x: Math.round(px), y: Math.round(py), age: 0 }); } }
@@ -3013,6 +3120,7 @@ const MOMENT_PIC = {
   water: () => person(3, false, 'side', 2, 1, 'pail'), wish: () => look('well', 'wishing', 1).img, tits: () => look('feeder', 'busy', 1).img, stalk: () => cat(0, 'sit', 1), loft: () => look('oak', 'treehouse', 3).img,
   lamps: () => person(10, false, 'side', 2, 1, 'pole'), hockey: () => person(8, true, 'side', 2, 1, 'hockey'), inn: () => look('inn', 'built', 1).img, open: () => look('store', 'built', 1).img, ski: () => person(4, false, 'skiside', 0, 1),
   bread: () => person(2, false, 'side', 2, 1, 'loaf'), forge: () => look('smithy', 'built', 1).img, market: () => stall(0), sledding: () => sled(1), spill: () => person(7, true, 'lie', 0, 1),
+  gaze: () => person(7, true, 'upback', 0, 1), whodunit: () => person(2, false, 'back', 2, 1), already: () => person(10, false, 'side', 2, 1, 'pole', 'lamplighter'),
   word: () => person(5, true, 'side', 2, 1), ownrun: () => sled(-1), ownman: () => look('snowman', 'fresh', 1).img, lenthand: () => person(5, true, 'scoop', 0, 1),
   notice: () => look('board', 'pinned', 1, 2).img, sent: () => person(5, false, 'side', 2, 1, 'paper'), trade: () => person(5, false, 'front', 2, 1, null, 'baker'), midwinter: () => person(3, false, 'side', 2, 1, 'lantern'),
   fireworks: () => { const c = mk(15, 15), g = c.getContext('2d'); for (let k = 0; k < 12; k++) { const a = k / 12 * 6.283; for (const [r, col] of [[3, '#ffffff'], [5, '#ffd678'], [7, '#ff7a6e']]) R(g, 7 + Math.round(Math.cos(a) * r), 7 + Math.round(Math.sin(a) * r), 1, 1, col); } return c; }
@@ -3311,6 +3419,7 @@ const scene3 = {
   light: () => lightNow(), time: () => time, clock: () => clock, sunrise: SUNRISE, sunset: SUNSET, moon: MOON,
   lights(t) { gatherLights(t); return lightsNow; },
   sky,
+  hand: it => handFor(it),
   cell: (x, y) => cellOf(x, y), block: i => blockG[i], soft: i => softG[i], inWall, onHill: (h, x, y) => onHill(h, x, y),
   poke: (x, y, flat = true) => poke(x, y, true, !flat),
   personAt: (x, y) => personAt(x, y), person, hook: (it, tx) => hook(it, tx), lightSets: LIGHT_SETS,
@@ -3487,6 +3596,12 @@ if (import.meta.env.DEV) window.diorama = {
   // lights: what is strung and hung; light(i, set) strings the i-th item; hang(i, j, set) hangs a string between two (it says why not, if not)
   lights: () => ({ lit: items.filter(i => i.lights).map(i => i.type + ':' + i.form + ' ' + i.lights), strings: strings.map(s => [items.indexOf(s.a), items.indexOf(s.b), s.set]) }),
   light: (i, set) => lightUp(items[i], set), hang: (i, j, set) => hang(items[i], items[j], set),
+  // new lights and helping hands: which lights are still news (and whether anybody has stopped under them), who is looking up
+  // just now, what a touch would do for each thing that wants one, what has been done by you and not yet found, and the day's line
+  news: () => ({ fresh: newLights().map(l => (l.type === 'string' ? 'string' : l.type + ':' + l.form) + ' ' + l.hung + (l.seen ? ' seen' : '')), due: !!news(), gazing: people.filter(v => v.gaze > 0).map(v => v.name),
+    hands: items.map((it, i) => [i, handFor(it)]).filter(h => h[1]), yours: items.filter(i => i.yours).map(i => i.type + ':' + i.form), line: dayLine(), says: says.filter(s => clock >= s.from).map(s => s.e.name + ': ' + s.text) }),
+  touch: i => touch(items[i], items[i].x, items[i].y),      // as a click on the i-th item would
+  item: i => items[i],                                   // the i-th item itself, for a script to set up (never sent back: it holds pictures)
   lightAt: (x, y) => { const it = lightAt(x, y); return it ? items.indexOf(it) : -1; },      // what the Lights tool would take hold of there
   // a photograph, as the greeting card takes it, as a data URL
   photo: (w, h) => photo(w, h).toDataURL(),
