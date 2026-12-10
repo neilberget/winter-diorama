@@ -140,12 +140,14 @@ export function makeSky(W) {
   }
 
   /* ---------- what the ice gives back at night ---------- */
-  // pond: { x, y, seed }; depth(x, y) is how far out on the ice a point is, 0 in the middle to 1 at the bank.
+  // pond: { x, y, seed, ice }; depth(x, y) is how far out on the ice a point is, 0 in the middle to 1 at the bank.
   function drawIce(g, pond, depth, night, t) {
     const k = night * (1 - Math.min(1, sky.over * 1.6));
     if (k < 0.05) return;
-    for (let i = 0; i < 22; i++) {
-      const x = pond.x + Math.round((hash2(pond.seed, i) - 0.5) * 72), y = pond.y + Math.round((hash2(pond.seed + 9, i) - 0.5) * 34);
+    // (stars over the whole of it, whatever its size and shape: scattered over the box it lies in, and kept where they fall on ice)
+    const I = pond.ice, bw = I.x1 - I.x0, bh = I.y1 - I.y0, cx = (I.x0 + I.x1) >> 1, cy = (I.y0 + I.y1) >> 1, hw = Math.min(20, I.deep * 0.6);
+    for (let i = 0, n = Math.min(140, Math.round(bw * bh / 111)); i < n; i++) {
+      const x = cx + Math.round((hash2(pond.seed, i) - 0.5) * bw), y = cy + Math.round((hash2(pond.seed + 9, i) - 0.5) * bh);
       if (depth(x, y) > 0.86) continue;
       g.globalAlpha = k * (0.35 + 0.5 * hash2(i, 3)) * (0.72 + 0.28 * Math.sin(t * (0.8 + hash2(i, 8)) + i * 2));
       g.fillStyle = i % 5 === 0 ? '#ffe9c4' : '#f2f7ff';
@@ -153,7 +155,7 @@ export function makeSky(W) {
     }
     const day = sky.day + (W.hour() < 12 ? -1 : 0), ph = ((day % 8) + 8) % 8, m = moonAt(ph);
     if (m > 0.1) {                                         // the moon slides across the ice through the night
-      const h = W.hour(), through = ((h > 12 ? h - 17 : h + 7) / 14), mx = Math.round(pond.x - 20 + through * 40), my = pond.y - 5 + Math.round(Math.abs(through - 0.5) * 8);
+      const h = W.hour(), through = ((h > 12 ? h - 17 : h + 7) / 14), mx = Math.round(pond.x - hw + through * hw * 2), my = pond.y - Math.round(hw / 4) + Math.round(Math.abs(through - 0.5) * hw * 0.4);
       if (depth(mx, my) < 0.8) {
         g.globalAlpha = k * 0.16; disc(g, mx, my, 6, 5, '#dfe9ff');
         g.globalAlpha = k * 0.92; g.fillStyle = '#fbf6e4';

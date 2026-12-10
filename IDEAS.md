@@ -4,6 +4,8 @@ Where the diorama could go next. The list was started from a review on 2026-12-0
 
 The first ideas from somebody who had played it came the same day. The owner's niece went walking in a village ("I love it love it") and asked for four things to do down there: a few words with the people she met, helping to shovel, building a snowman, and sledding. They are in 25, and marked as asked for. All four were built the same day (see "Things to do out walking" in `CLAUDE.md`, and `npm run outing`); what is still on this list from them is said under each.
 
+The owner added three more on 2026-12-10: a more organic Watch, ponds you paint, and ground with a shape. They are 30 to 32, under "Asked for by the owner".
+
 ## What the review found
 
 - **The player's hand stops early.** Everything added lately (works, shops, the square, the barn, the sleigh) is the village's doing, and the player can only watch. Snowflakes stop mattering too: the dearest plot costs about 400, and a village an hour old has thousands.
@@ -49,6 +51,8 @@ Marked **first** are the four chosen to start with. All four were built on 2026-
 ### Give time and place a shape
 
 12. **A lay of the land for each world.** A frozen stream with a footbridge, a rise, an old stone wall, set from `worldN`. The plan bends round it, which also answers "too orderly". Some worlds change the skeleton of the streets as well as the ground: a single long street, or the houses in a loose ring round the green, or two clearings with a lane through the pines between them. What may stand where stays as it is.
+
+    Asked for outright by the owner on 2026-12-10, as two things: see 30 (the ways) and 32 (the ground).
 13. **An arc toward midwinter.** A count of days to one big night: a tree in the square, a lantern procession, everyone out. Let each village find a tradition of its own. A well-used path to a skating pond could start a lantern skate. A child leaves a pail of water out overnight. The next dusk there's a candle in a shell of ice on the bank. Neighbors bring more until the skaters are tracing loops through colored reflections. In Walk you can carry one down yourself.
 14. **A show that ends** (first). On the last night heavy snow buries the village to white, and the new world starts from that. Before the first pine, something can already be moving: a hare across the stakes, or a line of prints in the empty field.
 15. **Three more skies.** A hoarfrost morning, every twig edged in white. A thaw with dripping eaves: the paths go dark and wet, the snowmen slump, and the pond softens along its edge. A deep-cold day after it, with breath clouds, the wet paths shining and the hill running fast.
@@ -96,6 +100,26 @@ Marked **first** are the four chosen to start with. All four were built on 2026-
 27. **The first cardinal.** When you plant your third pine, let a cardinal land briefly on a boundary stake and cock its head toward the saplings. When the trees grow tall enough, it comes back and settles in. Even someone who stays for only a minute gets to see who noticed their planting.
 28. **Say why.** Point at a pine and the line can say it was decorated from growing by the Millers' door. Point at a cairn and it can say the path. The notes keep the longer clue.
 29. **The wrong hat.** The morning after the snowmen have swapped hats, a child wears one of them until noon.
+
+### Asked for by the owner
+
+Added on 2026-12-10, in the owner's words. None is begun. 30 and 32 are two halves of 12, asked for outright, and the three lean on each other: ground with a shape gives a way something to wind round and a pond a hollow to lie in.
+
+30. **A more organic Watch** (asked for). "More organic watch mode -- paths get laid out grids etc.. should be more variety and life like feel - paths can meander etc." The plan Watch builds toward is a ladder: a street, two lanes and two cross lanes, the same in every world with its own bends. Let a way wander as a path does where people have walked it: round a pond, a wood or a rise, a little wide of the straight line, forking where two doors pull different ways. Let worlds differ in the skeleton too, as 12 has it: one long street, a loose ring round the green, two clearings with a lane through the pines. Houses can sit at odd distances and angles to the way, not in a row. The village's own trails already meander (`wear`, `bakeTrail`); a planned way could be laid along the trail people have worn, a stretch at a time, so the street is where they walked and not where it was ruled.
+
+    What it touches: `plan.js` (`ways`, `lots`, `keep`), and in `kiosk.js` `wantedWay`, `wantedLink` and `fair`. The rule that keeps tall things from hiding what is behind them stays as it is. `npm run grown` is the check, on several worlds side by side.
+31. **Ponds you paint** (asked for). "Paintable ponds -- all ponds look the same, should be able to make big ones and small ones that dynamically draw to look nice like we do the path and skating animations should update accordingly." Every pond now is one ellipse of one size with a wobble to its edge (`PRX`, `PRY`, `pondR`), put down with a click. Drag the Pond tool as you drag Path, and what you paint becomes ice: a puddle by a door, a long mere, a pond with a bay and a point. Draw it as paths are drawn: a painted grid blurred into a smooth field, the bank where the field crosses an edge, the colour by depth and slope, so any shape comes out with a soft bank and nothing blocky. Two that touch become one. Shovel takes a bite out of the edge.
+
+    Skating has to follow the shape: loops that keep inside whatever bank there is, a small pond holding one skater and a big one a crowd, hockey only where there is room for two goals, the pike, the reflections and the cracks all going by the same field. So does everything that asks about a pond's edge or middle.
+
+    What it touches: `pondD` is asked in about thirty places (routing's `blockG` 2, `bank`, `poke`, the Watch plan's `fair`, skating, hockey, the child who is late home, the sled running out onto the ice, the 3D ground). A pond stays an item, for its forms and its `uses`, with its shape saved beside it; the round ponds in an old save must come back as they were. Open questions: how much ice the land holds, now that a count of ponds says little (an area, by `LAND`?); what a pond costs to grow; the least a pond can be; and whether Watch paints them or goes on putting down round ones.
+
+    Built on 2026-12-10 (`src/ice.js`, `npm run ponds`), and only looked at in stills and numbers. As it stands: the land holds an area of ice (850 cells on the starting plots, 142 more a plot), ice costs nothing, a sheet under ten cells melts, and Watch goes on putting down round ones. Not done: Watch painting ponds of its own shapes (which belongs with 30), and a new picture of a pond for the tray and the field notes.
+32. **Ground with a shape** (asked for). "More varied terrain, each new game should generate a map with elevation changes." Each new world gets a lie of the land from `worldN`: a rise at one side, a hollow where water would gather, a long slope down across the map. Shade the snow by it for the low sun, as the hill is shaded, and let things stand a little higher on the picture where the ground is higher. People take the easy way round a steep place, so trails bend with the ground, which is half of 30. A pond wants the low ground, a sled runs wherever it is steep enough, the mill wants the top of a rise, and snow drifts deeper in the hollow.
+
+    The hill you place is the start of it: `hillAt` is already height painted flat into the ground from the scene's angle, and the walk in 3D already lifts the ground's vertices by it. One height field for the whole map could do both, with a placed hill added on top. A world from before there was any is flat, as it is now.
+
+    What it touches: the ground (`composeGround`), shadows, which are sheared flat and would cross a slope wrongly, `stepCost` for routing, where things may be placed (how steep is too steep for a house), the plan, and the 3D ground. Open questions: how much height reads at this angle before things look as though they float (the hill is `HH` tall and reads as a hill only just); whether the starting four plots are always level; and whether the frozen stream, the footbridge and the old wall of 12 come with it or after.
 
 ## A repair before the album
 

@@ -1,8 +1,8 @@
 // The game: a staked-out patch of snow you fill in and slowly grow.
 // Things you place bring the scene to life (a cabin brings a villager, pines bring birds, enough trees bring a fox),
 // that life earns snowflakes, and snowflakes buy new kinds of things and more land.
-import { mk, R, disc, hash2, fbm, bayer, css, mix, clamp, tag, text, textW } from './util.js';
-import { FOXI, BIRD, TIT, hillD, onHill, hillAt, hillTorch, HILL_TORCH, pondD, pondR, PRX, PRY, springD, SRX, SRY, ICONS, FLAKE_URL, SIGN, SIGN_ON, FIND_PIC, TREE_KINDS, TRADES, look, person, dog, deer, cat, hare, bear, squirrel, sled, yuleLoad, horse, flames, stock as stockPic } from './sprites.js';
+import { mk, R, disc, hash2, fbm, bayer, css, mix, clamp, tag, text, textW, blurOf } from './util.js';
+import { FOXI, BIRD, TIT, hillD, onHill, hillAt, hillTorch, HILL_TORCH, pondR, springD, SRX, SRY, ICONS, FLAKE_URL, SIGN, SIGN_ON, FIND_PIC, TREE_KINDS, TRADES, look, person, dog, deer, cat, hare, bear, squirrel, sled, yuleLoad, horse, flames, stock as stockPic } from './sprites.js';
 import { STYLES, STYLE_NAMES, LIGHT_SETS, LIGHT_NAMES, SAIL_N, SAIL_R, sails, panes, openDoor } from './cabins.js';
 import { WORKS, workForm, BELL, BARN_LAMP, STALLS, BENCHES, FORGE, stall, bench } from './works.js';
 import { makeFolk } from './folk.js';
@@ -16,6 +16,7 @@ import { makeStock } from './stock.js';
 import { makeKiosk } from './kiosk.js';
 import { Worlds, makeWorldPanels } from './worlds.js';
 import { makeCard } from './card.js';
+import { makeIce, BRUSH, BITE, POND_CELLS } from './ice.js';
 
 const $ = id => document.getElementById(id);
 const stage = $('stage'), cv = $('scene'), ctx = cv.getContext('2d');
@@ -85,6 +86,11 @@ const landCost = () => 15 + 5 * (nClaimed - START.length);
 // more village: [how many the starting plots hold, further plots for each one more], up to the type's `max`.
 const LAND = { cabin: [2, 3], pond: [1, 6] };
 const cap = t => LAND[t] ? Math.min(SPEC[t].max, LAND[t][0] + Math.max(0, Math.floor((nClaimed - START.length) / LAND[t][1]))) : SPEC[t].max;
+// Ice is not counted but measured, since a pond may be painted any size (src/ice.js): the starting plots hold about one
+// and a half of the old round ponds, and every plot after them a quarter of one more. (`cap('pond')` is still how many
+// whole round ponds may be put down by whoever does not paint: Watch, and the scripts in tools/.)
+const ICE_ROOM = 850, ICE_MORE = 142, ICE_FULL = 'This much land holds no more ice. More land, more room.';
+const iceCap = () => ICE_ROOM + ICE_MORE * Math.max(0, nClaimed - START.length);
 const COUNT = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
 const SHADE = '#bfcfe6', GOLD = '#ffd98a';
 
@@ -98,6 +104,7 @@ function applyLook(it) {
   it.small = !!L.small; it.box = L.box || null; it.flat = !!L.flat;
   it.glow = L.glow && L.glow.length ? L.glow : null; it.glowN = L.glowN; it.lamps = L.lamps || null; it.roost = L.roost || null;
   if (L.ph) it.ph = L.ph;
+  if (it.type === 'pond') ice.touch(it);                   // (its picture is the ice itself, which is drawn again when its form changes)
   if (it.type === 'cabin') { it.panes = L.panes; it.doorAt = L.doorAt; it.dx = L.dx; it.chim = L.chim; it.win = null; it.sails = L.sails; it.hang = L.hang; }
   else if (WORKS[it.type]) { it.wall = L.wall || null; it.stand = L.at; it.panes = L.panes || null; it.doorAt = L.doorAt || null; it.chim = L.chim || null; it.ground = L.ground || null; }
 }
@@ -160,6 +167,12 @@ const pathF = new Uint8Array(PGW * PGH);
 const blockG = new Uint8Array(GW * GH);                   // 1 = cabin (no way through), 2 = pond ice
 const pathC = mk(WW, WH), pg = pathC.getContext('2d');
 let pathN = 0, lastScuff = 0;
+// Ice, on the same fine grid: painted with the Pond tool, and every sheet of it that hangs together a pond (src/ice.js)
+const ice = makeIce({
+  WW, WH, ponds: () => items.filter(i => i.type === 'pond'),
+  born: (x, y) => makeItem('pond', x, y, seedN++, still ? -9 : clock),
+  gone(p) { p.dead = true; const i = items.indexOf(p); if (i >= 0) items.splice(i, 1); }
+});
 const WR = 2, WGW = WW / WR, WGH = WH / WR;
 const wear = new Float32Array(WGW * WGH);
 const wearC = mk(WW, WH), wearCtx = wearC.getContext('2d');
@@ -315,37 +328,8 @@ function routeTo(m, tx, ty, cost = stepCost) {
    (the far edge sits in the snow bank's shadow, the near edge is dusted with snow) and its height picks out
    a worn line down the middle, which is what makes a long path read as one thing. */
 const PSIG = 2, PK = 7;                                    // blur width and how far it reaches, in pixels
-const G1 = new Float32Array(PK * 2 + PC);                // share of a blur centred on a pixel that lands on a cell, by offset
-{
-  const ncdf = z => {
-    const t = 1 / (1 + 0.2316419 * Math.abs(z)), d = 0.3989423 * Math.exp(-z * z / 2);
-    const q = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
-    return z > 0 ? 1 - q : q;
-  };
-  for (let d = -PK; d < PC + PK; d++) G1[d + PK] = ncdf((PC - d - 0.5) / PSIG) - ncdf((-d - 0.5) / PSIG);
-}
-// The blurred field over a pixel rectangle: across each row of cells first, then down.
-function pathField(x0, y0, w, h) {
-  const r0 = Math.max(0, Math.floor((y0 - PK) / PC)), r1 = Math.min(PGH - 1, Math.floor((y0 + h - 1 + PK) / PC));
-  const c0 = Math.max(0, Math.floor((x0 - PK) / PC)), c1 = Math.min(PGW - 1, Math.floor((x0 + w - 1 + PK) / PC));
-  const H = new Float32Array(w), F = new Float32Array(w * h);
-  for (let r = r0; r <= r1; r++) {
-    let any = false;
-    for (let c = c0; c <= c1; c++) {
-      if (!pathF[r * PGW + c]) continue;
-      if (!any) { any = true; H.fill(0); }
-      const cx = c * PC, xa = Math.max(x0, cx - PK), xb = Math.min(x0 + w - 1, cx + PC - 1 + PK);
-      for (let x = xa; x <= xb; x++) H[x - x0] += G1[x - cx + PK];
-    }
-    if (!any) continue;
-    const cy = r * PC, ya = Math.max(y0, cy - PK), yb = Math.min(y0 + h - 1, cy + PC - 1 + PK);
-    for (let y = ya; y <= yb; y++) {
-      const gy = G1[y - cy + PK], o = (y - y0) * w;
-      for (let x = 0; x < w; x++) if (H[x]) F[o + x] += H[x] * gy;
-    }
-  }
-  return F;
-}
+const blurField = blurOf(PC, PGW, PGH, PSIG, PK);          // (the same blur draws the ice: src/ice.js)
+const pathField = (x0, y0, w, h) => blurField(pathF, x0, y0, w, h);
 // Bring the coarse grid (and the count) back in line with the fine one after paths change.
 function syncPathGrid() {
   pathG.fill(0); pathN = 0;
@@ -417,7 +401,7 @@ function paintPath(x, y, erase) {
     if (c < 0 || r < 0 || c >= PGW || r >= PGH) continue;
     const i = r * PGW + c;
     if (erase) { if (pathF[i]) { pathF[i] = 0; n++; } }
-    else if (!pathF[i] && !blockG[(r >> 1) * GW + (c >> 1)] && owned(c * PC + 1, r * PC + 1)) { pathF[i] = 1; n++; setWear(i, 0); }
+    else if (!pathF[i] && !ice.F[i] && !blockG[(r >> 1) * GW + (c >> 1)] && owned(c * PC + 1, r * PC + 1)) { pathF[i] = 1; n++; setWear(i, 0); }
   }
   if (n) redrawPaths((cx - k) * PC - PK - 1, (cy - k) * PC - PK - 1, (cx + k) * PC + PK, (cy + k) * PC + PK);
   return n;
@@ -489,7 +473,7 @@ function hint() {
   // (once there is a notice board, what the village is short of is said there, in its own words)
   const nb = boardOf();
   if (nb && nb.uses && !boardRead) return 'There ' + (nb.uses > 1 ? 'are notices' : 'is a notice') + ' up on the board in the village. Tap it.';
-  if (!nb && unlocked.has('pond') && !ponds.length) return 'Add a pond. People here like to skate.';
+  if (!nb && unlocked.has('pond') && !ponds.length) return 'Paint a pond: drag the Pond tool over the snow. People here like to skate.';
   if (!nb && unlocked.has('hill') && people.some(v => v.kid) && !counts.hill) return 'Children want a hill. Put one where they can find it.';
   if (!nb && unlocked.has('well') && cabins.length > 1 && !counts.well) return 'A well gives the village somewhere to meet of a morning.';
   if (!nb && unlocked.has('feeder') && cabins.length && !counts.feeder) return 'Put a bird table near a house. Somebody will keep it filled.';
@@ -582,7 +566,10 @@ function composeGround(g = gndC.getContext('2d'), flat = true) {
   if (flat) groundStamp++;
   g.drawImage(snowC, 0, 0);
   g.drawImage(pathC, 0, 0);
-  for (const p of [...(flat ? hills : []), ...ponds, ...springs]) g.drawImage(p.img, p.x - p.ax, p.y - p.ay);
+  ice.bake();
+  if (flat) for (const p of hills) g.drawImage(p.img, p.x - p.ax, p.y - p.ay);
+  g.drawImage(ice.canvas, 0, 0);
+  for (const p of springs) g.drawImage(p.img, p.x - p.ax, p.y - p.ay);
   for (const w of works) if (w.ground) g.drawImage(w.ground, w.x - (w.ground.width >> 1), w.y - (w.ground.height >> 1));      // the square's cobbles
   for (const it of items) {                             // contact shade where things meet the snow
     if (it.flat) continue;
@@ -669,7 +656,7 @@ function changed() {
     const w = it.type === 'fire' || it.type === 'woodpile' ? 9 : it.type === 'fort' ? 11 : it.type === 'square' ? (it.form === 'built' ? 7 : 3) : WORKS[it.type] ? SPEC[it.type].rx - 6 : it.type === 'well' ? 7 : 1;
     for (let dx = -w; dx <= w; dx += 2) softG[cellOf(it.x + dx, it.y - 1)] = 1;
   }
-  for (const p of ponds) mark(p.x - 50, p.y - 26, p.x + 50, p.y + 26, 2, (x, y) => pondD(p, x, y) < 1);
+  for (let r = 0; r < GH; r++) for (let c = 0; c < GW; c++) { const i = r * 2 * PGW + c * 2; if (!blockG[r * GW + c] && ice.F[i] + ice.F[i + 1] + ice.F[i + PGW] + ice.F[i + PGW + 1] >= 2) blockG[r * GW + c] = 2; }      // ice, wherever half a cell or more is painted
   for (const p of springs) mark(p.x - 30, p.y - 16, p.x + 30, p.y + 16, 3, (x, y) => springD(p, x, y) < 1.05);
   for (const p of hills) mark(p.x - 40, p.y - 42, p.x + 40, p.y + 22, 4, (x, y) => onHill(p, x, y));      // 4: a hill. Anyone may walk on it, but nothing is laid, worn or built there
   let lost = 0;
@@ -724,6 +711,7 @@ const world = {
     let n = 0;
     for (const o of items) {
       if (o === it || !isKind(o, kind)) continue;
+      if (o.type === 'pond') { if (ice.gap(o, it.x, it.y) * 0.9 + 34 < r) n++; continue; }      // a pond may be any size: it is as near as its bank is (34: what the old round ones were across)
       const dx = o.x - it.x, dy = (o.y - it.y) * 1.6;
       if (dx * dx + dy * dy < r * r) n++;
     }
@@ -739,7 +727,8 @@ const world = {
   },
   birds: () => birds.length,
   hour: () => time,
-  has: key => found.has(key)
+  has: key => found.has(key),
+  rink: it => !!(it.ice && it.ice.span)                   // has this pond room for two goals?
 };
 // Note a form in the field notes the first time it turns up. Finding one that grew on its own is worth a few snowflakes.
 function discover(it, quiet) {
@@ -837,11 +826,57 @@ function canPlace(type, x, y, but) {
   if (!onLand(type, x, y)) return false;
   const s = SPEC[type];
   for (const it of items) {
-    if (it === but) continue;
+    if (it === but || it.type === 'pond') continue;        // (ice is asked about by its shape, below)
     const o = SPEC[it.type];
     const dx = (x - it.x) / (s.rx + o.rx), dy = (y + s.cy - it.y - o.cy) / (s.ry + o.ry);
     if (dx * dx + dy * dy < 1) return false;
   }
+  return type === 'pond' ? !iceIn(x, y, s.rx + 6, s.ry + 4) : !iceIn(x, y + s.cy, s.rx + 4, s.ry + 2);      // a round pond is put down clear of other ice; anything else, just off the bank
+}
+// Is there any ice inside an oval of ground?
+function iceIn(x, y, rx, ry) {
+  for (let r = Math.max(0, Math.floor((y - ry) / PC)); r <= Math.min(PGH - 1, Math.floor((y + ry) / PC)); r++)
+    for (let c = Math.max(0, Math.floor((x - rx) / PC)); c <= Math.min(PGW - 1, Math.floor((x + rx) / PC)); c++)
+      if (ice.F[r * PGW + c] && ((c * PC + 1 - x) / rx) ** 2 + ((r * PC + 1 - y) / ry) ** 2 < 1) return true;
+  return false;
+}
+/* Ice. After anything has been painted, dug out or put down: which sheet is which pond (src/ice.js), and then
+   everything that follows from where the ice is. Says which ponds are new. */
+function iceSync() {
+  const { made } = ice.sync();
+  for (const p of items) if (p.type === 'pond' && p.form === 'hockey' && !p.ice.span) { p.form = 'rink'; p.age = 0; p.puck = null; applyLook(p); }      // no room for the goals any more
+  changed();
+  return made;
+}
+function newPond(p) {
+  putDown('pond');
+  Snd.place('pond', pan(p.x));
+  if (items.length > best) { best = items.length; if (best <= FIRST_PAID) earn(1, p.x, p.y - 6, 'placing'); }
+}
+// One stroke of the Pond tool from one spot to the next, or of the shovel through ice. True if anything changed.
+// Ice goes on open snow of yours: not over a path, a hill or the spring, and round whatever stands there (so a tree may
+// be left on an island).
+function strokeIce(fx, fy, x, y, erase) {
+  const R0 = BRUSH[0] * 1.3 + 4, near = erase ? [] : items.filter(it => it.type !== 'pond' && Math.abs(it.x - (fx + x) / 2) < Math.abs(x - fx) / 2 + R0 + SPEC[it.type].rx && Math.abs(it.y + SPEC[it.type].cy - (fy + y) / 2) < Math.abs(y - fy) / 2 + R0 + SPEC[it.type].ry);
+  const ok = (px, py) => {
+    const gi = cellOf(px, py);
+    if (!owned(px, py) || pathG[gi] || (blockG[gi] && blockG[gi] !== 2)) return false;
+    for (const it of near) { const s = SPEC[it.type]; if (((px - it.x) / (s.rx + 2)) ** 2 + ((py - it.y - s.cy) / (s.ry + 1.5)) ** 2 < 1) return false; }
+    return true;
+  };
+  if (!ice.paint(fx, fy, x, y, erase, ok, erase ? 0 : iceCap() - ice.cells())) return false;
+  const made = iceSync();
+  for (const p of made) if (!erase) newPond(p);
+  const now = performance.now();
+  if (!made.length && now - lastScuff > 110) { lastScuff = now; if (erase) Snd.remove(pan(x)); else Snd.place('path', pan(x)); }
+  return true;
+}
+// One of the old round ponds, put down whole: what Watch does, which does not paint, and the scripts in tools/.
+function stampPond(x, y, quiet) {
+  if (counts.pond >= cap('pond') || ice.cells() + POND_CELLS > iceCap()) { if (!quiet) { Snd.nope(); say(ICE_FULL); } return false; }
+  if (!canPlace('pond', x, y)) { if (!quiet) { Snd.nope(); if (!onLand('pond', x, y)) say('That is past your stakes. A signpost out there sells more land.'); } return false; }
+  ice.stamp(x, y, seedN);
+  for (const p of iceSync()) newPond(p);
   return true;
 }
 function burst(x, y, n, colour) {
@@ -850,6 +885,7 @@ function burst(x, y, n, colour) {
 }
 function tryPlace(x, y, quiet, type = tool, style) {
   x = Math.round(x); y = Math.round(y);
+  if (type === 'pond') return stampPond(x, y, quiet);
   if (counts[type] >= cap(type)) {
     const n = cap(type);
     if (!quiet) { Snd.nope(); say(n < SPEC[type].max ? 'This much land has room for ' + COUNT[n] + ' ' + NAME[type].toLowerCase() + (n > 1 ? 's' : '') + '. More land, more room.' : 'The clearing has no room for more of those.'); }
@@ -881,12 +917,12 @@ function pick(x, y) {
     if (x >= l - 1 && x <= l + it.img.width && y >= t - 1 && y <= it.y + 1 && (!hit || it.y > hit.y)) hit = it;
   }
   if (hit) return hit;
-  for (const p of ponds) if (pondD(p, x, y) < 1.07) return p;
   for (const p of springs) if (springD(p, x, y) < 1.1) return p;
   for (const p of hills) if (onHill(p, x, y)) return p;
   return null;
 }
 function removeItem(it) {
+  if (it.type === 'pond') { ice.clear(it); Snd.remove(pan(it.x)); iceSync(); return; }      // a pond goes with its ice
   it.dead = true;
   items.splice(items.indexOf(it), 1);
   if (it.type === 'cabin') folk.leave(it);
@@ -1256,6 +1292,7 @@ function save() {
       items: items.map(i => [i.type, i.x, i.y, i.seed, i.form, Math.round(i.age), i.uses, ...(i.type === 'cabin' ? [{ style: i.style, folk: i.folk, toys: i.toys, lights: i.lights || undefined, hung: i.hung }] : i.style !== undefined || i.lights ? [{ style: i.style, lights: i.lights || undefined, hung: i.hung }] : [])]), found: [...found],
       strings: strings.map(s => s.hung === undefined ? [items.indexOf(s.a), items.indexOf(s.b), s.set] : [items.indexOf(s.a), items.indexOf(s.b), s.set, s.hung]),
       paths2: Array.from(pathF.keys()).filter(i => pathF[i]),
+      ice: ice.keep(),                                     // the painted ice, as runs of cells (each pond in `items` is the sheet under it)
       // trails: cells worn enough to matter, each as cell * 32 + how worn (0 to 31)
       drift: nearCells.filter(i => drift[i] > 0.05).map(i => i * 8 + Math.round(drift[i] * 7)),
       wear: Array.from(wear.keys()).filter(i => wear[i] >= 0.12).map(i => i * 32 + Math.round(wear[i] / 2 * 31))
@@ -1286,6 +1323,8 @@ function load() {
       got.push(it);
     } else got.push(null);
     for (const [a, b, set, hung] of d.strings || []) if (got[a] && got[b] && got[a] !== got[b]) { const s = { a: got[a], b: got[b], set: set | 0 || 1 }; if (+hung) s.hung = +hung; strings.push(s); }
+    // ice: as it was painted; or, in a scene from before ice was painted, each pond's old round shape, from its seed
+    if (Array.isArray(d.ice)) ice.restore(d.ice); else for (const it of got) if (it && it.type === 'pond') ice.stamp(it.x, it.y, it.seed);
     for (const n of d.wear || []) { const i = (n / 32) | 0; if (i >= 0 && i < wear.length) setWear(i, (n & 31) / 31 * 2); }
     for (const i of d.paths2 || []) if (i >= 0 && i < pathF.length) pathF[i] = 1;
     for (const i of d.paths || []) {                       // paths saved on the old, coarser grid
@@ -1379,8 +1418,9 @@ const sky = makeSky({
   }
 });
 // the nearest bit of a pond's (or the spring's) edge
-function bankOf(p, x, y) {
-  const [rx, ry, k] = p.type === 'spring' ? [SRX, SRY, 1.3] : [PRX, PRY, 1.1], th = Math.atan2((y - p.y) / ry, (x - p.x) / rx), rr = pondR(p.ph, th) * k;
+function bankOf(p, x, y, out) {
+  if (p.type !== 'spring') return ice.bank(p, x, y, out);
+  const [rx, ry, k] = [SRX, SRY, 1.3], th = Math.atan2((y - p.y) / ry, (x - p.x) / rx), rr = pondR(p.ph, th) * k;
   return { x: p.x + Math.cos(th) * rx * rr, y: p.y + Math.sin(th) * ry * rr };
 }
 function addMark(kind, x, y) { marks.push({ kind, x: Math.round(x), y: Math.round(y), age: 0 }); if (marks.length > 24) marks.shift(); }
@@ -1461,7 +1501,7 @@ const folk = makeFolk({
   // a child has looked up, and made up their mind
   walker: () => walkerNow(),                             // whoever is out walking in the 3D view, if you are
   atYou(v) { splats.push({ x0: v.x - camX, y0: v.y - 8 - camY, x: cur.x + (rand() - 0.5) * 30, y: cur.y + (rand() - 0.5) * 20 - 14, t: 0, seed: Math.floor(rand() * 999) }); Snd.toss(pan(v.x)); },
-  onIce: (x, y) => blockG[cellOf(x, y)] === 2, reach: (x, y) => blockG[cellOf(x, y)] !== 1 && blockG[cellOf(x, y)] !== 3,
+  onIce: (x, y) => blockG[cellOf(x, y)] === 2, deep: (x, y) => ice.depth(x, y), lean: (x, y) => ice.lean(x, y), gapTo: (p, x, y) => ice.gap(p, x, y), reach: (x, y) => blockG[cellOf(x, y)] !== 1 && blockG[cellOf(x, y)] !== 3,
   fitX: x => clamp(x, 8, WW - 8), fitY: y => clamp(y, 14, WH - 6),
   setForm(it, form) { setForm(it, form); changed(); },
   make(type, x, y) {
@@ -1493,7 +1533,7 @@ const folk = makeFolk({
       if (cabins.concat(works).some(c => !beside(c) && c.y > py && c.y - py < c.ay + 6)) continue;      // not tucked behind a roof
       if (type !== 'square' && cabins.concat(works).some(c => c.type !== 'square' && !beside(c) && c.y < py && py - c.y < 40)) continue;      // nor hard in front of one, where it would hide it
       if (type !== 'square' && trees.filter(t => Math.abs(t.x - px) < s.rx + 6 && t.y > py + 4 && t.y - py < 44).length > 1) continue;      // nor behind a stand of trees
-      if (type !== 'square' && ponds.concat(springs).some(p => Math.abs(p.x - px) < s.rx + 40 && py > p.y && py - p.y < 60)) continue;      // nor across the front of a pond
+      if (type !== 'square' && (springs.some(p => Math.abs(p.x - px) < s.rx + 40 && py > p.y && py - p.y < 60) || ponds.some(p => px > p.ice.x0 - s.rx - 2 && px < p.ice.x1 + s.rx + 2 && py > p.y && py < p.ice.y1 + 41))) continue;      // nor across the front of a pond
       return { x: px, y: py };
     }
     return null;
@@ -2557,7 +2597,7 @@ function render() {
   ctx.drawImage(lmC, 0, 0);
   ctx.globalCompositeOperation = 'source-over';
   ctx.setTransform(1, 0, 0, 1, -camX, -camY);
-  if (li.night > 0) for (const p of ponds) if (p.form !== 'drifted' && vis(p)) sky.drawIce(ctx, p, (x, y) => pondD(p, x, y), li.night, t);
+  if (li.night > 0) for (const p of ponds) if (p.form !== 'drifted' && p.ice.x1 > x0 && p.ice.x0 < x1 && p.ice.y1 > y0 && p.ice.y0 < y1) sky.drawIce(ctx, p, (x, y) => 1 - Math.min(1, ice.depth(x, y) / 34), li.night, t);
 
   // glints, only where direct light reaches the snow
   if (direct && !still) {
@@ -2753,6 +2793,9 @@ function render() {
       const it = pick(x, y);
       if (it) silhouette(ctx, it.img, it.x - it.ax, it.y - it.ay, 'rgba(232,96,84,0.6)');
       else if (pathG[cellOf(x, y)]) disc(ctx, Math.round(x / PC) * PC, Math.round(y / PC) * PC, 2, 2, 'rgba(232,96,84,0.5)');
+      else if (ice.at(x, y)) disc(ctx, x, y, BITE[0], BITE[1], 'rgba(232,96,84,0.4)');      // the bite it would take out of the ice
+    } else if (tool === 'pond') {                           // the brush
+      disc(ctx, x, y, BRUSH[0], BRUSH[1], owned(x, y) && ice.cells() < iceCap() ? 'rgba(137,169,201,0.5)' : 'rgba(232,96,84,0.4)');
     } else if (tool === 'path') {
       const ok = owned(x, y) && !blockG[cellOf(x, y)];
       disc(ctx, Math.round(x / PC) * PC, Math.round(y / PC) * PC, 2, 2, ok ? 'rgba(150,168,204,0.8)' : 'rgba(232,96,84,0.5)');
@@ -2953,7 +2996,7 @@ function poke(x, y, any, standing) {
   // (small things are given a pixel either side: a street lamp's post is one pixel wide, and it is there to be touched)
   const on = o => solidAt(o, x, y) || (o.small && (o.type === 'lantern' || o.type === 'feeder') && (solidAt(o, x - 1, y) || solidAt(o, x + 1, y)));
   for (const o of items) if (!o.flat && !o.away && !o.fall && (any || (o.type !== 'pine' && o.type !== 'oak' && o.type !== 'rock')) && on(o) && (!it || o.y > it.y)) it = o;
-  if (!it && any && !standing) it = ponds.find(p => pondD(p, x, y) < 1) || springs.find(p => springD(p, x, y) < 1) || hills.find(p => onHill(p, x, y)) || null;
+  if (!it && any && !standing) it = ice.pondAt(x, y) || springs.find(p => springD(p, x, y) < 1) || hills.find(p => onHill(p, x, y)) || null;
   if (!it) return false;
   touch(it, x, y);
   return true;
@@ -3045,7 +3088,7 @@ function touch(it, x, y) {
       Snd.tap(P); it.shake = clock; break;
     case 'pond': {                                        // a crack runs out across the ice
       Snd.ice(P); wonders.startle(it);
-      for (let n = 0; n < 3; n++) { let a = rand() * 6.283, px = x, py = y; for (let k = 0; k < 14; k++) { a += (rand() - 0.5) * 0.9; px += Math.cos(a) * 1.4; py += Math.sin(a) * 0.8; if (pondD(it, px, py) < 0.95) trail.push({ x: Math.round(px), y: Math.round(py), age: 0 }); } }
+      for (let n = 0; n < 3; n++) { let a = rand() * 6.283, px = x, py = y; for (let k = 0; k < 14; k++) { a += (rand() - 0.5) * 0.9; px += Math.cos(a) * 1.4; py += Math.sin(a) * 0.8; if (ice.depth(px, py) > 2.5) trail.push({ x: Math.round(px), y: Math.round(py), age: 0 }); } }
       break;
     }
     case 'hill': burst(x, y, 7); Snd.plop(P); break;
@@ -3098,6 +3141,7 @@ function act(dragging) {
   if (tool === 'shovel' || tool === 'path') {
     const erase = tool === 'shovel';
     if (erase && !dragging) {
+      cur.dig = pathG[cellOf(x, y)] ? 'path' : ice.at(x, y) ? 'ice' : '';      // what the shovel bites into first is what the stroke digs: a path along a bank is not taken with the ice, nor the ice with the path
       // what is buried comes first, so reaching for a glint never takes down the house in front of it
       if (wonders.here(Math.round(x), Math.round(y))) { wonders.dig(Math.round(x), Math.round(y)); drag = { mode: 'idle' }; return; }
       const it = pick(Math.round(x), Math.round(y)), s = it && !it.flat ? null : stringAt(x, y);
@@ -3107,13 +3151,26 @@ function act(dragging) {
     // paths are laid, and shovelled away, in one continuous stroke
     const fx = dragging ? cur.lx : x, fy = dragging ? cur.ly : y;
     cur.lx = x; cur.ly = y;
-    if (stroke(fx, fy, x, y, erase)) return;
+    const a = !(erase && cur.dig === 'ice') && stroke(fx, fy, x, y, erase), b = erase && cur.dig !== 'path' && strokeIce(fx, fy, x, y, true);
+    if (a || b) return;
     if (!dragging && erase && owned(x, y)) wonders.dig(Math.round(x), Math.round(y));
     else if (!dragging) {
       if (!erase && poke(x, y, true)) return;
       Snd.nope();
       if (!erase && !owned(x, y)) say('That is past your stakes. A signpost out there sells more land.');
     }
+    return;
+  }
+  if (tool === 'pond') {                                   // ice is painted in one stroke, as a path is laid
+    const fx = dragging ? cur.lx : x, fy = dragging ? cur.ly : y;
+    cur.lx = x; cur.ly = y;
+    if (!dragging) cur.full = false;
+    if (strokeIce(fx, fy, x, y, false)) return;
+    const full = ice.cells() >= iceCap() - 2;
+    if (dragging) { if (full && !cur.full) { cur.full = true; say(ICE_FULL); } return; }
+    if (ice.at(x, y)) return;                              // (a stroke may begin out on the ice and go on to the snow)
+    Snd.nope();
+    say(!owned(x, y) ? 'That is past your stakes. A signpost out there sells more land.' : full ? ICE_FULL : 'There is no room for ice just there.');
     return;
   }
   if (!dragging && !canPlace(tool, Math.round(x), Math.round(y)) && poke(x, y, true)) { drag = { mode: 'idle' }; return; }
@@ -3727,7 +3784,7 @@ buildSnow();
 if (!load()) for (const [c, r] of START) claimed[r * COLS + c] = 1;
 syncPathGrid();
 redrawPaths(0, 0, WW - 1, WH - 1);
-changed();
+iceSync();
 dirty = false;
 for (let i = 0; i < WW * WH / 1300; i++) sparkles.push({ x: Math.floor(rand() * WW), y: Math.floor(rand() * WH), sp: 0.9 + rand() * 1.6, ph: rand() * 6.283 });
 if (still) setPlaying(false);
@@ -3807,6 +3864,13 @@ if (import.meta.env.DEV) window.diorama = {
   // when you point at them, and the two things kept: the one of most note, and the latest); jot(w, words) writes a line
   diary: () => ({ lines: diary.map(diaryLine), today: todays() ? todays().slice(1) : null, said: diarySaid === sky.day, who: people.map(v => ({ name: v.name, about: whoNow(v), touched: whoIs(v), top: v.me[4] || null, late: v.me[5] || null })) }),
   jot: (w, words) => jot(w, words),
+  // ice: how much there is and how much the land holds, and each pond's shape (its box, how far its middle is from the bank, how long a rink it has room for)
+  ice: () => ({ cells: ice.cells(), cap: iceCap(), ponds: ponds.map(p => ({ form: p.form, uses: p.uses, x: p.x, y: p.y, n: p.ice.n, box: [p.ice.x0, p.ice.y0, p.ice.x1, p.ice.y1], deep: +p.ice.deep.toFixed(1), ring: +p.ice.ring.toFixed(1), span: p.ice.span, bench: p.ice.bench, hole: p.ice.hole })) }),
+  iceAt: (x, y) => ({ ice: ice.at(x, y), deep: +ice.depth(x, y).toFixed(2), block: blockG[cellOf(x, y)] }),
+  // whoever is out on the ice just now (and how far out from the bank), where each puck is, and what working out the ice afresh costs, in milliseconds
+  skaters: () => people.filter(v => v.ice).map(v => ({ name: v.name, doing: v.doing, x: +v.x.toFixed(1), y: +v.y.toFixed(1), deep: +ice.depth(v.x, v.y).toFixed(1), gap: v.at && v.at.ice ? +ice.gap(v.at, v.x, v.y).toFixed(1) : -1, pond: ponds.indexOf(v.at) })),
+  pucks: () => ponds.filter(p => p.puck).map(p => [Math.round(p.puck.x), Math.round(p.puck.y), +ice.depth(p.puck.x, p.puck.y).toFixed(1)]),
+  iceCost: () => { const t = performance.now(); for (let i = 0; i < 10; i++) iceSync(); return +((performance.now() - t) / 10).toFixed(2); },
   items: () => items.map(i => ({ type: i.type, form: i.form, x: i.x, y: i.y, uses: i.uses, style: i.style, lights: i.lights || 0, w: i.img.width, h: i.img.height, ax: i.ax, ay: i.ay }))
 };
 

@@ -159,11 +159,11 @@ export const LIFE = {
       rink: {
         name: 'Skating rink', clue: 'Skated often enough, a pond gets looked after.',
         next: [
-          { to: 'hockey', after: 160, when: (it, w) => it.luck < 0.5 && w.near(it, 'cabin:homestead', 190) },
+          { to: 'hockey', after: 160, when: (it, w) => it.luck < 0.5 && w.rink(it) && w.near(it, 'cabin:homestead', 190) },
           { to: 'fishing', after: 200, when: (it, w) => w.near(it, 'cabin', 160) }
         ]
       },
-      hockey: { name: 'Hockey pond', clue: 'A rink with a family living by it: two goals, and a great deal of noise.' },
+      hockey: { name: 'Hockey pond', clue: 'A rink with a family living by it, and room for two goals. A great deal of noise.' },
       fishing: { name: 'Fishing hole', clue: 'A well-used rink, later on.' },
       drifted: { name: 'Snowed-over pond', clue: 'Ice nobody skates on.', next: [{ to: 'fresh', when: it => it.idle < 10 }] }
     }

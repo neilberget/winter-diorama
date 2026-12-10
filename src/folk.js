@@ -13,7 +13,7 @@
 //
 // W is the game's side of things, passed in by main.js (see "what the villagers can see and do" there).
 import { hash2 } from './util.js';
-import { person, dog as dogSprite, cat as catSprite, NAMES, TRADES, treeLights, pondD, HH as HILL_H } from './sprites.js';
+import { person, dog as dogSprite, cat as catSprite, NAMES, TRADES, treeLights, HH as HILL_H } from './sprites.js';
 import { Snd } from './audio.js';
 import { WORKS, SEATS, STALLS } from './works.js';
 import { SHOPS } from './life.js';
@@ -212,12 +212,13 @@ export function makeFolk(W) {
     const fire = items.filter(i => i.type === 'fire' && i.form === 'lit' && near(i, 320)).sort((a, b) => dist(a, c) - dist(b, c))[0];
     if (fire && eve && freeSpot(fire) >= 0) add(14, 'warming up by the fire', () => gather(v, fire));
 
-    for (const p of W.ponds()) if (near(p)) {
-      const busy = W.people().some(o => o !== v && o.at === p);
+    // (a pond may be any size now: a puddle holds one skater and a mere a crowd, and the bigger it is the more it draws)
+    for (const p of W.ponds()) if (near(p) || W.gapTo(p, c.x, c.y) < 200) {
+      const on = W.people().filter(o => o !== v && o.at === p).length, room = Math.max(1, Math.min(9, Math.floor(p.ice.n / 130)));
       if (p.form === 'fishing' && !v.kid) add(1.5, 'ice fishing', () => fish(v, p));
-      if (h < 20.3) add((busy ? 1.2 : 3) * (eve ? 0.5 : 1), 'out skating', () => skate(v, p));
+      if (h < 20.3 && on < room) add((on ? 1.2 : 3) * (eve ? 0.5 : 1) * Math.min(1, 0.4 + p.ice.n / 500), 'out skating', () => skate(v, p));
     }
-    for (const p of W.ponds()) if (p.form === 'hockey' && near(p) && h > 7.5 && h < 17.2) {
+    for (const p of W.ponds()) if (p.form === 'hockey' && p.ice.span && (near(p) || W.gapTo(p, c.x, c.y) < 200) && h > 7.5 && h < 17.2) {
       const on = W.people().filter(o => o.at === p && o.doing === 'playing hockey').length;
       if (on < 4) add((v.kid ? 6 : 1.1) * (on ? 2 : 1), 'playing hockey', () => hockey(v, p));
     }
@@ -504,7 +505,7 @@ export function makeFolk(W) {
     const p = W.ponds().concat(W.items().filter(i => i.type === 'spring')).sort((a, b) => dist(a, mid) - dist(b, mid))[0];
     if (!p) return null;
     const side = mid.x < p.x ? -1 : 1;
-    return W.siteSpot(kind, p.x + side * (p.type === 'spring' ? 52 : 70), p.y + 4);
+    return W.siteSpot(kind, p.type === 'spring' ? p.x + side * 52 : side < 0 ? p.ice.x0 - 32 : p.ice.x1 + 32, p.y + 4);
   }
   function* stakeOut(v, kind) {
     const mine = nextWork() === kind, s = mine && whereFor(kind);
@@ -758,37 +759,54 @@ export function makeFolk(W) {
   }
 
   /* on the ice */
+  // A pond is whatever shape it was painted (src/ice.js), so nobody skates a set figure: a skater steers. They go round
+  // with the bank, the distance out from it that suits the pond (`ring`: a wide loop on a mere, a tight turn on a
+  // puddle), which takes them into every bay and round every point; they give each other room; and they wander a
+  // little either side of the line. `sk` is their heading, on the ground, and which way round they go.
+  const turnTo = (a, to, most) => { let d = (to - a) % 6.2832; if (d > 3.1416) d -= 6.2832; else if (d < -3.1416) d += 6.2832; return a + Math.max(-most, Math.min(most, d)); };
+  function steer(v, p, sk, to) {
+    const I = p.ice, sp = (v.kid ? 15 : 13) * Math.min(1, 0.5 + I.deep / 26);
+    let dx, dy;
+    if (to) { dx = to.x - v.x; dy = (to.y - v.y) * 2; }
+    else {
+      const [gx, gy] = W.lean(v.x, v.y), k = Math.max(-1, Math.min(1, (I.ring - W.deep(v.x, v.y)) / 5)) * 1.1;
+      if (gx || gy) { dx = -gy * sk.way + gx * k; dy = gx * sk.way + gy * k; } else { dx = Math.cos(sk.a); dy = Math.sin(sk.a); }
+      for (const o of W.people()) if (o !== v && o.ice && o.at === p) {
+        const ex = v.x - o.x, ey = (v.y - o.y) * 2, l = Math.hypot(ex, ey);
+        if (l < 9 && l > 0.01) { dx += ex / l * (9 - l) / 4; dy += ey / l * (9 - l) / 4; }
+      }
+    }
+    sk.a = turnTo(sk.a, Math.atan2(dy, dx) + (to ? 0 : Math.sin(W.clock() * 0.7 + sk.ph) * 0.35), (to ? 5 : 2.4) * v.dt);
+    const nx = v.x + Math.cos(sk.a) * sp * v.dt, ny = v.y + Math.sin(sk.a) * sp * v.dt / 2;
+    if (to || W.deep(nx, ny) > 1.6) { v.x = nx; v.y = ny; } else sk.a += 3.2 * v.dt * sk.way;      // the bank: turn along it
+    if (Math.abs(Math.cos(sk.a)) > 0.3) v.dir = Math.cos(sk.a) < 0 ? -1 : 1;
+    glide(v);
+  }
   function* skate(v, p) {
     v.at = p;
     try {
       yield* laceUp(v, p);
+      if (p.dead) return;
       const b = W.bank(p, v.x, v.y);
       if (!(yield* walk(v, b.x, b.y, p))) return;
       W.firstSkate(v);
-      const fx = v.x, fy = v.y;
-      for (let k = 0; k < 1; k = Math.min(1, k + v.dt / 1.8)) {
-        if (p.dead) return;
-        const e = k * k * (3 - 2 * k); v.x = fx + (p.x - fx) * e; v.y = fy + (p.y + 1 - fy) * e; glide(v); yield;
-      }
       p.idle = 0;
-      const turns = (2 + Math.floor(rand() * 2)) * Math.PI * 2;
-      for (let a = 0, half = 0; a < turns; a += v.dt * (v.kid ? 0.65 : 0.55)) {
-        if (p.dead) return;
-        if (Math.floor(a / Math.PI) !== half) { half = Math.floor(a / Math.PI); Snd.swish(W.pan(v.x)); }
-        v.x = p.x + Math.sin(a) * 21; v.y = p.y + 1 + Math.sin(2 * a) * 7; glide(v); yield;
+      const sk = { a: Math.atan2((b.iy - v.y) * 2, b.ix - v.x), way: (v.who + (p.seed || 0)) % 6 ? 1 : -1, ph: rand() * 6.283 };
+      for (let t = 0; t < 2.5 && W.deep(v.x, v.y) < 2.2; t += v.dt) { if (p.dead) return; steer(v, p, sk, { x: b.ix, y: b.iy }); yield; }      // off the bank and onto the ice
+      for (let t = 0, len = 19 + rand() * 15, sw = 4; t < len; t += v.dt) {
+        if (p.dead || !(W.deep(v.x, v.y) > 0)) return;       // (the ice may be dug out from under them)
+        if ((sw -= v.dt) < 0) { sw = 5 + rand() * 2; Snd.swish(W.pan(v.x)); }
+        steer(v, p, sk); yield;
       }
-      const cx = v.x, cy = v.y;
-      for (let k = 0; k < 1; k = Math.min(1, k + v.dt / 1.8)) {
-        if (p.dead) return;
-        const e = k * k * (3 - 2 * k); v.x = cx + (fx - cx) * e; v.y = cy + (fy - cy) * e; glide(v); yield;
-      }
+      const e = W.bank(p, v.x, v.y);                       // and off at the nearest bank
+      for (let t = 0; t < 14 && Math.hypot(e.x - v.x, (e.y - v.y) * 2) > 1.2; t += v.dt) { if (p.dead) return; steer(v, p, sk, e); yield; }
       p.uses++; p.idle = 0;
       W.earn(p.form === 'fresh' || p.form === 'drifted' ? 5 : 7, v.x, v.y - 12);
     } finally { v.at = null; v.ice = false; }
   }
   // If there is a boulder on the bank that people have taken to sitting on, that is where skates go on.
   function* laceUp(v, p) {
-    const seat = W.items().find(i => i.type === 'rock' && i.form === 'seat' && !i.sat && dist(i, p) < 84);
+    const seat = W.items().find(i => i.type === 'rock' && i.form === 'seat' && !i.sat && W.gapTo(p, i.x, i.y) < 46);
     if (!seat) return;
     seat.sat = v;
     try {
@@ -805,6 +823,8 @@ export function makeFolk(W) {
     v.at = p;
     try {
       yield* laceUp(v, p);
+      if (p.dead || !p.ice.span) return;
+      const span = () => p.ice.span;                       // how far each goal is from the middle (the pond may be painted bigger while they play)
       const b = W.bank(p, v.x, v.y), side = v.who % 2 ? 1 : -1;      // the goal they are shooting at
       v.carry = 'hockey';
       if (!(yield* walk(v, b.x, b.y, p)) || p.form !== 'hockey') return;
@@ -812,17 +832,17 @@ export function makeFolk(W) {
       const fx = v.x, fy = v.y, sx = p.x - side * (6 + rand() * 8), sy = p.y + 1 + (rand() - 0.5) * 8, skating = () => { v.ice = true; pose(v, 'skate', Math.floor(W.clock() * 3) % 2); W.scratch(v.x, v.y); };
       for (let k = 0; k < 1; k = Math.min(1, k + v.dt / 1.4)) { if (p.dead) return; const e = k * k * (3 - 2 * k); v.x = fx + (sx - fx) * e; v.y = fy + (sy - fy) * e; skating(); yield; }
       for (let t = 0, len = 22 + rand() * 14, hold = 0; t < len && W.hour() < 18.3 && !asleep(v); t += v.dt) {
-        if (p.dead || p.form !== 'hockey') return;
+        if (p.dead || p.form !== 'hockey' || !p.ice.span) return;
         const k = p.puck || (p.puck = { x: p.x, y: p.y + 1, vx: 0, vy: 0, at: 0, by: null });
         if (k.at !== W.clock()) {
           k.at = W.clock();
           k.x += k.vx * v.dt; k.y += k.vy * v.dt;
           const f = Math.pow(0.3, v.dt); k.vx *= f; k.vy *= f;
-          if (Math.abs(k.x - p.x) > 26 && Math.abs(k.y - p.y - 1) < 4) {      // between the posts
+          if (Math.abs(k.x - p.x) > span() - 1 && Math.abs(k.y - p.y - 1) < 4) {      // between the posts
             const who = k.by;
             if (who && Math.sign(k.x - p.x) === (who.who % 2 ? 1 : -1)) { who.scored = 1.4; W.moment('hockey', k.x, k.y - 14, who.name + ' has scored.', who); did(who, 'scored on the pond'); Snd.clack(W.pan(k.x)); W.burst(k.x, k.y, 4); }
             k.x = p.x; k.y = p.y + 1; k.vx = k.vy = 0; k.by = null;
-          } else if (pondD(p, k.x, k.y) > 0.8 || Math.abs(k.x - p.x) > 27) {    // off the bank, and back toward the middle
+          } else if (W.deep(k.x, k.y) < 5 || Math.abs(k.x - p.x) > span()) {    // off the bank, and back toward the middle
             const a = Math.atan2(p.y - k.y, p.x - k.x) + (rand() - 0.5) * 1.2, sp = Math.max(10, Math.hypot(k.vx, k.vy) * 0.6);
             k.vx = Math.cos(a) * sp; k.vy = Math.sin(a) * sp * 0.6;
             k.x += k.vx * 0.05; k.y += k.vy * 0.05;
@@ -832,12 +852,12 @@ export function makeFolk(W) {
         const tx = k.x - side * 3, ty = k.y, dx = tx - v.x, dy = ty - v.y, l = Math.hypot(dx, dy);
         if (hold > 0) hold -= v.dt;
         else if (l < 2.5) {                                // a swing at it, more or less toward the far goal
-          const a = Math.atan2(p.y + 1 + (rand() - 0.5) * 12 - k.y, p.x + side * 29 - k.x) + (rand() - 0.5) * 0.7, sp = 30 + rand() * 22;
+          const a = Math.atan2(p.y + 1 + (rand() - 0.5) * 12 - k.y, p.x + side * (span() + 2) - k.x) + (rand() - 0.5) * 0.7, sp = 30 + rand() * 22;
           k.vx = Math.cos(a) * sp; k.vy = Math.sin(a) * sp; k.by = v; hold = 0.45 + rand() * 0.4;
           Snd.clack(W.pan(v.x));
         } else {
           const d = Math.min(l, (v.kid ? 25 : 23) * v.dt), nx = v.x + dx / l * d, ny = v.y + dy / l * d;
-          if (pondD(p, nx, ny) < 0.92) { v.x = nx; v.y = ny; }
+          if (W.deep(nx, ny) > 2.4) { v.x = nx; v.y = ny; }
           if (Math.abs(dx) > 1.5) v.dir = dx < 0 ? -1 : 1;
         }
         skating(); yield;
@@ -854,7 +874,7 @@ export function makeFolk(W) {
   function glide(v) { v.ice = true; pose(v, 'skate', Math.floor(W.clock() * 2.2) % 2); W.scratch(v.x, v.y); }
   function* fish(v, p) {
     v.at = p;
-    if (!(yield* walk(v, p.x + 17, p.y + 6, p))) return;
+    if (!(yield* walk(v, p.ice.hole[0] + 6, p.ice.hole[1] + 3, p))) return;      // beside the hole, wherever the pond's shape puts it
     v.dir = -1; v.carry = 'stick';
     yield* rest(v, 12 + rand() * 10, 'sit', 0);
     p.idle = 0;

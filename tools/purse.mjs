@@ -11,7 +11,7 @@ const which = process.argv[2] || 'all';
 let bad = 0;
 const check = (what, ok, extra = '') => { console.log(ok ? 'ok   ' : 'WRONG', what, extra); if (!ok) bad++; };
 
-// two cabins and one pond on the four starting plots; a third cabin once three more plots are claimed
+// two cabins and so much ice on the four starting plots; a third cabin, and more ice, once three more plots are claimed
 if (which === 'all' || which === 'land') {
   const g = await open();
   const status = () => g.ev(`document.getElementById('status').textContent`);
@@ -24,8 +24,12 @@ if (which === 'all' || which === 'land') {
     check('two cabins fit on the starting plots', await n('cabin') === 2);
     await g.click(555, 380);
     check('a third is turned away', await n('cabin') === 2 && (await status()).includes('two cabins'), await status());
-    await g.tool('pond'); await g.click(500, 370); await g.click(620, 372);
-    check('one pond fits, a second is turned away', await n('pond') === 1 && (await status()).includes('one pond'), await status());
+    // ice is painted, and the land holds so much of it: about a pond and a half on the starting plots
+    const ice = () => g.ev('window.diorama.ice()');
+    await g.tool('pond');
+    for (let k = 0; k < 6; k++) await g.drag([[470, 350 + k * 8], [640, 350 + k * 8]], 10);
+    let ic = await ice();
+    check('the starting plots hold 850 cells of ice, and no more', ic.cap === 850 && ic.cells <= 850 && ic.cells > 838 && (await status()).includes('holds no more ice'), ic.cells + ' of ' + ic.cap + '; ' + await status());
     const before = (await g.info()).flakes;
     await sign(6, 3); await sign(6, 4);
     await g.tool('cabin'); await g.click(730, 300);
@@ -34,6 +38,9 @@ if (which === 'all' || which === 'land') {
     check('three plots cost 15, 20 and 25', before - (await g.info()).flakes === 60);
     await g.click(730, 300);
     check('three more plots are', await n('cabin') === 3);
+    ic = await ice();
+    await g.tool('pond'); await g.drag([[700, 350], [770, 350], [770, 365], [700, 365]], 10);
+    check('and they hold more ice', ic.cap === 850 + 3 * 142 && (await ice()).cells > ic.cells + 100, (await ice()).cells + ' of ' + ic.cap);
     check('no page errors', !g.errors.length, g.errors.join('; '));
   } finally { await g.close(); }
 }

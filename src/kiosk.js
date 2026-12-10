@@ -79,6 +79,8 @@ export function makeKiosk(G) {
   // What would hide what. Each tall thing: how far up the screen it stands once grown, and half its width. Each thing
   // that lies flat, drawn into the ground: half its width, and how far its picture goes above its middle and below.
   const TALL = { pine: [38, 10], oak: [36, 13], cabin: [68, 38] }, FLAT = { pond: [50, 26, 26], hill: [44, 46, 22], spring: [32, 18, 18], square: [46, 22, 22] };
+  // (a pond may be any size and shape now: it goes by the box its ice lies in)
+  const flatOf = it => it.type === 'pond' && it.ice ? [Math.max(it.x - it.ice.x0, it.ice.x1 - it.x) + 12, it.y - it.ice.y0 + 7, it.ice.y1 - it.y + 7] : FLAT[it.type];
   const covers = (x, y, t, fx, fy, f) => Math.abs(x - fx) < f[0] + t[1] - 4 && y - t[0] < fy + f[2] - 3 && y > fy - f[1] + 3;
   // the footprints of the big things, a little over: half width, half depth, and how far the middle is from the anchor
   const FOOT = { pond: [46, 25, 0], hill: [42, 31, -7], cabin: [36, 14, -8] };
@@ -107,7 +109,7 @@ export function makeKiosk(G) {
         if (foot ? dx < 40 + foot[0] && dy > -30 - foot[1] && dy < 24 + foot[1] : (dx < 42 && dy > -26 && dy < 20) || (tall && dx < 58 && dy > -5 && dy < 46)) return false;
       }
     }
-    if (TALL[type]) for (const it of G.items()) if (FLAT[it.type] && covers(x, y, TALL[type], it.x, it.y, FLAT[it.type])) return false;
+    if (TALL[type]) for (const it of G.items()) if (FLAT[it.type] && covers(x, y, TALL[type], it.x, it.y, flatOf(it))) return false;
     if (FLAT[type]) for (const it of G.items()) {
       const t = TALL[it.type] || (it.type !== 'square' && G.works().includes(it) ? [48, 28] : null);
       if (t && covers(it.x, it.y, t, x, y, FLAT[type])) return false;
@@ -126,7 +128,7 @@ export function makeKiosk(G) {
       if (!planned && !G.owned(x, y + 30)) return false;
       for (const it of G.items()) {
         const dx = it.x - x, dy = it.y - y;
-        if (it.type === 'pond' ? !planned && Math.abs(dx) < 84 && dy > -14 && dy < 58 : (isTree(it) || it.type === 'rock') && Math.abs(dx) < 56 && dy > -5 && dy < 44) return false;
+        if (it.type === 'pond' ? !planned && x > it.ice.x0 - 46 && x < it.ice.x1 + 46 && y > it.ice.y0 - 39 && y < it.ice.y1 + 8 : (isTree(it) || it.type === 'rock') && Math.abs(dx) < 56 && dy > -5 && dy < 44) return false;
       }
     }
     return true;
@@ -342,7 +344,7 @@ export function makeKiosk(G) {
     for (const p of G.ponds()) {
       const d = from(p);
       if (!d) continue;
-      const e = G.bank(p, d.x, d.y), b = { x: p.x + (e.x - p.x) * 1.18, y: p.y + (e.y - p.y) * 1.18 };
+      const b = G.bank(p, d.x, d.y, 9);
       if (!G.onPath(b.x, b.y, 12) && ok(d, b)) return [d, b];
     }
     for (const k of G.works()) {
@@ -447,10 +449,12 @@ export function makeKiosk(G) {
     yield* pause(2);
     return true;
   }
+  const dud = new Set();
   function* digUp(s) {
     yield* show(s);
     yield* pause(1.4);
-    G.dig(s.x, s.y);
+    // (a find with something standing over it does not come up: left alone from then on, or it would be dug at for ever)
+    if (!G.dig(s.x, s.y) && s.key) dud.add(s.key);
     dugAt = now; did.dig = (did.dig || 0) + 1;
     yield* pause(3);
     return true;
@@ -531,7 +535,7 @@ export function makeKiosk(G) {
     const s = now - dugAt > 240 && !held('dig') && G.lead();
     if (s && (!s.spring || G.canPlace('spring', s.x, s.y))) add(1.2, 'dig', () => digUp(s));
     // and whatever lies under the next house, or under the pond, comes up first: nothing big goes down on top of a find
-    const under = !held('dig') && G.hidden().find(f => G.owned(f.x, f.y) && [...plan().lots.filter(l => !G.cabins().some(c => Math.abs(c.x - l.x) < 44 && Math.abs(c.y - l.y) < 34)), ...(G.ponds().length ? [] : [plan().pond])].some(l => Math.abs(l.x - f.x) < 46 && Math.abs(l.y - f.y) < 28));
+    const under = !held('dig') && G.hidden().find(f => !dud.has(f.key) && G.owned(f.x, f.y) && [...plan().lots.filter(l => !G.cabins().some(c => Math.abs(c.x - l.x) < 44 && Math.abs(c.y - l.y) < 34)), ...(G.ponds().length ? [] : [plan().pond])].some(l => Math.abs(l.x - f.x) < 46 && Math.abs(l.y - f.y) < 28));
     if (under) add(8, 'dig', () => digUp(under));
     // with snowflakes to spare (the next plot's price, and more), it sends for something at the notice board now and then
     const treats = now > sendAt ? G.sendable().filter(o => flakes >= o.cost + land + 60) : [];

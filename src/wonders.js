@@ -129,7 +129,7 @@ export function makeWonders(G) {
     const men = standing().slice(0, 8);
     if (men.length < 3) return;
     const mx = men.reduce((s, m) => s + m.x, 0) / men.length, my = men.reduce((s, m) => s + m.y, 0) / men.length;
-    const pond = G.ponds().filter(p => Math.hypot(p.x - mx, p.y - my) < 230).sort((p, q) => Math.hypot(p.x - mx, p.y - my) - Math.hypot(q.x - mx, q.y - my))[0];
+    const pond = G.ponds().filter(p => p.ice.deep >= 27 && Math.hypot(p.x - mx, p.y - my) < 230).sort((p, q) => Math.hypot(p.x - mx, p.y - my) - Math.hypot(q.x - mx, q.y - my))[0];
     let c = pond ? { x: pond.x, y: pond.y + 1 } : { x: mx, y: my };
     if (!pond && G.blocked(c.x, c.y)) c = { x: men[0].x + 20, y: men[0].y + 12 };
     act = { kind: 'walk', c, ice: !!pond, t: 0, still: 0, n: 0, men: men.map((it, k) => ({ ...BASE, type: '', it, img: it.img, ax: it.ax, ay: it.ay, x: it.x, y: it.y, ring: k / men.length * 6.283, phase: 'wake', t: 0.6 + k * 0.5, hop: 0, route: null })) };
@@ -297,7 +297,7 @@ export function makeWonders(G) {
   function updateFish(dt) {
     if ((fishT -= dt) < 0) {
       fishT = 14 + rand() * 26;
-      const p = G.ponds().filter(p => p.form !== 'drifted');
+      const p = G.ponds().filter(p => p.form !== 'drifted' && p.ice.deep >= 14);      // (ice with room for something to turn under it)
       if (p.length && fish.length < 2) fish.push({ p: p[Math.floor(rand() * p.length)], t: 0, a: rand() * 6.283, w: rand() < 0.5 ? 1 : -1, dur: 9 + rand() * 5, k: 1 });
     }
     for (const f of fish) { f.t += dt * f.k; f.a += dt * f.w * 0.42 * f.k; }
@@ -342,7 +342,7 @@ export function makeWonders(G) {
     for (const f of fish) {
       const k = Math.min(1, f.t, f.dur - f.t);
       if (k <= 0) continue;
-      const x = f.p.x + Math.cos(f.a) * 23, y = f.p.y + Math.sin(f.a) * 9, vx = -Math.sin(f.a) * f.w, n = vx < 0 ? -1 : 1, wig = Math.round(Math.sin(G.clock() * 5));
+      const fr = Math.max(4, Math.min(23, f.p.ice.deep - 10)), x = f.p.x + Math.cos(f.a) * fr, y = f.p.y + Math.sin(f.a) * fr * 0.39, vx = -Math.sin(f.a) * f.w, n = vx < 0 ? -1 : 1, wig = Math.round(Math.sin(G.clock() * 5));
       g.globalAlpha = 0.34 * k;
       disc(g, Math.round(x), Math.round(y), 5, 1, '#1c3354'); R(g, Math.round(x) - n * 7 - (n > 0 ? 1 : 0), Math.round(y) - 1 + wig, 2, 3, '#1c3354'); R(g, Math.round(x) - n * 5, Math.round(y), 2, 1, '#1c3354');
       g.globalAlpha = 1;

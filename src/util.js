@@ -105,3 +105,38 @@ const ch = v => Math.max(0, Math.min(255, Math.round(v)));
 export const css = c => 'rgb(' + ch(c[0]) + ',' + ch(c[1]) + ',' + ch(c[2]) + ')';
 export const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+/* A grid of cells blurred into a smooth field: how much of what is painted on the grid is near each pixel. Paths and
+   ice are both drawn from one (src/main.js, src/ice.js), so that a stair-stepped stroke comes out as clean curves.
+   PC is a cell's size in pixels, SIG the blur's width and K how far it reaches, in pixels. */
+export function blurOf(PC, GW, GH, SIG, K) {
+  const G1 = new Float32Array(K * 2 + PC);                // share of a blur centred on a pixel that lands on a cell, by offset
+  const ncdf = z => {
+    const t = 1 / (1 + 0.2316419 * Math.abs(z)), d = 0.3989423 * Math.exp(-z * z / 2);
+    const q = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+    return z > 0 ? 1 - q : q;
+  };
+  for (let d = -K; d < PC + K; d++) G1[d + K] = ncdf((PC - d - 0.5) / SIG) - ncdf((-d - 0.5) / SIG);
+  // The field over a pixel rectangle: across each row of cells first, then down.
+  return (grid, x0, y0, w, h) => {
+    const r0 = Math.max(0, Math.floor((y0 - K) / PC)), r1 = Math.min(GH - 1, Math.floor((y0 + h - 1 + K) / PC));
+    const c0 = Math.max(0, Math.floor((x0 - K) / PC)), c1 = Math.min(GW - 1, Math.floor((x0 + w - 1 + K) / PC));
+    const H = new Float32Array(w), F = new Float32Array(w * h);
+    for (let r = r0; r <= r1; r++) {
+      let any = false;
+      for (let c = c0; c <= c1; c++) {
+        if (!grid[r * GW + c]) continue;
+        if (!any) { any = true; H.fill(0); }
+        const cx = c * PC, xa = Math.max(x0, cx - K), xb = Math.min(x0 + w - 1, cx + PC - 1 + K);
+        for (let x = xa; x <= xb; x++) H[x - x0] += G1[x - cx + K];
+      }
+      if (!any) continue;
+      const cy = r * PC, ya = Math.max(y0, cy - K), yb = Math.min(y0 + h - 1, cy + PC - 1 + K);
+      for (let y = ya; y <= yb; y++) {
+        const gy = G1[y - cy + K], o = (y - y0) * w;
+        for (let x = 0; x < w; x++) if (H[x]) F[o + x] += H[x] * gy;
+      }
+    }
+    return F;
+  };
+}
