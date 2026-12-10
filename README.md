@@ -29,6 +29,7 @@ Then open the address Vite prints (http://localhost:5173 by default). `npm run b
 - The world is bigger than the screen. Scroll with the trackpad or mouse wheel, hold W A S D, drag with the right or middle button, drag with the Move tool, or use two fingers on a touch screen.
 - Zoom in and out by pinching (on a trackpad or a touch screen), Ctrl or Cmd with the wheel, or the + and - keys. All the way out, the whole map is in view.
 - Walk (top left) takes you down into the clearing in 3D, as a child of the village. W A S D or the arrows to walk, Shift to run, drag to look round, the wheel to come closer or stand back, a tap to walk somewhere (or over to something, to touch it), E to touch whatever is in front of you, C to change clothes, Escape to come back up. The village goes on as ever round you, and your footprints and trails are still there when you come back up.
+- Out walking, E (or the button at the bottom, which says what it will do) is also how you do things. Stop by somebody and say hello: they answer, a few words at a time, and some say hello first when you pass. On a hill there is a sled on a rope behind you: pull it to the top and ride it down, steering with A and D. In open snow, roll a snowball about until it is big enough, stand it up, and roll two smaller ones up to it for a snowman of your own. After snow, dig out a drifted path a shovelful at a time.
 - Point at someone to see their name and what they are doing.
 - Once there are two households somebody knocks in a notice board. The village pins up what it would like (a hill for the children, a lantern on the path home, a boulder for the goat), three notices at a time, each signed. Tap the board to read them. Provide one and the notice comes down, with thanks and a few snowflakes.
 - The board is also where snowflakes send for things: the horse and sleigh (40), a market day in the square (60), a fiddler for a dance at the hall (50), or a box of fireworks to be let off after dark (80), when everyone who is up comes out to watch.
@@ -47,7 +48,7 @@ Then open the address Vite prints (http://localhost:5173 by default). `npm run b
 
 ## Lifecycles
 
-Nothing you place stays as you placed it. Every item has a form and an age, and each form lists what it can become next, depending on time and on what is around it: a pine planted by a cabin door ends up decorated, one left with room to itself grows ancient and seeds a small grove, one in a crowded stand may die back to a snag and fall. There are 101 forms, 59 goings-on (things that happen rather than things that are) and 8 things buried under the snow.
+Nothing you place stays as you placed it. Every item has a form and an age, and each form lists what it can become next, depending on time and on what is around it: a pine planted by a cabin door ends up decorated, one left with room to itself grows ancient and seeds a small grove, one in a crowded stand may die back to a snag and fall. There are 101 forms, 63 goings-on (things that happen rather than things that are) and 8 things buried under the snow.
 
 - The Notes button opens the field notes: every form found so far, and a one-line clue for each one still hidden. Finding a new form is worth 3 snowflakes.
 - All of it is data in `src/life.js` (forms, timings, conditions, names, clues). The matching sprites are in `look()` in `src/sprites.js`.

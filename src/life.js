@@ -418,7 +418,11 @@ export const MOMENTS = {
   sent: { name: 'Sent for', clue: 'Snowflakes will bring most things, if you ask at the notice board.' },
   fireworks: { name: 'Fireworks', clue: 'Sent for, and worth staying up for.' },
   trade: { name: 'A calling', clue: 'Open the same door often enough and it is yours to open.' },
-  midwinter: { name: 'Midwinter', clue: 'One night, counted down to on the board. Everyone is out, with a lantern.' }
+  midwinter: { name: 'Midwinter', clue: 'One night, counted down to on the board. Everyone is out, with a lantern.' },
+  word: { name: 'A word with you', clue: 'Go for a walk, and stop by somebody. They have a moment.' },
+  ownrun: { name: 'Your own run', clue: 'Out walking, there is a sled for you too. Take it to the top.' },
+  ownman: { name: 'A snowman of your making', clue: 'Out walking, in open snow: three balls, the biggest first.' },
+  lenthand: { name: 'Lent a hand', clue: 'Somebody digging out their path after snow, and you beside them.' }
 };
 
 // Things lost under the snow. Each is somewhere on the map, and gives itself away with a glint once the land is yours.

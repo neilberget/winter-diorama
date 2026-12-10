@@ -45,6 +45,18 @@ body.walking #walk3d { display: block; }
 body.walking #scene { opacity: 0; pointer-events: none; transition: opacity 0.6s steps(6, end); }
 @media (prefers-reduced-motion: reduce) { body.walking #scene { transition: none; } }
 body.walking .bar.bottom .tray, body.walking .bar.bottom .kinds { display: none; }
+/* the one thing to do where the walker stands, and a few words over somebody's head */
+.btn.do { pointer-events: auto; padding: 9px 16px 8px; font-size: 15px; }
+body:not(.walking) .btn.do { display: none; }
+.say {
+  position: absolute; z-index: 2; margin: 0; padding: 4px 8px 3px;
+  max-width: 13em; width: max-content;
+  transform: translate(-50%, calc(-100% - 7px));
+  background: #f4f8fd; color: #2b3148; box-shadow: 0 2px 0 rgba(43, 49, 72, .28);
+  font: 500 14px/1.2 var(--font-display); text-align: center;
+  pointer-events: none;
+}
+.say::after { content: ''; position: absolute; left: calc(50% - 3px); bottom: -5px; width: 6px; height: 5px; background: inherit; }
 #scene:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; }
 
 .bar {

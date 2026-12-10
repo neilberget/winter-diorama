@@ -474,7 +474,7 @@ function setStatus(s) { if (s !== shown) { shown = s; statusEl.textContent = s; 
 let sayText = '';
 function say(text, ms) { if (closing) return; sayUntil = performance.now() + (ms || 4500); sayText = text; setStatus(text); }
 function hint() {
-  if (walking) return 'W A S D to walk, Shift to run, drag to look round, E to touch, C to change, Escape to go back up.';
+  if (walking) return (!following && walk.hint()) || 'W A S D to walk, Shift to run, drag to look round, E to touch or do, C to change, Escape to go back up.';
   if (!items.length) return 'Pick the pine below, then tap the snow inside the stakes.';
   if (conifers.length < 3) return counts.pine >= 3 ? 'Saplings take a minute or two to grow. Three grown pines may bring a bird.' : 'Plant three pines. Once they have grown, a bird may find them.';
   const locked = Object.keys(COST).filter(t => !unlocked.has(t));
@@ -1225,6 +1225,7 @@ const folk = makeFolk({
   heart: (x, y) => notes.push({ kind: 'heart', x, y, age: 0, ph: 0 }),
   note: (x, y) => notes.push({ kind: 'note', x: x + (rand() - 0.5) * 6, y, age: 0, ph: rand() * 6 }),
   // a child has looked up, and made up their mind
+  walker: () => walkerNow(),                             // whoever is out walking in the 3D view, if you are
   atYou(v) { splats.push({ x0: v.x - camX, y0: v.y - 8 - camY, x: cur.x + (rand() - 0.5) * 30, y: cur.y + (rand() - 0.5) * 20 - 14, t: 0, seed: Math.floor(rand() * 999) }); Snd.toss(pan(v.x)); },
   onIce: (x, y) => blockG[cellOf(x, y)] === 2, reach: (x, y) => blockG[cellOf(x, y)] !== 1 && blockG[cellOf(x, y)] !== 3,
   fitX: x => clamp(x, 8, WW - 8), fitY: y => clamp(y, 14, WH - 6),
@@ -2232,7 +2233,11 @@ function render() {
   for (const o of dogs) if (!o.hide && vis(o)) list.push(o);
   for (const o of herd) if (o.lag <= 0 && vis(o)) list.push(o);
   if (fox && vis(fox)) list.push(fox);
-  if (walk && walkedByHand && !posing && vis(walk.me)) list.push(walk.me);      // whoever went for a walk in 3D, still there
+  if (walk && walkedByHand && !posing) {                // whoever went for a walk in 3D, still there, and a snowman they left half built
+    if (vis(walk.me)) list.push(walk.me);
+    const pl = walk.pile();
+    if (pl && vis(pl)) list.push(pl);
+  }
   const cost = landCost(), afford = flakes >= cost;
   if (!posing) for (const s of signs) if (vis(s)) { s.img = afford ? SIGN_ON : SIGN; list.push(s); }
   list.sort((p, q) => p.y - q.y);
@@ -2660,14 +2665,31 @@ function solidAt(it, x, y) {
   if (!opaque.has(im)) opaque.set(im, im.getContext('2d').getImageData(0, 0, im.width, im.height).data);
   return opaque.get(im)[(py * im.width + px) * 4 + 3] > 0;
 }
-function poke(x, y, any) {
+// (`standing`: only what stands up, for whoever is out walking, who has things of their own to do with a hill or the ice)
+function poke(x, y, any, standing) {
   if (wonders.poke(x, y)) return true;
   const over = (e, w, h) => !e.hide && Math.abs(e.x - x) <= w && y >= e.y - e.z - h && y <= e.y - e.z + 2;
   const v = personAt(x, y);
   if (v) {
-    if (v.greet > 0) return true;
-    v.greet = v.kid ? 1.6 : 1.3; v.thrown = false; v.bubble = v.kid ? 0 : 1;
-    if (!v.kid) { Snd.murmur(pan(v.x), v.who); moment('wave', v.x, v.y - 16, v.name + ' waves.'); } else moment('splat', v.x, v.y - 12, v.name + ' has seen you.');
+    // From above, a grown-up waves and says a word, and a child throws something. Down among them it is a few words
+    // each way, a turn at a time (words, in folk.js), and a child only throws now and then.
+    const me = walkerNow(), first = !(v.turn > 0) || clock - (v.spoke ?? -999) > 60;
+    // (still looking up from the last touch: nothing more, unless it is you they are talking to, and they have had their say)
+    if (v.greet > 0 && !(me && v.chat === me && !v.lob && clock - (v.spoke ?? -999) > 0.9)) return true;
+    v.lob = v.kid && (!me || (first && rand() < 0.35));
+    v.chat = me; v.thrown = false; v.bubble = 0;
+    if (v.lob) {
+      v.greet = 1.6;
+      moment('splat', v.x, v.y - 12, v.name + ' has seen you.');
+      if (me) speak(v, 'Catch!', 1.5, 0.45);
+      return true;
+    }
+    const w = folk.words(v);
+    v.greet = me ? 2.3 : 1.3; v.waves = w.turn ? 0 : me ? 0.8 : 9;
+    Snd.murmur(pan(v.x), v.who);
+    if (!v.kid) moment('wave', v.x, v.y - 16, v.name + ' waves.');
+    if (me) { walk.face(v.x - me.x, (v.y - me.y) * 2); speak(me, w.ask, 1.5); speak(v, w.say, 2.8, 0.6); if (w.turn === 1) moment('word', v.x, v.y - 16, 'A word with ' + v.name + '.'); else if (!w.turn) say(called(v) + '.', 2600); }
+    else speak(v, w.say, 2.6);
     return true;
   }
   const d = dogs.find(o => over(o, 6, 8));
@@ -2685,10 +2707,43 @@ function poke(x, y, any) {
   if (tit) { if (tit.s.on === tit.f) scatter(tit.f, 4); else titTo(tit, titSpot(tit.f, tit, true) || tit.s); return true; }
   let it = null;
   for (const o of items) if (!o.flat && !o.away && !o.fall && (any || (o.type !== 'pine' && o.type !== 'oak' && o.type !== 'rock')) && solidAt(o, x, y) && (!it || o.y > it.y)) it = o;
-  if (!it && any) it = ponds.find(p => pondD(p, x, y) < 1) || springs.find(p => springD(p, x, y) < 1) || hills.find(p => onHill(p, x, y)) || null;
+  if (!it && any && !standing) it = ponds.find(p => pondD(p, x, y) < 1) || springs.find(p => springD(p, x, y) < 1) || hills.find(p => onHill(p, x, y)) || null;
   if (!it) return false;
   touch(it, x, y);
   return true;
+}
+// What a touch there would land on, without touching it: somebody, a dog or a cat, or a thing that stands.
+function faceAt(x, y) {
+  const v = personAt(x, y);
+  if (v) return v;
+  const o = dogs.find(o => !o.hide && Math.abs(o.x - x) <= 6 && y >= o.y - 8 && y <= o.y + 2) || cats.find(o => !o.hide && Math.abs(o.x - x) <= 5 && y >= o.y - o.z - 8 && y <= o.y - o.z + 2);
+  if (o) return o;
+  let it = null;
+  for (const i of items) if (!i.flat && !i.away && !i.fall && solidAt(i, x, y) && (!it || i.y > it.y)) it = i;
+  return it;
+}
+/* A few words over somebody's head: text on the page, kept over them wherever the view has them. */
+const says = [];
+function speak(e, text, secs = 2.6, wait = 0) {
+  if (!text || posing) return;
+  for (const s of says) if (s.e === e) s.till = Math.min(s.till, clock + wait);      // one thing at a time
+  says.push({ e, text, from: clock + wait, till: clock + wait + secs, el: null });
+}
+function hush() { for (const s of says) if (s.el) s.el.remove(); says.length = 0; }
+function showSays() {
+  if (!says.length) return;
+  const sr = stage.getBoundingClientRect();
+  for (let i = says.length - 1; i >= 0; i--) {
+    const s = says[i], e = s.e;
+    if (clock >= s.till || e.hide || e.dead || watching) { if (s.el) s.el.remove(); says.splice(i, 1); continue; }
+    if (clock < s.from) continue;
+    if (!s.el) { s.el = document.createElement('p'); s.el.className = 'say'; s.el.textContent = s.text; stage.appendChild(s.el); }
+    let p;
+    if (walking) p = walk.project(e, e.kid ? 9 : 11);
+    else { const r = cv.getBoundingClientRect(); p = [r.left + (e.x - camX + 0.5) * PX, r.top + (e.y - (e.z || 0) - (e.kid ? 12 : 14) - camY) * PX]; }
+    s.el.hidden = !p;
+    if (p) { s.el.style.left = Math.round(p[0] - sr.left) + 'px'; s.el.style.top = Math.round(p[1] - sr.top) + 'px'; s.el.style.filter = 'brightness(' + (1 - 0.3 * lightNow().night).toFixed(2) + ')'; }
+  }
 }
 function touch(it, x, y) {
   const P = pan(it.x);
@@ -2958,6 +3013,7 @@ const MOMENT_PIC = {
   water: () => person(3, false, 'side', 2, 1, 'pail'), wish: () => look('well', 'wishing', 1).img, tits: () => look('feeder', 'busy', 1).img, stalk: () => cat(0, 'sit', 1), loft: () => look('oak', 'treehouse', 3).img,
   lamps: () => person(10, false, 'side', 2, 1, 'pole'), hockey: () => person(8, true, 'side', 2, 1, 'hockey'), inn: () => look('inn', 'built', 1).img, open: () => look('store', 'built', 1).img, ski: () => person(4, false, 'skiside', 0, 1),
   bread: () => person(2, false, 'side', 2, 1, 'loaf'), forge: () => look('smithy', 'built', 1).img, market: () => stall(0), sledding: () => sled(1), spill: () => person(7, true, 'lie', 0, 1),
+  word: () => person(5, true, 'side', 2, 1), ownrun: () => sled(-1), ownman: () => look('snowman', 'fresh', 1).img, lenthand: () => person(5, true, 'scoop', 0, 1),
   notice: () => look('board', 'pinned', 1, 2).img, sent: () => person(5, false, 'side', 2, 1, 'paper'), trade: () => person(5, false, 'front', 2, 1, null, 'baker'), midwinter: () => person(3, false, 'side', 2, 1, 'lantern'),
   fireworks: () => { const c = mk(15, 15), g = c.getContext('2d'); for (let k = 0; k < 12; k++) { const a = k / 12 * 6.283; for (const [r, col] of [[3, '#ffffff'], [5, '#ffd678'], [7, '#ff7a6e']]) R(g, 7 + Math.round(Math.cos(a) * r), 7 + Math.round(Math.sin(a) * r), 1, 1, col); } return c; }
 };
@@ -3256,14 +3312,83 @@ const scene3 = {
   lights(t) { gatherLights(t); return lightsNow; },
   sky,
   cell: (x, y) => cellOf(x, y), block: i => blockG[i], soft: i => softG[i], inWall, onHill: (h, x, y) => onHill(h, x, y),
-  poke: (x, y) => poke(x, y, true),
+  poke: (x, y, flat = true) => poke(x, y, true, !flat),
   personAt: (x, y) => personAt(x, y), person, hook: (it, tx) => hook(it, tx), lightSets: LIGHT_SETS,
   tread: (m, ox, oy) => tread(m, ox, oy), route: (m, x, y) => routeTo(m, x, y),
   owned, say: (t, ms) => say(t, ms), Snd,
+  // what whoever is out walking can do besides walk and touch (src/walk/walker.js): sled, roll up a snowman, dig out a path
+  faceAt: (x, y) => faceAt(x, y), speak, moment, earn, pan,
+  bits: () => bits, plops: () => plops, balls: () => folk.balls,
+  burst: (x, y, n) => burst(x, y, n),
+  throwSnow(x, y, dx, dy) { if (!still) for (let i = 0; i < 9; i++) bits.push({ x: x + dx * 3, y, vx: dx * (18 + rand() * 26), vy: dy * (9 + rand() * 13) - 22 - rand() * 20, end: y + 4 + rand() * 4 + dy * 8 }); },
+  // how much snow lies on the laid path within r of a spot (none, where no path is)
+  driftAt(x, y, r) {
+    let n = 0;
+    for (let gy = Math.floor((y - r) / CELL); gy <= (y + r) / CELL; gy++) for (let gx = Math.floor((x - r) / CELL); gx <= (x + r) / CELL; gx++) {
+      const i = gy * GW + gx;
+      if (gx >= 0 && gy >= 0 && gx < GW && gy < GH && pathG[i] && drift[i] > 0.25 && Math.hypot(gx * CELL + 2 - x, gy * CELL + 2 - y) <= r) n += drift[i];
+    }
+    return n;
+  },
+  digOut(x, y, r) { dirty = true; return digOut(x, y, r); },
+  // somebody digging their own path close by stops to say so (now and then: not at every shovelful)
+  helped(me) {
+    const v = people.find(v => !v.hide && v.c.digger === v && !(v.greet > 0) && Math.hypot(v.x - me.x, (v.y - me.y) * 1.3) < 70);
+    if (!v || clock - (v.thanked ?? -999) < 25) return;
+    v.thanked = clock; v.chat = me; v.lob = false; v.waves = 0.9; v.greet = 1.7;
+    Snd.murmur(pan(v.x), v.who);
+    speak(v, ['Many hands.', 'Thank you!', 'That is the worst of it.'][Math.floor(rand() * 3)], 2.4, 0.2);
+    moment('lenthand', v.x, v.y - 16, 'You and ' + v.name + ' are digging out the path.');
+  },
+  // open snow: nothing laid, built, frozen or heaped there
+  openSnow: (x, y) => { const i = cellOf(x, y); return x > 6 && y > 8 && x < WW - 6 && y < WH - 4 && !blockG[i] && !pathG[i]; },
+  pack(x, y, amt) { addWear(x, y, amt); },
+  runners: (m, ox, oy) => skiTrack(m, ox, oy),
+  ran(hl) { hl.uses++; hl.idle = 0; dirty = true; },
+  // a snowman of your own: '' if one could stand there, or why not
+  snowmanAt: (x, y) => counts.snowman >= cap('snowman') ? 'The clearing has snowmen enough.' : !onLand('snowman', x, y) ? 'That is past the stakes.' : !canPlace('snowman', x, y) || onPath(x, y - 1, 5) ? 'There is no room just here.' : '',
+  makeSnowman(x, y) {
+    x = Math.round(x); y = Math.round(y);
+    if (counts.snowman >= cap('snowman') || !canPlace('snowman', x, y)) return null;
+    const it = makeItem('snowman', x, y, seedN++, still ? -9 : clock);
+    burst(x, y, 6); Snd.place('snowman', pan(x));
+    changed(); dirty = true;
+    return it;
+  },
+  snowmenFull: () => counts.snowman >= cap('snowman'),
   start: () => ({ x: (bb.x0 + bb.x1) / 2, y: (bb.y0 + bb.y1) / 2 + 30 }),
   view2d: () => ({ x: cam.x + LW / 2, y: cam.y + LH / 2, LW, LH, PX: basePX }),     // (the 3D view's pixels follow the usual size, not the zoom)
   lookAt(x, y) { cam.x = x - LW / 2; cam.y = y - LH / 2; clampCam(); }
 };
+// whoever is out walking, while you are: so that people can turn to them, and children know where to aim
+function walkerNow() { return walking && !following && walk ? walk.me : null; }
+// Somebody you pass close by, out on their way somewhere, may say hello first: more readily once you have spoken.
+let hailed = -99;
+function passingBy() {
+  const me = walkerNow();
+  if (!me || clock - hailed < 7 || walk.busy() || says.some(s => s.e === me)) return;      // (not while you are in the middle of a word with somebody else)
+  for (const v of people) {
+    if (!folk.mayStop(v) || Math.hypot(v.x - me.x, (v.y - me.y) * 1.6) > 12 || clock - (v.spoke ?? -999) < (v.met ? 70 : 110) || (!v.met && v.who % 3 === 0)) continue;
+    hailed = clock;
+    const w = folk.words(v);
+    v.chat = me; v.lob = false; v.thrown = false; v.bubble = 0; v.waves = 0.8; v.greet = 1.9; v.turn = 1;
+    Snd.murmur(pan(v.x), v.who);
+    speak(v, w.say, 2.2); speak(me, 'Hello!', 1.5, 0.7);
+    say(called(v) + '.', 2600);
+    return;
+  }
+}
+// the one thing there is to do where the walker stands, on a button, for a finger (E does the same)
+const btnDo = $('walk-do');
+let doKey = '';
+function showDo() {
+  const o = walkerNow() ? walk.offer() : null, key = o ? o.label : '';
+  if (key === doKey) return;
+  doKey = key;
+  btnDo.hidden = !o;
+  if (o) btnDo.textContent = o.label;
+}
+btnDo.addEventListener('click', () => { if (walkerNow()) { walk.act(); walkCv.focus(); } });
 // With `follow` (somebody to follow), it is Watch going down for a while: nothing is said, Watch goes on, and nobody
 // is steered.
 async function walkOn(yes, follow = null) {
@@ -3284,6 +3409,7 @@ async function walkOn(yes, follow = null) {
   document.body.classList.toggle('walking', yes);
   btnWalk.setAttribute('aria-pressed', String(yes && !following));
   held.clear(); cur.on = false; drag = null; stringing = null;
+  hush();
   if (yes) { walk.enter({ follow }); if (!follow) { walkCv.focus(); say('Out for a walk.', 2500); } }
   else { walk.leave(); cv.focus(); if (!was) say('Back above the clearing.', 3000); }
 }
@@ -3320,6 +3446,10 @@ if (import.meta.env.DEV) window.diorama = {
   // walk in 3D (true), come back up (false); with no answer, where the walker is and what the 3D view is doing
   walk: async yes => { if (yes !== undefined) await walkOn(!!yes); return walk && walking ? walk.info() : null; },
   stroll: () => kiosk.strollSoon(),                     // while watching: go down and follow somebody at the next chance
+  // out walking, for a script: stop the page's own frames (hold), and run the scene and the walker by hand, every step
+  // of it, drawing only the last (so that what a picture shows is what the numbers say, however slowly 3D is drawn)
+  hold(yes) { heldStill = !!yes; },
+  walkStep(secs) { const dt = 1 / 30; for (let t = 0; t < secs; t += dt) { if (playing) passTime(dt); update(dt); walk.frame(dt, dt, t + dt >= secs); passingBy(); } showSays(); showDo(); hud(); setStatus(performance.now() > sayUntil ? hint() : sayText); },
   get walk3d() { return walk; },
   // where a world pixel is on the page right now, in CSS pixels
   toPage(x, y) { const r = cv.getBoundingClientRect(); return [r.left + (x - camX + 0.5) * PX, r.top + (y - camY + 0.5) * PX]; },
@@ -3369,8 +3499,9 @@ function passTime(dt) {
   time += dt * (fireSlow() || wonders.slow() || folk.slow() || sleigh.slow() || (time > 22.6 || time < 6 ? 0.4 : 0.07));      // the night waits while something is going on in it
   if (time >= 24) { time -= 24; sky.day++; showMid(); }
 }
-let last = performance.now(), lastSave = last;
+let last = performance.now(), lastSave = last, heldStill = false;
 function frame(now) {
+  if (heldStill) { last = now; requestAnimationFrame(frame); return; }
   // (never less than nothing: the first frame after a load can be stamped earlier than the moment the page finished
   // starting, and a clock run backwards below zero gave whoever stepped out of a door just then a walking frame of -1)
   const real = Math.max(0, (now - last) / 1000), dt = Math.min(0.05, real);
@@ -3387,7 +3518,8 @@ function frame(now) {
   update(dt);
   kiosk.update(dt);
   showOn(Math.min(1, real));                            // by the clock on the wall: a slow screen starts over no later than a quick one
-  if (walking) walk.frame(dt, real); else render();
+  if (walking) { walk.frame(dt, real); passingBy(); } else render();
+  showSays(); showDo();
   hud();
   const who = cur.on && !drag && !watching && !walking ? personAt(wx(), wy()) || sleigh.who(wx(), wy()) : null;      // point at someone to see what they are up to
   if (who && who.doing) setStatus(called(who) + ', ' + who.doing + '.');

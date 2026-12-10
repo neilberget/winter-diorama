@@ -448,6 +448,22 @@ export const hay = k => oneOf('hay' + k, 1, () => sprite([
 ][k], { y: '#d9b860', Y: '#b9953f', l: '#ecd589' }));
 // A sled, seen from the side, and the rope goes on when it is drawn.
 export const sled = dir => oneOf('sled', dir, () => sprite(['.........r', 'bbbbbbbb.r', '.b....b.r.', 'rrrrrrrrr.'], { b: '#b08a68', r: '#a8443f' }));
+// and from one end, as whoever is walking in 3D sees their own when it is going straight away from them
+export const sledEnd = () => oneOf('sledEnd', 1, () => sprite(['bbbbbbb', 'r.....r'], { b: '#b08a68', r: '#a8443f' }));
+// A ball of snow r pixels in radius, lit from the upper left: what somebody out walking rolls up for a snowman.
+export const snowBall = r => oneOf('ball' + r, 1, () => {
+  const n = r * 2 + 1, c = mk(n, n), g = c.getContext('2d');
+  for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) {
+    if (x * x + y * y > (r + 0.4) * (r + 0.4)) continue;
+    const k = (-x * 0.5 - y * 0.8) / Math.max(1, r);
+    R(g, x + r, y + r, 1, 1, k > -0.15 ? '#f8fbff' : k > -0.62 ? '#cbd9ec' : '#a9bddb');
+  }
+  return c;
+});
+// A snowman as far as it has got: the bottom ball, or two of the three. Seven wide, standing on its bottom row.
+export const snowPile = n => oneOf('pile' + n, 1, () => sprite(n > 1
+  ? ['..WWw..', '.WWWww.', '.WWWwd.', '.WWWww.', 'WWWWwww', 'WWWWwwd', '.WWwwd.']
+  : ['.WWWww.', 'WWWWwww', 'WWWWwwd', '.WWwwd.'], { W: '#f8fbff', w: '#cbd9ec', d: '#a9bddb' }));
 // The horse that brings the sleigh by, in harness: standing, and two frames of a trot. Each world has its own (bay, black, dun or chestnut).
 const COATS = [['#7a4f38', '#5c3a2a', '#2a211d'], ['#45404a', '#2f2b35', '#1c1a20'], ['#b98a52', '#96703f', '#efe2c6'], ['#9a5c3a', '#77442a', '#d9b98a']];
 const HORSE = ['.............e.e...', '............mbbb...', '...........mmbkbb..', '..........mmbb.bbb.', '..........mmbb..bn.', '.t.bbbbccbbbcbb....', 'tt.bbbbbhbbbbgb....', 'tt.bbbbbhbbbbc.....', 't..bBBBBhBBBbb.....'];

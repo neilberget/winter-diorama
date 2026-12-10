@@ -2,6 +2,8 @@
 
 Where the diorama could go next. The list was started from a review on 2026-12-09 (the code, the working notes, a fresh `npm run doings` and the four-hour Watch stills; not played by hand) and a second pass the same day was folded into it. The sounds and music were not part of either review: the owner has heard them and they are great as they are.
 
+The first ideas from somebody who had played it came the same day. The owner's niece went walking in a village ("I love it love it") and asked for four things to do down there: a few words with the people she met, helping to shovel, building a snowman, and sledding. They are in 25, and marked as asked for. All four were built the same day (see "Things to do out walking" in `CLAUDE.md`, and `npm run outing`); what is still on this list from them is said under each.
+
 ## What the review found
 
 - **The player's hand stops early.** Everything added lately (works, shops, the square, the barn, the sleigh) is the village's doing, and the player can only watch. Snowflakes stop mattering too: the dearest plot costs about 400, and a village an hour old has thousands.
@@ -56,7 +58,19 @@ Marked **first** are the four chosen to start with. All four were built on 2026-
 
 ### For the children, in Walk
 
-25. **Things to do down there.** Sled down the hill, throw a snowball, skate, climb onto the sleigh, carry the bread home. Use the same touch that already lets you knock on a door. Drag a sled uphill beside another child and ride down together. Hop off the horse-drawn sleigh at your favorite bend and find the runners' tracks when you go back above.
+25. **Things to do down there.** Sled down the hill (asked for, and built: a sled of your own on any hill, which steers, and jumps where the hill has a jump), throw a snowball, skate, climb onto the sleigh, carry the bread home. Use the same touch that already lets you knock on a door. Drag a sled uphill beside another child and ride down together. Hop off the horse-drawn sleigh at your favorite bend and find the runners' tracks when you go back above.
+
+    **A word in passing** (asked for). Touch someone today and they look up and wave, or throw a snowball if they are seven. Let them say something too: two or three words in a small bubble over their head, about what they are on their way to do or about the day ("Off to the well." "It froze in the night."), and then they go on. A baker says a baker's thing. A child may ask you along to the hill. Two villagers who pass each other could do the same now and then, which is where the ties in 8 would begin, and somebody you have spoken to a few times might wave first.
+
+    Built: four turns of a few words each way, and people who say hello first as you pass. Still to do: a child asking you along, and anything coming of it (nobody remembers you after the page is closed).
+
+    **Help shovel** (asked for). After snow, somebody is out with a shovel digging the path from their door. Walk up to a drifted stretch and touch it, and you dig a shovelful too. Working beside them, the path is open in half the time, and they stop and lean on the shovel to thank you. The same for a well that has frozen (19), or a load for whatever the village is building.
+
+    Built: the shovel, and the thanks. Still to do: the path being open in half the time (they dig as they did), the well, and the load.
+
+    **Build a snowman** (asked for). Out on open snow, roll a ball: it grows as you push it and leaves a bare track behind. Three of them, and it is a snowman where you left it, there when you go back above, and one of the walking kind like any other. A child who sees you at it comes over to help, and brings the hat.
+
+    Built: the three balls and the snowman. Still to do: the child and the hat.
 
     **The lost red mitten** would make a good first errand. It's already under the snow. Give one child its mate. You can work out who lost it by sight, hand it back, and recognize that child by both red mittens on the sledding hill the next morning.
 

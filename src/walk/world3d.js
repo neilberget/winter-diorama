@@ -8,8 +8,8 @@
 // is a model; everything else, and everyone, is its own 2D picture stood upright and turned to face you, as figures in a
 // paper theatre are. They are lit the way the ground is, so they sit in the same light.
 import * as THREE from 'three';
-import { tex, DZ } from './kit.js';
-import { look } from '../sprites.js';
+import { tex, lambert, DZ } from './kit.js';
+import { look, sled, sledEnd } from '../sprites.js';
 import { modelFor, hasModel } from './models.js';
 import { makeWalker } from './walker.js';
 
@@ -215,7 +215,7 @@ export function makeWorld3D(G, canvas) {
     r.px = e.x; r.py = e.y;
     if (d > 0.05 && d < 20) { r.fx = r.fx * 0.6 + dx / d * 0.4; r.fy = r.fy * 0.6 + dy / d * 0.4; r.moving = now; }
     let img = e.img, ax = e.ax, ay = e.ay, mirror = false;
-    if (kind === 'person' && e.pose && (e.pose === 'front' || e.pose === 'back' || e.pose === 'side')) {
+    if (kind === 'person' && !e.asIs && e.pose && (e.pose === 'front' || e.pose === 'back' || e.pose === 'side')) {
       // what way are they facing on the map? the way they are going, or, standing, the way the 2D picture has them
       let fx = r.fx, fy = r.fy;
       if (now - (r.moving || -9) > 0.4) { fx = e.pose === 'side' ? e.dir : 0; fy = e.pose === 'front' ? 1 : e.pose === 'back' ? -1 : 0; }
@@ -238,6 +238,82 @@ export function makeWorld3D(G, canvas) {
     blobFor(r, kind === 'person' ? 2.6 : kind === 'beast' ? Math.max(3, (img.width >> 1) - 1) : 0);
     if (r.blob) { r.blob.position.set(e.x, h + 0.06, gy * DZ - 1); r.blob.visible = !e.z && !h; }
     r.seen = frameNo;
+  }
+
+  /* ---------- what people have with them: a sled on its rope, a ball of snow, snow in the air, a word ---------- */
+  // None of these is an entity of the scene's own: the view from above draws them as part of whoever has them. Here each
+  // gets a stand-in, kept for as long as the thing it stands for is the same object.
+  const proxies = new WeakMap();
+  function thing(key, img, ax, ay, x, y, z, real, toCam = 0) {
+    let e = proxies.get(key);
+    if (!e) proxies.set(key, e = { thing: true });
+    e.img = img; e.ax = ax; e.ay = ay; e.x = x; e.y = y; e.z = z; e.walker = real;
+    placeMover(e, 'thing', now);
+    if (toCam) { const r = recs.get(e); r.holder.position.x += Math.sin(yaw) * toCam; r.holder.position.z += Math.cos(yaw) * toCam; }
+  }
+  const sub = (o, k) => o['_' + k] || (o['_' + k] = {});      // a key of its own for a part of something
+  // balls of snow are round, as a snowman's are: one sphere, used for all of them
+  const orbGeo = new THREE.SphereGeometry(1, 10, 8), orbMat = lambert('#f8fbff'), orbs = new Map();
+  function orb(key, x, gy, up, r) {
+    let m = orbs.get(key);
+    if (!m) { m = new THREE.Mesh(orbGeo, orbMat); m.castShadow = true; m.receiveShadow = true; scene.add(m); orbs.set(key, m); }
+    m.position.set(x, heightAt(x, gy) + up, gy * DZ); m.scale.setScalar(r);
+    m.userData.seen = frameNo;
+  }
+  const ropeMat = new THREE.LineBasicMaterial({ color: new THREE.Color().setStyle('#6f5340', SRGB) }), ropes = [];
+  let ropeN = 0;
+  function rope(ax, ay, az, bx, by, bz) {
+    let l = ropes[ropeN++];
+    if (!l) { l = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3)), ropeMat); l.frustumCulled = false; scene.add(l); ropes.push(l); }
+    const p = l.geometry.attributes.position;
+    p.setXYZ(0, ax, ay, az); p.setXYZ(1, bx, by, bz); p.needsUpdate = true;
+    l.visible = true;
+  }
+  const dotsImg = (() => {                                // somebody saying something to somebody else: the bubble the view from above has
+    const c = document.createElement('canvas'); c.width = 8; c.height = 7;
+    const g = c.getContext('2d');
+    g.fillStyle = '#f4f8fd'; g.fillRect(0, 1, 8, 4); g.fillRect(1, 0, 6, 6); g.fillRect(2, 6, 2, 1);
+    g.fillStyle = '#5a6ea6'; for (let k = 0; k < 3; k++) g.fillRect(1 + k * 2, 2, 1, 1);
+    return c;
+  })();
+  function gear(e) {
+    const real = !!e.walker, gy = real ? e.y : standing(e.x, e.y);
+    if (e.tow) {                                          // a sled dragged along behind (seen end on, when it is going straight away or coming straight at you)
+      const s = e.tow, sy = real ? s.y : standing(s.x, s.y), dx = e.x - s.x, dz = (gy - sy) * DZ, away = dx * camF.x + dz * camF.y, right = dx * camR.x + dz * camR.y;
+      const end = Math.abs(away) > Math.abs(right) * 1.6, dir = right < 0 ? -1 : 1;
+      thing(s, end ? sledEnd() : sled(dir), end ? 3 : 5, end ? 2 : 4, s.x, s.y, 0, real);
+      const l = Math.hypot(dx, dz) || 1;
+      rope(s.x + dx / l * 4, heightAt(s.x, sy) + 2, sy * DZ + dz / l * 4, e.x, heightAt(e.x, gy) + 5, gy * DZ);
+    }
+    if (e.sled) {                                         // and under whoever is on one
+      const s = e.sled, dir = real ? s.dir : (s.dir * camR.x < 0 ? -1 : 1);
+      thing(sub(e, 'sled'), s.end ? sledEnd() : sled(dir), s.end ? 3 : 5, s.end ? 2 : 4, e.x, e.y, s.lift || 0, real, 0.7);
+    }
+    if (e.prop) { const p = e.prop, r = p.s || p.r * 0.9, py = real ? p.y : standing(p.x, p.y); orb(p, p.x, py, r * 0.92, r); }
+    if (e.bubble > 0) thing(sub(e, 'dots'), dotsImg, 4, 7, e.x, e.y, (e.z || 0) + (e.kid ? 13 : 15), real);
+  }
+  // snow in the air: kicked up, shovelled, shaken off a tree. The scene keeps these as points on the picture from above
+  // (a height folded into y, and the y they will land at), which is turned back into a place and a height here.
+  const NBIT = 600, bitPos = new Float32Array(NBIT * 3), bitGeo = new THREE.BufferGeometry();
+  bitGeo.setAttribute('position', new THREE.BufferAttribute(bitPos, 3));
+  const bitMat = new THREE.PointsMaterial({ color: 0xffffff, size: 1, sizeAttenuation: false, fog: true });
+  const bitPts = new THREE.Points(bitGeo, bitMat);
+  bitPts.frustumCulled = false;
+  scene.add(bitPts);
+  function loose() {
+    let n = 0;
+    for (const list of [G.bits(), G.plops()]) for (const p of list) {
+      if (n >= NBIT || p.c) continue;
+      bitPos[n * 3] = p.x; bitPos[n * 3 + 1] = heightAt(p.x, p.end) + Math.max(0, p.end - p.y); bitPos[n * 3 + 2] = p.end * DZ;
+      n++;
+    }
+    bitGeo.setDrawRange(0, n);
+    bitGeo.attributes.position.needsUpdate = true;
+    bitMat.color.copy(scene.fog.color).multiplyScalar(1.12);
+    for (const b of G.balls()) {                          // and snowballs on their way to somebody
+      const x = b.x0 + (b.x1 - b.x0) * b.t, y = b.y0 + 6 + (b.y1 + 4 - b.y0 - 6) * b.t;
+      orb(b, x, y, 5 + Math.sin(b.t * Math.PI) * 9, 0.9);
+    }
   }
 
   // Past the edge of the map, a ring of woods, so the world ends in trees and not at the edge of a rectangle.
@@ -325,7 +401,7 @@ export function makeWorld3D(G, canvas) {
   // nobody is steered, and the walker stays wherever they were (if anyone ever went for a walk at all).
   let follow = null, snap = false;
   const walker = makeWalker(G, { DZ });
-  const target = new THREE.Vector3();
+  const target = new THREE.Vector3(), v3 = new THREE.Vector3();
   function trail(dt) {
     const e = follow, gy = standing(e.x, e.y), tx = e.x, ty = heightAt(e.x, gy) + 8 + (e.z || 0), tz = gy * DZ;
     const k = snap ? 1 : Math.min(1, dt * 2.5);      // eased, so a change of subject is a pan and not a cut, and steps of a whole pixel do not judder
@@ -405,6 +481,8 @@ export function makeWorld3D(G, canvas) {
     for (const h of hits) {
       if (h.object === ground || h.object === beyond) break;
       const e = [...recs.entries()].find(([, r]) => { let o = h.object; while (o) { if (o === r.holder) return true; o = o.parent; } return false; });
+      if (e && e[0].thing) continue;
+      if (e && e[0] === walker.me) { walker.touch(); return; }
       if (e && e[0] !== walker.me) { walker.goTo(e[0].x, e[0].walker === undefined && e[0].pose ? standing(e[0].x, e[0].y) : e[0].y + 2, e[0]); return; }
     }
     const t = ray.ray.direction.y < -0.001 ? -ray.ray.origin.y / ray.ray.direction.y : -1;
@@ -501,7 +579,7 @@ export function makeWorld3D(G, canvas) {
 
   /* ---------- every frame ---------- */
   let on = false, fps = 0, lastNow = 0, lit = { t: 0, dark: 0, L: 0 };
-  function frame(dt) {
+  function frame(dt, wall, draw = true) {                  // (draw: false runs a step without the picture, for a script in a hurry)
     now += dt; frameNo++;
     fit();
     if (!follow) walker.update(dt, keys, yaw, dragging);
@@ -510,14 +588,20 @@ export function makeWorld3D(G, canvas) {
     lit = light(t);
     paintGround(now, G.groundStamp() !== groundKey);
     for (const it of G.items()) if (!it.away && (!it.flat || hasModel(it.type))) placeItem(it);
-    for (const v of G.people()) if (!v.hide) placeMover(v, 'person', now);
+    ropeN = 0;
+    for (const v of G.people()) if (!v.hide) { placeMover(v, 'person', now); gear(v); }
     for (const o of G.dogs()) if (!o.hide) placeMover(o, 'beast', now);
     for (const o of G.cats()) if (!o.hide) placeMover(o, 'beast', now);
     for (const o of G.herd()) if (o.lag <= 0) placeMover(o, 'beast', now);
     const fox = G.fox();
     if (fox) placeMover(fox, 'beast', now);
     for (const o of G.others()) if (o.img) placeMover(o, o.who !== undefined && o.pose ? 'person' : o.dir ? 'beast' : 'thing', now);
-    if (!follow) placeMover(walker.me, 'person', now);
+    if (!follow) { placeMover(walker.me, 'person', now); gear(walker.me); }
+    const pl = walker.pile();                             // a snowman as far as it has got
+    if (pl) { orb(pl, pl.x, pl.y, 3.1, 3.5); if (pl.n > 1) orb(sub(pl, 'two'), pl.x, pl.y, 6.5, 2.4); }
+    loose();
+    for (let i = ropeN; i < ropes.length; i++) ropes[i].visible = false;
+    for (const [k, m] of orbs) if (m.userData.seen !== frameNo) { scene.remove(m); orbs.delete(k); }
     for (const b of backdrop) if (b.userData.card) b.rotation.y = yaw;
     for (const [e, r] of recs) {
       if (r.seen !== frameNo) drop(e);
@@ -527,7 +611,7 @@ export function makeWorld3D(G, canvas) {
     buildSome(on ? 6 : 0);
     snow(t);
     sun.shadow.camera.updateProjectionMatrix();
-    renderer.render(scene, camera);
+    if (draw) renderer.render(scene, camera);
     const real = performance.now();
     if (lastNow) fps = fps * 0.95 + 1000 / Math.max(1, real - lastNow) * 0.05;
     lastNow = real;
@@ -546,8 +630,19 @@ export function makeWorld3D(G, canvas) {
     },
     leave() {
       on = false; keys.clear();
-      if (follow) G.lookAt(follow.x, follow.y - 10); else G.lookAt(walker.x, walker.y - 10);
+      if (follow) G.lookAt(follow.x, follow.y - 10); else { walker.leave(); G.lookAt(walker.x, walker.y - 10); }
       follow = null;
+    },
+    // what there is to do where the walker stands (a label for the button), doing it, and a line about it
+    offer: () => walker.offer(), act: () => walker.touch(), hint: () => walker.hint(), busy: () => walker.busy(), pile: () => walker.pile(),
+    state: () => walker.state(), face: (x, y) => walker.turn(x, y), driftBy: (x, y, r) => G.driftAt(x, y, r),
+    // where somebody's head is on the page (null if it is out of the picture): for the words over it
+    project(e, up = 13) {
+      const gy = e.walker ? e.y : standing(e.x, e.y);
+      v3.set(e.x, heightAt(e.x, gy) + (e.z || 0) + up, gy * DZ).project(camera);
+      if (v3.z > 1 || Math.abs(v3.x) > 1.05 || Math.abs(v3.y) > 1.05) return null;
+      const b = canvas.getBoundingClientRect();
+      return [b.left + (v3.x + 1) / 2 * b.width, b.top + (1 - v3.y) / 2 * b.height];
     },
     // follow somebody else (eased over to them)
     follow(e) { if (e) follow = e; },

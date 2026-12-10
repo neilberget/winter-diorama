@@ -1921,6 +1921,50 @@ export function makeFolk(W) {
     });
   }
 
+  /* ---------- a word with whoever stops by them ---------- */
+  // What somebody says comes a few words at a time, a turn for each touch: hello, then what they are about, then
+  // something of the day or of their calling, then goodbye. A minute without a word and it begins again. `ask` is your
+  // half of it, for when you are down there to say it (walking, in the 3D view).
+  const ABOUT = [
+    [/well|water/, ['Water first.', 'Mind the pail.']], [/firewood|felling|splitting/, ['Wood for the fire.', 'It burns quicker than it grows.']],
+    [/bakery|bread/, ['Bread, while it is warm.', 'You can smell it from here.']], [/the hill|sled/, ['The hill is fast today.', 'Race you down!']],
+    [/skat|hockey|lacing/, ['The ice is holding.', 'Watch this.']], [/snowman/, ['He wants a hat.']], [/animals/, ['They will not feed themselves.']],
+    [/bird/, ['Seed for the small birds.']], [/lamps|lantern/, ['The lamps want lighting.']], [/midwinter/, ['For midwinter.']], [/digging/, ['It all came down in the night.']],
+    [/stroll|some air|walk together/, ['Just out for the air.', 'Nowhere, slowly.']], [/fire/, ['Come and get warm.']], [/home/, ['Home, before my feet go.']],
+    [/notice/, ['Have you read the board?']], [/smith/, ['Listen to that hammer.']], [/spring|sauna|cooling/, ['Hot, then cold. Try it.']], [/wish/, ['I am not telling.']],
+    [/sky|fireworks/, ['Look up.']], [/carol/, ['We only know the one tune.']], [/market/, ['It is market day.']], [/inn/, ['A warm seat at the inn.']], [/dance/, ['There is a dance tonight.']]
+  ];
+  const CALLED_TO = { baker: 'I bake. Up at five, every day.', smith: 'I am the smith. Mind the sparks.', storekeeper: 'I keep the store.', innkeeper: 'I keep the inn. Come by.', lamplighter: 'I light the lamps, at dusk.' };
+  function words(v) {
+    const at = W.clock(), h = W.hour();
+    if (at - (v.spoke ?? -999) > 60) v.turn = 0;
+    v.spoke = at;
+    const turn = v.turn || 0;
+    v.turn = (turn + 1) % 4;
+    if (turn === 0) {
+      v.met = (v.met || 0) + 1;
+      return { turn, ask: 'Hello!', say: v.met > 1 ? (v.kid ? 'You again!' : 'Hello again.') : v.kid ? 'Hi!' : h < 11.5 ? 'Morning.' : h < 17 ? 'Afternoon.' : 'Evening.' };
+    }
+    if (turn === 1) {
+      const doing = v.doing || 'out for some air', fit = ABOUT.find(([re]) => re.test(doing));
+      const plain = doing[0].toUpperCase() + doing.slice(1) + '.';
+      return { turn, ask: v.kid ? 'What are you doing?' : 'Where are you off to?', say: fit && rand() < 0.5 ? pick(fit[1]) : plain };
+    }
+    if (turn === 2) {
+      const mid = W.mid().to;
+      if (W.storm() > 0.5) return { turn, ask: 'Some weather!', say: 'No day to be out.' };
+      if (mid >= 0 && mid <= 3 && rand() < 0.6) return { turn, ask: 'Is it midwinter yet?', say: mid === 0 ? 'Tonight! Bring a lantern.' : mid === 1 ? 'Tomorrow night.' : mid + ' more days.' };
+      if (v.trade && CALLED_TO[v.trade] && rand() < 0.7) return { turn, ask: 'What do you do?', say: CALLED_TO[v.trade] };
+      if (W.snowing() > 0.3) return { turn, ask: 'It is snowing!', say: pick(['More on the way.', 'The paths will want digging.']) };
+      if (v.kid) return { turn, ask: 'Want to play?', say: pick(['Bet you cannot catch me.', 'Can you make a snowman?', W.count('hill') ? 'Race you to the hill!' : 'I wish we had a hill.']) };
+      if (h > 18.4 || h < 6.2) return { turn, ask: 'It is late!', say: pick(['Mind the dark.', 'The lamps help.']) };
+      return { turn, ask: 'Cold today!', say: pick(['Cold enough.', 'Good snow, though.', 'It will freeze tonight.']) };
+    }
+    return { turn, ask: 'Bye!', say: v.kid ? 'Bye!' : pick(['Mind how you go.', 'I must get on.']) };
+  }
+  // might they stop a moment, if you came by? (not with their hands full, in a hurry, or in the middle of something)
+  const mayStop = v => !v.hide && v.walking && !(v.greet > 0) && !v.rite && !v.riding && !v.sled && !v.ski && !v.tow && !v.haste && v.held !== 'log' && !v.bath && !v.ice && !(v.wait > 0);
+
   /* ---------- each frame ---------- */
   function update(dt) {
     const all = W.people();
@@ -1933,9 +1977,14 @@ export function makeFolk(W) {
       if (v.greet > 0 && !v.hide) {
         v.greet -= dt;
         if (v.bath || v.ice || v.riding) v.gen.next();
-        else if (v.kid && v.greet > 1.1) pose(v, 'bend', 0);
-        else if (v.kid) { if (!v.thrown) { v.thrown = true; W.atYou(v); } pose(v, 'throw', v.greet > 0.8 ? 0 : 1); }
-        else pose(v, Math.floor(W.clock() * 5) % 2 ? 'up' : 'front', Math.floor(W.clock() * 5) % 2 ? 0 : 2);
+        else if (v.lob && v.greet > 1.1) pose(v, 'bend', 0);
+        else if (v.lob) {                                  // (at whoever is out walking, if you are down there; else at you, up here)
+          if (!v.thrown) { v.thrown = true; const m = W.walker(); if (m) { lookAt(v, m); toss(v, m, 4); } else W.atYou(v); }
+          pose(v, 'throw', v.greet > 0.8 ? 0 : 1);
+        } else if (v.chat && !(v.waves > 0)) {             // a word with somebody: stood facing them
+          const dx = v.chat.x - v.x, dy = (v.chat.y - v.y) * 2;
+          if (Math.abs(dy) > Math.abs(dx) * 1.1) pose(v, dy < 0 ? 'back' : 'front', 2); else { v.dir = dx < 0 ? -1 : 1; pose(v, 'side', 2); }
+        } else { v.waves -= dt; pose(v, Math.floor(W.clock() * 5) % 2 ? 'up' : 'front', Math.floor(W.clock() * 5) % 2 ? 0 : 2); }
         continue;
       }
       v.gen.next();
@@ -1983,6 +2032,6 @@ export function makeFolk(W) {
   }
 
   // the evening waits for midwinter, for carol singers, and for a dance
-  return { update, settle, leave, balls, doorOf, asleep, knock, sleighCall, send, rite: () => rite,
+  return { update, settle, leave, balls, doorOf, asleep, knock, sleighCall, send, words, mayStop, rite: () => rite,
     slow: () => rite ? (rite.stage === 'muster' ? 0.02 : 0.011) : carol && W.hour() > 17 ? 0.035 : dancing && W.hour() > 17 ? 0.022 : 0 };
 }

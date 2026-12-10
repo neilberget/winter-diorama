@@ -565,10 +565,12 @@ function gifts(it) {
 const TORCH_MAT = glowing('#ffd98a'), TORCH_C = new THREE.Color().setStyle('#ffd98a', SRGB), TORCH_D = new THREE.Color().setStyle('#c9a067', SRGB);
 function hill(it) {
   if (it.form === 'fresh') return null;
-  const m = shared('hill:' + (it.form === 'lit' ? 'lit' : 'run'), () => {
+  const m = shared('hill:' + (it.form === 'lit' ? 'lit' : it.form === 'jump' ? 'jump' : 'run'), () => {
     const b = parts(), hy = (gx, gy) => hillAt(gx, gy) - HH;
     b.box(-5, hy(-5, -1) - 0.5, -2, 1, 6.5, 1, '#6f5340').box(-3, hy(-5, -1) + 3.5, -2, 3, 2, 0.6, '#c2483c').box(-3.5, hy(-5, -1) + 3, -2, 1, 0.6, 0.6, '#9c3434');
     if (it.form === 'lit') for (const [gx, gy] of HILL_TORCH) b.box(gx, hy(gx, gy) - 0.5, gy * DZ, 1, 5, 1, '#4a3d38');
+    // a jump: a bump of packed snow across the foot of the near side, stepped up toward its lip
+    if (it.form === 'jump') b.box(0, hy(0, 14.5) - 0.4, 14.5 * DZ, 12, 1.4, 3, { s: '#c4d4ea', t: '#f6f9fe' }).box(0, hy(0, 16) - 0.4, 16 * DZ, 13, 2.6, 3, { s: '#b9cbe6', t: '#ffffff' });
     return b;
   });
   if (it.form !== 'lit') return m;
