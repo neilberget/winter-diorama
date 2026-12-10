@@ -224,12 +224,16 @@ export function makeKiosk(G) {
   // A house goes on the next of the plan's lots that there is the land for, which is what makes rows of them. Only
   // when there is no lot left (a scene somebody else began, say) is one found a place the old way: near the others,
   // with a yard of its own.
+  // (Where the land has a shape, a lot may lie across a bank: then the house goes as near it as the ground is level
+  // enough, up to a house's width along the way.)
+  const NUDGE = [[0, 0], [-3, 0], [3, 0], [0, -3], [-6, -2], [6, -2]];
+  for (const dx of [8, 16, 24, 32]) for (const dy of [0, -6, 6, -12, 12]) NUDGE.push([-dx, dy], [dx, dy]);
   function cabinSpot() {
     const P = plan();
     let wait = false;
     for (const l of P.lots) {
       if (taken(l)) continue;
-      for (const [dx, dy] of [[0, 0], [-3, 0], [3, 0], [0, -3], [-6, -2], [6, -2]]) if (G.canPlace('cabin', l.x + dx, l.y + dy) && fair('cabin', l.x + dx, l.y + dy, true)) return { x: l.x + dx, y: l.y + dy };
+      for (const [dx, dy] of G.land.on ? NUDGE : NUDGE.slice(0, 6)) if (G.canPlace('cabin', l.x + dx, l.y + dy) && fair('cabin', l.x + dx, l.y + dy, true)) return { x: l.x + dx, y: l.y + dy };
       if ([[-33, -8], [33, -8], [0, -19], [0, 3]].every(([dx, dy]) => G.owned(l.x + dx, l.y + dy))) l.dead = now + 600;      // the land is yours, and something is in the way
       else wait = true;                                  // it wants more land first
     }
@@ -249,8 +253,8 @@ export function makeKiosk(G) {
     return best('pond', anywhere, (x, y) => {
       if (nearest(ponds, x, y) < 180) return null;
       for (const [dx, dy] of [[0, 0], [-40, 0], [40, 0], [0, -20], [0, 20], [-28, 30], [28, 30]]) if (!P.meadow(x + dx, y + dy)) return null;
-      return (homes.length ? -Math.abs(nearest(homes, x, y) - 170) / 80 : 0) + (P.wood(x, y - 36) ? 0.7 : 0) + rand() * 0.8;
-    }, 300);
+      return (homes.length ? -Math.abs(nearest(homes, x, y) - 170) / 80 : 0) + (P.wood(x, y - 36) ? 0.7 : 0) - G.land.h(x, y) / 14 + rand() * 0.8;      // (and water lies in the low ground)
+    }, G.land.on ? 700 : 300);      // (level ground wide enough for one is harder to come by where the land has a shape)
   }
   // A well goes where several doors can reach it, beside a path, and for choice where two ways meet: it is the
   // village's, not one house's.
@@ -278,7 +282,7 @@ export function makeKiosk(G) {
       if (d < 90 || d > 260 || nearest(hills, x, y) < 300 || !G.owned(x, y + 40) || nearest(big, x, y + 34) < 44 || G.onPath(x, y + 30, 8) || P.onWay(x, y + 34, 30, 12)) return null;
       for (const [dx, dy] of [[0, -4], [-36, -4], [36, -4], [0, -30], [0, 18], [0, 40], [-24, 34], [24, 34]]) if (!P.meadow(x + dx, y + dy)) return null;
       return -Math.abs(d - 150) / 70 + (P.wood(x, y - 44) ? 1 : 0) + (P.wood(x - 30, y - 40) ? 0.4 : 0) + (P.wood(x + 30, y - 40) ? 0.4 : 0) + rand() * 0.8;
-    }, 300);
+    }, G.land.on ? 700 : 300);
   }
   const SPOT = { hill: hillSpot, oak: oakSpot, rock: rockSpot, snowman: snowmanSpot, lantern: lanternSpot, cabin: cabinSpot, pond: pondSpot, well: wellSpot, feeder: feederSpot };
 

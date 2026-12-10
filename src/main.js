@@ -17,6 +17,7 @@ import { makeKiosk } from './kiosk.js';
 import { Worlds, makeWorldPanels } from './worlds.js';
 import { makeCard } from './card.js';
 import { makeIce, BRUSH, BITE, POND_CELLS } from './ice.js';
+import { makeLand, SHAPE } from './land.js';
 
 const $ = id => document.getElementById(id);
 const stage = $('stage'), cv = $('scene'), ctx = cv.getContext('2d');
@@ -134,6 +135,7 @@ let diary = [], put = { d: -1, n: {} };
 const MID_FIRST = 9, MID_EVERY = 12;
 let mid = { day: MID_FIRST, done: -1, last: false, spent: false };
 let worldN = 1 + Math.floor(rand() * 1e6);                // this world's own number: decides what lies under its snow, and which nights are which
+let landKind = SHAPE;                                      // and which shape of land it has (src/land.js): 0 in a world from before there was any, which is flat
 let flakes = 0, best = 0, dirty = false;
 const FIRST_PAID = 10;                                   // how many placements earn a snowflake of their own
 const unlocked = new Set(['pine']);
@@ -179,6 +181,9 @@ const wearC = mk(WW, WH), wearCtx = wearC.getContext('2d');
 const TS = 32, TCOLS = WW / TS, TROWS = WH / TS, stale = new Uint8Array(TCOLS * TROWS);      // tiles of the trail layer waiting to be redrawn
 let wearT = 4;
 const cellOf = (x, y) => clamp(Math.floor(y / CELL), 0, GH - 1) * GW + clamp(Math.floor(x / CELL), 0, GW - 1);
+// The lie of the land (src/land.js): how high the ground is everywhere, made from the world's number once that is known.
+// The plots a world starts with are level.
+const land = makeLand({ WW, WH, CELL, level: [Math.min(...START.map(p => p[0])) * CW, Math.min(...START.map(p => p[1])) * CH, (Math.max(...START.map(p => p[0])) + 1) * CW, (Math.max(...START.map(p => p[1])) + 1) * CH] });
 function setWear(i, w) {
   const was = wear[i];
   wear[i] = w;
@@ -272,19 +277,20 @@ function bakeDusts(max) { for (let i = 0, n = 0; i < staleD.length && n < max; i
 // how fast someone walks here: quickest on a laid path, then a worn trail, slowest in untrodden snow
 function pace(x, y) {
   const i = cellOf(x, y), p = pathG[i] ? 13 - 5 * drift[i] : 8 + 2.8 * Math.min(1, wearAt(x, y) / 1.1);
-  return p * (1 - 0.3 * sky.storm);
+  return p * (1 - 0.3 * sky.storm) * (1 - 0.3 * Math.min(1, land.slope(x, y) / 0.6));      // and slower up or down a bank
 }
 // What a step into a cell costs when planning a walk. Paths are cheap. Snow gets cheaper the more it has been walked
 // on, so a route people take draws others to it and wears in further. Ice and furniture are avoided; cabins are walls.
 const softG = new Uint8Array(GW * GH);                    // 1 = a trunk, a rock, a woodpile: go round it if there is room
 function stepCost(i) {
   if (blockG[i] === 1) return 0;
-  if (softG[i]) return 9;
-  if (pathG[i]) return 1 + 2 * drift[i];
+  const up = land.climb[i];                                // a slope costs more the steeper it is: people go round a bank (a laid path up it is steps cut in the snow)
+  if (softG[i]) return 9 + up;
+  if (pathG[i]) return 1 + 2 * drift[i] + up * 0.12;
   if (blockG[i] === 3) return 0;
   if (blockG[i] === 2) return 6;
   const o = ((i / GW) | 0) * 2 * WGW + (i % GW) * 2, w = Math.max(wear[o], wear[o + 1], wear[o + WGW], wear[o + WGW + 1]);
-  return 3.2 - 1.8 * Math.min(1, w / 1.1);
+  return 3.2 - 1.8 * Math.min(1, w / 1.1) + up;
 }
 // The cost of walking straight from a to b, or Infinity if something is in the way.
 function straightCost(a, b, cost = stepCost) {
@@ -534,14 +540,20 @@ function hud() {
 }
 
 /* ---------- ground ---------- */
-function buildSnow() {
-  const g = snowC.getContext('2d'), im = g.createImageData(WW, WH), d = im.data;
+function buildSnow(to = snowC, flat = false) {
+  const g = to.getContext('2d'), im = g.createImageData(WW, WH), d = im.data;
   const C0 = [234, 241, 249], C1 = [219, 230, 243], C2 = [204, 218, 236], C3 = [248, 251, 255];
+  // Where the land has a shape, the snow is shaded by it, in the tones the hill is painted in (TONE[2] is level snow);
+  // the drifts' own shading is fainter there, so as not to be taken for it.
+  const TONE = [[255, 253, 249], [245, 247, 251], C0, C1, C2, [187, 205, 232], [169, 190, 223]], lit = flat ? null : land.lit();
   for (let y = 0; y < WH; y++) for (let x = 0; x < WW; x++) {
     const n = fbm(x / 46, y / 26), b = bayer(x, y);
     let c = C0;
-    if ((n - 0.42) * 3.2 > b) c = C1;
-    if ((n - 0.62) * 4 > b) c = C2;
+    if (lit) c = TONE[clamp(Math.floor(2 + lit[y * WW + x] + 0.35 * (clamp((n - 0.42) * 3.2, 0, 1) + clamp((n - 0.62) * 4, 0, 1)) + b), 0, 6)];
+    else {
+      if ((n - 0.42) * 3.2 > b) c = C1;
+      if ((n - 0.62) * 4 > b) c = C2;
+    }
     if (n < 0.3 && hash2(x, y) < 0.05) c = C3;
     const i = (y * WW + x) * 4;
     d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255;
@@ -561,10 +573,13 @@ const hazeTile = mk(CW, CH);
   R(g, 0, 0, CW, CH, 'rgba(118,138,184,0.13)');
 }
 function post(g, x, y) { R(g, x, y - 3, 1, 4, '#6f5340'); R(g, x, y - 3, 1, 1, '#a58a6c'); R(g, x + 1, y, 1, 1, SHADE); }
-// (the 3D view has a ground of its own, with real hills in it: so it asks for this one without the pictures of them)
+// (the 3D view has a ground of its own, with real hills in it and the land's real shape: so it asks for this one without
+// the pictures of hills, and on snow that is not shaded for the land)
+let plainC = null;                                        // the snow with no shading of the land in it: made when the 3D view first asks, which lights its own
 function composeGround(g = gndC.getContext('2d'), flat = true) {
   if (flat) groundStamp++;
-  g.drawImage(snowC, 0, 0);
+  if (!flat && land.on && !plainC) buildSnow(plainC = mk(WW, WH), true);
+  g.drawImage(flat || !land.on ? snowC : plainC, 0, 0);
   g.drawImage(pathC, 0, 0);
   ice.bake();
   if (flat) for (const p of hills) g.drawImage(p.img, p.x - p.ax, p.y - p.ay);
@@ -822,8 +837,13 @@ function onLand(type, x, y) {
   const s = SPEC[type], cy = y + s.cy;
   return owned(x - s.rx, cy) && owned(x + s.rx, cy) && owned(x, cy - s.ry) && owned(x, cy + s.ry);
 }
+// How steep the ground under a thing may be, rise over run, where the land has a shape (src/land.js). Whatever has walls,
+// holds water or is laid level wants level ground; a tree, a rock, a lantern or a snowman stands anywhere.
+const LEVEL = { cabin: 0.2, hall: 0.2, sauna: 0.2, barn: 0.2, bakery: 0.2, smithy: 0.2, store: 0.2, inn: 0.2, square: 0.12, pond: 0.12, belfry: 0.2, well: 0.2, hill: 0.3, fire: 0.2, fort: 0.25, woodpile: 0.3, board: 0.3, yule: 0.3 };
+const ICE_LEVEL = LEVEL.pond, STEEP = { cabin: 'A house wants level ground. It is too steep just there.', pond: 'Ice wants level ground.', well: 'A well wants level ground.', hill: 'A hill wants leveller ground to stand on.' };
+const tooSteep = (type, x, y) => LEVEL[type] !== undefined && land.slopeIn(x, y + SPEC[type].cy, SPEC[type].rx, SPEC[type].ry) > LEVEL[type];
 function canPlace(type, x, y, but) {
-  if (!onLand(type, x, y)) return false;
+  if (!onLand(type, x, y) || tooSteep(type, x, y)) return false;
   const s = SPEC[type];
   for (const it of items) {
     if (it === but || it.type === 'pond') continue;        // (ice is asked about by its shape, below)
@@ -854,13 +874,13 @@ function newPond(p) {
   if (items.length > best) { best = items.length; if (best <= FIRST_PAID) earn(1, p.x, p.y - 6, 'placing'); }
 }
 // One stroke of the Pond tool from one spot to the next, or of the shovel through ice. True if anything changed.
-// Ice goes on open snow of yours: not over a path, a hill or the spring, and round whatever stands there (so a tree may
-// be left on an island).
+// Ice goes on open snow of yours: not over a path, a hill or the spring, not on a slope, and round whatever stands there
+// (so a tree may be left on an island).
 function strokeIce(fx, fy, x, y, erase) {
   const R0 = BRUSH[0] * 1.3 + 4, near = erase ? [] : items.filter(it => it.type !== 'pond' && Math.abs(it.x - (fx + x) / 2) < Math.abs(x - fx) / 2 + R0 + SPEC[it.type].rx && Math.abs(it.y + SPEC[it.type].cy - (fy + y) / 2) < Math.abs(y - fy) / 2 + R0 + SPEC[it.type].ry);
   const ok = (px, py) => {
     const gi = cellOf(px, py);
-    if (!owned(px, py) || pathG[gi] || (blockG[gi] && blockG[gi] !== 2)) return false;
+    if (!owned(px, py) || pathG[gi] || (blockG[gi] && blockG[gi] !== 2) || land.steep[gi] > ICE_LEVEL) return false;
     for (const it of near) { const s = SPEC[it.type]; if (((px - it.x) / (s.rx + 2)) ** 2 + ((py - it.y - s.cy) / (s.ry + 1.5)) ** 2 < 1) return false; }
     return true;
   };
@@ -874,7 +894,7 @@ function strokeIce(fx, fy, x, y, erase) {
 // One of the old round ponds, put down whole: what Watch does, which does not paint, and the scripts in tools/.
 function stampPond(x, y, quiet) {
   if (counts.pond >= cap('pond') || ice.cells() + POND_CELLS > iceCap()) { if (!quiet) { Snd.nope(); say(ICE_FULL); } return false; }
-  if (!canPlace('pond', x, y)) { if (!quiet) { Snd.nope(); if (!onLand('pond', x, y)) say('That is past your stakes. A signpost out there sells more land.'); } return false; }
+  if (!canPlace('pond', x, y)) { if (!quiet) { Snd.nope(); if (!onLand('pond', x, y)) say('That is past your stakes. A signpost out there sells more land.'); else if (tooSteep('pond', x, y)) say(STEEP.pond); } return false; }
   ice.stamp(x, y, seedN);
   for (const p of iceSync()) newPond(p);
   return true;
@@ -892,7 +912,7 @@ function tryPlace(x, y, quiet, type = tool, style) {
     return false;
   }
   if (!canPlace(type, x, y)) {
-    if (!quiet) { Snd.nope(); if (!onLand(type, x, y)) say('That is past your stakes. A signpost out there sells more land.'); }
+    if (!quiet) { Snd.nope(); if (!onLand(type, x, y)) say('That is past your stakes. A signpost out there sells more land.'); else if (STEEP[type] && tooSteep(type, x, y)) say(STEEP[type]); }
     return false;
   }
   const first = type === 'cabin' && counts.cabin === 0;
@@ -1287,7 +1307,7 @@ function save() {
   if (closing) return false;                               // a show starting over: its scene is gone, and must stay gone
   try {
     localStorage.setItem(Worlds.key, JSON.stringify({
-      v: 1, flakes, best, seedN, housed, time, seen, world: worldN, shown: Math.round(showFor) || undefined, sky: sky.keep(), wonders: wonders.keep(), sleigh: sleigh.keep(), unlocked: [...unlocked], claimed: [...claimed], posted, granted: [...granted], sent, diary, put: put.d === sky.day ? put : undefined, mid: { day: mid.day, done: mid.done, last: mid.last || undefined, spent: mid.spent || undefined },
+      v: 1, flakes, best, seedN, housed, time, seen, world: worldN, land: landKind || undefined, shown: Math.round(showFor) || undefined, sky: sky.keep(), wonders: wonders.keep(), sleigh: sleigh.keep(), unlocked: [...unlocked], claimed: [...claimed], posted, granted: [...granted], sent, diary, put: put.d === sky.day ? put : undefined, mid: { day: mid.day, done: mid.done, last: mid.last || undefined, spent: mid.spent || undefined },
       // (a cabin adds which design it is and who lives there; a tree its kind, if one was chosen; anything, the lights strung on it, and when, while they are news)
       items: items.map(i => [i.type, i.x, i.y, i.seed, i.form, Math.round(i.age), i.uses, ...(i.type === 'cabin' ? [{ style: i.style, folk: i.folk, toys: i.toys, lights: i.lights || undefined, hung: i.hung }] : i.style !== undefined || i.lights ? [{ style: i.style, lights: i.lights || undefined, hung: i.hung }] : [])]), found: [...found],
       strings: strings.map(s => s.hung === undefined ? [items.indexOf(s.a), items.indexOf(s.b), s.set] : [items.indexOf(s.a), items.indexOf(s.b), s.set, s.hung]),
@@ -1333,6 +1353,8 @@ function load() {
       pathF[r * PGW + c] = pathF[r * PGW + c + 1] = pathF[(r + 1) * PGW + c] = pathF[(r + 1) * PGW + c + 1] = 1;
     }
     if (d.world) worldN = d.world;
+    landKind = d.land | 0;                                 // (a scene from before the land had a shape is flat, as it was)
+    land.shape(worldN, landKind);                          // (before anything that asks where the ground is level: what is buried, for one)
     for (const k in d.posted || {}) if (WISH[k]) posted[k] = String(d.posted[k]);
     for (const k of d.granted || []) granted.add(k);
     for (const k in d.sent || {}) if (SEND[k]) sent[k] = d.sent[k] | 0;
@@ -1581,7 +1603,7 @@ const folk = makeFolk({
   mark: addMark
 });
 const wonders = makeWonders({
-  COLS, ROWS, CW, CH, WW, WH, START, still,
+  COLS, ROWS, CW, CH, WW, WH, START, still, slopeIn: (x, y, rx, ry) => land.slopeIn(x, y, rx, ry),
   world: () => worldN, day: () => sky.day, hour: () => time, clock: () => clock, storm: () => sky.storm, aurora: () => sky.aurora,
   items: () => items, cabins: () => cabins, people: () => people, dogs: () => dogs, ponds: () => ponds, trees: () => trees, fox: () => fox,
   found: k => found.has(k), owned, bounds: () => bb, view: () => ({ x: camX, y: camY, w: LW, h: LH }), pointer: () => cur.on ? { x: wx(), y: wy() } : null,
@@ -1609,7 +1631,7 @@ const sleigh = makeSleigh({
 });
 // The scene building and showing itself (the Watch button): everything it may see and do. It plays by your rules.
 const kiosk = makeKiosk({
-  COLS, ROWS, CW, CH, still,
+  COLS, ROWS, CW, CH, still, land,
   world: () => worldN, hour: () => time, dark: () => lightNow().L, storm: () => sky.storm,
   items: () => items, cabins: () => cabins, ponds: () => ponds, works: () => works, lanterns: () => lanterns, snowmen: () => snowmen, people: () => people, feeders: () => feeders,
   market: () => marketOn(), herd: () => herd, fox: () => fox, visitors: () => wonders.entities(), night: () => wonders.act() === 'walk' || wonders.act() === 'bear', sleigh: () => sleigh.entities()[0] || null,
@@ -2795,7 +2817,7 @@ function render() {
       else if (pathG[cellOf(x, y)]) disc(ctx, Math.round(x / PC) * PC, Math.round(y / PC) * PC, 2, 2, 'rgba(232,96,84,0.5)');
       else if (ice.at(x, y)) disc(ctx, x, y, BITE[0], BITE[1], 'rgba(232,96,84,0.4)');      // the bite it would take out of the ice
     } else if (tool === 'pond') {                           // the brush
-      disc(ctx, x, y, BRUSH[0], BRUSH[1], owned(x, y) && ice.cells() < iceCap() ? 'rgba(137,169,201,0.5)' : 'rgba(232,96,84,0.4)');
+      disc(ctx, x, y, BRUSH[0], BRUSH[1], owned(x, y) && ice.cells() < iceCap() && land.slope(x, y) <= ICE_LEVEL ? 'rgba(137,169,201,0.5)' : 'rgba(232,96,84,0.4)');
     } else if (tool === 'path') {
       const ok = owned(x, y) && !blockG[cellOf(x, y)];
       disc(ctx, Math.round(x / PC) * PC, Math.round(y / PC) * PC, 2, 2, ok ? 'rgba(150,168,204,0.8)' : 'rgba(232,96,84,0.5)');
@@ -3170,7 +3192,7 @@ function act(dragging) {
     if (dragging) { if (full && !cur.full) { cur.full = true; say(ICE_FULL); } return; }
     if (ice.at(x, y)) return;                              // (a stroke may begin out on the ice and go on to the snow)
     Snd.nope();
-    say(!owned(x, y) ? 'That is past your stakes. A signpost out there sells more land.' : full ? ICE_FULL : 'There is no room for ice just there.');
+    say(!owned(x, y) ? 'That is past your stakes. A signpost out there sells more land.' : full ? ICE_FULL : land.slope(x, y) > ICE_LEVEL ? STEEP.pond : 'There is no room for ice just there.');
     return;
   }
   if (!dragging && !canPlace(tool, Math.round(x), Math.round(y)) && poke(x, y, true)) { drag = { mode: 'idle' }; return; }
@@ -3648,7 +3670,7 @@ const scene3 = {
   birds: () => birds, tits: () => tits, strings: () => strings, works: () => works, cabins: () => cabins, hills: () => hills, ponds: () => ponds,
   others: () => [...wonders.entities(), ...sleigh.entities(), ...stock.entities(), ...stalls()],
   ground: { base: gndC, dust: dustC, wear: wearC }, groundStamp: () => groundStamp, sceneStamp: () => sceneStamp,
-  groundWithoutHills: g => composeGround(g, false), hillAt,
+  groundWithoutHills: g => composeGround(g, false), hillAt, land, spec: t => SPEC[t],
   bake() { bakeTrails(6); bakeDusts(6); },
   marks: () => marks, prints: () => prints, tracks: () => tracks,
   light: () => lightNow(), time: () => time, clock: () => clock, sunrise: SUNRISE, sunset: SUNSET, moon: MOON,
@@ -3780,8 +3802,9 @@ walkCv.addEventListener('pointerdown', () => { if (watching) watch(false); });
 window.addEventListener('keydown', ev => { if (walking && ev.key === 'Escape' && !document.pointerLockElement) { ev.preventDefault(); walkOn(false); } });
 
 /* ---------- go ---------- */
-buildSnow();
 if (!load()) for (const [c, r] of START) claimed[r * COLS + c] = 1;
+if (land.n !== worldN || land.kind !== landKind) land.shape(worldN, landKind);
+buildSnow();
 syncPathGrid();
 redrawPaths(0, 0, WW - 1, WH - 1);
 iceSync();
@@ -3870,6 +3893,12 @@ if (import.meta.env.DEV) window.diorama = {
   // whoever is out on the ice just now (and how far out from the bank), where each puck is, and what working out the ice afresh costs, in milliseconds
   skaters: () => people.filter(v => v.ice).map(v => ({ name: v.name, doing: v.doing, x: +v.x.toFixed(1), y: +v.y.toFixed(1), deep: +ice.depth(v.x, v.y).toFixed(1), gap: v.at && v.at.ice ? +ice.gap(v.at, v.x, v.y).toFixed(1) : -1, pond: ponds.indexOf(v.at) })),
   pucks: () => ponds.filter(p => p.puck).map(p => [Math.round(p.puck.x), Math.round(p.puck.y), +ice.depth(p.puck.x, p.puck.y).toFixed(1)]),
+  // the land: which shape it has, how low and high it goes, and at a spot how high it is and how steep
+  land: (x, y) => x === undefined ? { kind: land.kind, lo: +land.lo.toFixed(1), hi: +land.hi.toFixed(1), world: worldN } : { h: +land.h(x, y).toFixed(1), slope: +land.slope(x, y).toFixed(2) },
+  can: (type, x, y) => canPlace(type, x, y), slopeIn: (x, y, rx, ry) => +land.slopeIn(x, y, rx, ry).toFixed(2),
+  // the way somebody would walk from one spot to another, as points; and the milliseconds it takes to make the land and to shade it
+  route: (x0, y0, x1, y1) => [[x0, y0], ...routeTo({ x: x0, y: y0 }, x1, y1)],
+  landCost: () => { const t = performance.now(); land.shape(worldN, landKind); const u = performance.now(); land.lit(); return [+(u - t).toFixed(1), +(performance.now() - u).toFixed(1)]; },             // would one go there? (room, your land, and level enough)
   iceCost: () => { const t = performance.now(); for (let i = 0; i < 10; i++) iceSync(); return +((performance.now() - t) / 10).toFixed(2); },
   items: () => items.map(i => ({ type: i.type, form: i.form, x: i.x, y: i.y, uses: i.uses, style: i.style, lights: i.lights || 0, w: i.img.width, h: i.img.height, ax: i.ax, ay: i.ay }))
 };

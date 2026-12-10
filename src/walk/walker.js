@@ -90,8 +90,9 @@ export function makeWalker(G, { DZ }) {
   // Down it goes: pulled by the slope under it, steered a little, slowing on the flat (hardly at all on ice) until it stops.
   function slide(dt, keys) {
     const r = ride, ox = me.x, oy = me.y;
-    const gx = (high(me.x + 1, me.y) - high(me.x - 1, me.y)) / 2, gz = (high(me.x, me.y + 0.5) - high(me.x, me.y - 0.5)) / 2;
-    const onHill = high(me.x, me.y) > 0.05, ice = onIce(me.x, me.y);
+    // (the slope under it is the hill's and the land's own: a run that comes off the hill onto falling ground goes on down it)
+    const lie = G.land.grad(me.x, me.y), gx = (high(me.x + 1, me.y) - high(me.x - 1, me.y)) / 2 + lie[0], gz = (high(me.x, me.y + 0.5) - high(me.x, me.y - 0.5)) / 2 + lie[1];
+    const onHill = high(me.x, me.y) > 0.05 || Math.hypot(lie[0], lie[1]) > 0.2, ice = onIce(me.x, me.y);
     if (!r.air) {
       r.vx -= gx * GRAV * dt; r.vz -= gz * GRAV * dt;
       const turn = ((keys.has('r') ? 1 : 0) - (keys.has('l') ? 1 : 0)) * 1.5 * dt;

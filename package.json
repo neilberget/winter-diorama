@@ -29,7 +29,8 @@
     "hand": "node tools/hand.mjs",
     "diary": "node tools/diary.mjs",
     "bydark": "node tools/bydark.mjs",
-    "ponds": "node tools/ponds.mjs"
+    "ponds": "node tools/ponds.mjs",
+    "land": "node tools/land.mjs"
   },
   "devDependencies": {
     "vite": "^7.0.0"

@@ -21,6 +21,8 @@ The first half of 13 (the count of days, the tree, the lantern procession, and a
 
 9, and the history line from 8, were built the same day (see "The diary" in `CLAUDE.md`, and `npm run diary`). Still on this list from them is said under each.
 
+32 was built the same day as well, the last of that day's rounds (see "The lie of the land" in `CLAUDE.md`, `src/land.js`, and `npm run land`). Still on this list from it is said under it.
+
 17 and 19 were built the same day too, with what was left of the niece's four in 25: the child who asks you along to the hill, riding down beside another child, and the child who brings the hat (see "Someone is being looked for", "A hard frost" and "Company out walking" in `CLAUDE.md`, `npm run bydark`, and `npm run outing`). Still on this list from them is said under each.
 
 Marked **first** are the four chosen to start with. All four were built on 2026-12-09 (see "The notice board", "Callings" and "A show" in `CLAUDE.md`, and `npm run board`). Of them, still on this list: the later sentences of the callings idea (only the baker has a habit so far, and nothing shows on a house), and something moving before the first pine.
@@ -103,7 +105,7 @@ Marked **first** are the four chosen to start with. All four were built on 2026-
 
 ### Asked for by the owner
 
-Added on 2026-12-10, in the owner's words. None is begun. 30 and 32 are two halves of 12, asked for outright, and the three lean on each other: ground with a shape gives a way something to wind round and a pond a hollow to lie in.
+Added on 2026-12-10, in the owner's words. 31 and 32 are built; 30 is not begun. 30 and 32 are two halves of 12, asked for outright, and the three lean on each other: ground with a shape gives a way something to wind round and a pond a hollow to lie in.
 
 30. **A more organic Watch** (asked for). "More organic watch mode -- paths get laid out grids etc.. should be more variety and life like feel - paths can meander etc." The plan Watch builds toward is a ladder: a street, two lanes and two cross lanes, the same in every world with its own bends. Let a way wander as a path does where people have walked it: round a pond, a wood or a rise, a little wide of the straight line, forking where two doors pull different ways. Let worlds differ in the skeleton too, as 12 has it: one long street, a loose ring round the green, two clearings with a lane through the pines. Houses can sit at odd distances and angles to the way, not in a row. The village's own trails already meander (`wear`, `bakeTrail`); a planned way could be laid along the trail people have worn, a stretch at a time, so the street is where they walked and not where it was ruled.
 
@@ -120,6 +122,8 @@ Added on 2026-12-10, in the owner's words. None is begun. 30 and 32 are two halv
     The hill you place is the start of it: `hillAt` is already height painted flat into the ground from the scene's angle, and the walk in 3D already lifts the ground's vertices by it. One height field for the whole map could do both, with a placed hill added on top. A world from before there was any is flat, as it is now.
 
     What it touches: the ground (`composeGround`), shadows, which are sheared flat and would cross a slope wrongly, `stepCost` for routing, where things may be placed (how steep is too steep for a house), the plan, and the 3D ground. Open questions: how much height reads at this angle before things look as though they float (the hill is `HH` tall and reads as a hill only just); whether the starting four plots are always level; and whether the frozen stream, the footbridge and the old wall of 12 come with it or after.
+
+    Built on 2026-12-10 (`src/land.js`, `npm run land`), and only looked at in stills and numbers. As it stands: every new world has a height for every spot, from its number: a rise, a hollow, perhaps a knoll and a long slope, cut into benches with banks between; the starting four plots are level; a world from before is flat. From above nothing is moved by it: the snow is shaded (a bank has a bright lip and shade under it), people go round a bank where they can, and houses, wells, ice and what the village builds want level ground. In the walk the ground is really lifted, and a building on a slope stands on a bank of snow of its own. Watch nudges a house off a bank and puts ponds in low ground, and otherwise builds as it did. Not done: things standing higher on the picture where the ground is higher (the picture would no longer be the map, which everything else relies on); shadows that follow a slope; a sled of your own on the land's slopes (one that comes off a hill onto falling ground runs on down it); the mill on a rise; deeper snow in the hollow; the plan bending round the land, which is 30; and the stream, the footbridge and the wall of 12.
 
 ## A repair before the album
 

@@ -33,6 +33,13 @@ export function makeWonders(G) {
     });
     const [c, r] = [[3, 3], [6, 3], [3, 4], [6, 4], [4, 2], [5, 2], [4, 5], [5, 5]][Math.floor(hash2(W, 77) * 8)];
     spring = { x: Math.round(c * G.CW + G.CW / 2 + (hash2(W, 78) - 0.5) * 40), y: Math.round(r * G.CH + G.CH / 2 + (hash2(W, 79) - 0.5) * 30) };
+    // (water lies level: where the land has a shape, the spring is at the most level spot round about there)
+    let flat = G.slopeIn(spring.x, spring.y, 28, 15);
+    const { x, y } = spring;
+    if (flat > 0.08) for (const [dx, dy] of [[-16, 0], [16, 0], [0, -10], [0, 10], [-32, 0], [32, 0], [-24, -12], [24, -12], [-24, 12], [24, 12], [0, -20], [0, 20]]) {
+      const s = G.slopeIn(x + dx, y + dy, 28, 15);
+      if (s < flat - 0.03) { flat = s; spring = { x: x + dx, y: y + dy }; }
+    }
   }
   const left = () => spots.filter(s => !G.found('find:' + s.key) && G.owned(s.x, s.y));
   // nothing standing on it, and nothing tall standing in front of it

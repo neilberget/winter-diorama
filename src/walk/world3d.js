@@ -55,14 +55,33 @@ export function makeWorld3D(G, canvas) {
   ground.receiveShadow = true;
   scene.add(ground);
   // past the edge of the world, more snow, under the haze
-  const beyond = new THREE.Mesh(new THREE.PlaneGeometry(FAR * 6, FAR * 6).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: new THREE.Color().setStyle('#dfe8f4', SRGB) }));
-  beyond.position.set(G.WW / 2, -0.4, G.WH * DZ / 2);
+  const beyondMat = new THREE.MeshLambertMaterial({ color: new THREE.Color().setStyle('#dfe8f4', SRGB) });
+  const beyond = new THREE.Mesh(new THREE.PlaneGeometry(FAR * 6, FAR * 6).rotateX(-Math.PI / 2), beyondMat);
+  // (it lies as low as the lowest ground on the map, or it would show through every hollow)
+  const FLOOR = G.land.on ? G.land.lo : 0;
+  beyond.position.set(G.WW / 2, FLOOR - 0.6, G.WH * DZ / 2);
   beyond.receiveShadow = true;
   scene.add(beyond);
+  // and where the land has a shape (src/land.js), an apron round the map that carries the ground at its edge out and
+  // down to that floor, so the world does not end in a step
+  const EASE = 320, APRON = 400, AP = 16;
+  if (G.land.on) {
+    const geo = new THREE.PlaneGeometry(G.WW + APRON * 2, G.WH * DZ + APRON * 2, (G.WW + APRON * 2) / AP, (G.WH * DZ + APRON * 2) / AP);
+    geo.rotateX(-Math.PI / 2); geo.translate(G.WW / 2, 0, G.WH * DZ / 2);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), z = pos.getZ(i), inside = x > 1 && z > 1 && x < G.WW - 1 && z < G.WH * DZ - 1;
+      pos.setY(i, inside ? FLOOR - 0.5 : landAt(x, z / DZ) - 0.4);      // (under the map it only has to keep out of sight)
+    }
+    geo.computeVertexNormals();
+    const apron = new THREE.Mesh(geo, beyondMat);
+    apron.receiveShadow = true;
+    scene.add(apron);
+  }
   // The ground as the 2D view has it, but with no pictures of hills in it: here the hills are real.
   const base3 = document.createElement('canvas'); base3.width = G.WW; base3.height = G.WH;
   const b3 = base3.getContext('2d');
-  let groundAt = -1, groundKey = -1, hillKey = '';
+  let groundAt = -1, groundKey = -1, hillKey = null;
   function paintGround(now, force) {
     if (!force && now - groundAt < 0.4) return;
     groundAt = now;
@@ -97,14 +116,40 @@ export function makeWorld3D(G, canvas) {
     }
     return g;
   }
-  // how high the ground is at a point on the map: the snow is flat but for the hills
-  function heightAt(x, y) {
+  // How high the ground is at a point on the map: the lie of the land (src/land.js; none, in a world from before there
+  // was any), and on top of it any hill that has been put down. Past the edge of the map the land eases off to the
+  // level of its lowest ground.
+  function landAt(x, y) {
+    if (!G.land.on) return 0;
+    const out = Math.hypot(Math.max(0, -x, x - G.WW), Math.max(0, -y, y - G.WH) * DZ);
+    if (!out) return G.land.h(x, y);
+    const t = Math.min(1, out / EASE);
+    const h = G.land.h(x, y);
+    return h + (FLOOR - h) * t * t * (3 - 2 * t);
+  }
+  function hillOver(x, y) {
     let h = 0;
     for (const p of G.hills()) { const k = G.hillAt(x - p.x, y - p.y); if (k > h) h = k; }
     return h;
   }
+  const heightAt = (x, y) => landAt(x, y) + hillOver(x, y);
+  // A building on sloping ground stands level at the height of its doorstep, on a bank of snow of its own that fills
+  // in under whichever side the land falls away from.
+  const bankMat = new THREE.MeshLambertMaterial({ color: new THREE.Color().setStyle('#e9f0f9', SRGB) });
+  function footing(it, m) {
+    const s = G.land.on && G.spec(it.type);
+    if (!s || s.rx < 16 || !it.wall && it.type !== 'cabin') return;
+    const top = landAt(it.x, it.y);
+    let low = top;
+    for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1], [-1, 0], [1, 0]]) low = Math.min(low, landAt(it.x + dx * (s.rx + 2), it.y + s.cy + dy * (s.ry + 2)));
+    if (top - low < 0.6) return;
+    const b = new THREE.Mesh(new THREE.BoxGeometry(s.rx * 2 + 4, top - low + 2, (s.ry * 2 + 3) * DZ), bankMat);
+    b.position.set(0, -(top - low + 2) / 2 + 0.15, s.cy * DZ);
+    b.castShadow = b.receiveShadow = true;
+    m.add(b);
+  }
   function shapeHills() {
-    const key = G.hills().map(h => h.x + ',' + h.y).join(';');
+    const key = G.land.kind + ':' + G.hills().map(h => h.x + ',' + h.y).join(';');
     if (key === hillKey) return;
     hillKey = key;
     const pos = groundGeo.attributes.position;
@@ -194,6 +239,7 @@ export function makeWorld3D(G, canvas) {
       m.traverse(o => { if (o.isMesh) { o.castShadow = !o.userData.noShadow; o.receiveShadow = !o.userData.noShadow && !o.userData.noReceive; } });      // (glass and flames say noShadow; a tree's branch cards, noReceive)
       const n = { holder: m, kind: 'model', key: it.img, seen: frameNo, item: true };
       m.position.set(it.x, heightAt(it.x, it.y), it.y * DZ);
+      footing(it, m);
       recs.set(it, n); scene.add(m);
     }
   }
@@ -236,7 +282,7 @@ export function makeWorld3D(G, canvas) {
     r.holder.position.set(e.x, h + (e.z || 0), gy * DZ);
     r.holder.rotation.y = yaw;
     blobFor(r, kind === 'person' ? 2.6 : kind === 'beast' ? Math.max(3, (img.width >> 1) - 1) : 0);
-    if (r.blob) { r.blob.position.set(e.x, h + 0.06, gy * DZ - 1); r.blob.visible = !e.z && !h; }
+    if (r.blob) { r.blob.position.set(e.x, h + 0.06, gy * DZ - 1); r.blob.visible = !e.z && !hillOver(e.x, gy); }
     r.seen = frameNo;
   }
 
@@ -331,7 +377,7 @@ export function makeWorld3D(G, canvas) {
       let o = modelFor(it);
       if (!o) { const r = makeCard(it); setCard(r, L.img, it.ax, it.ay); o = r.holder; o.userData.card = true; }
       else o.traverse(m => { if (m.isMesh) m.receiveShadow = true; });
-      o.position.set(x, 0, z);
+      o.position.set(x, landAt(x, z / DZ) - 0.4, z);
       o.rotation.y += rnd() * 0.6 - 0.3;
       scene.add(o); backdrop.push(o);
     }
@@ -400,6 +446,7 @@ export function makeWorld3D(G, canvas) {
   // Watch comes down now and then to follow one of the villagers about (src/kiosk.js): then the camera trails them,
   // nobody is steered, and the walker stays wherever they were (if anyone ever went for a walk at all).
   let follow = null, snap = false;
+  let over = 0;                                           // how much further down the camera looks, to see over rising ground
   const walker = makeWalker(G, { DZ });
   const target = new THREE.Vector3(), v3 = new THREE.Vector3();
   function trail(dt) {
@@ -426,7 +473,14 @@ export function makeWorld3D(G, canvas) {
       while (dd < -Math.PI) dd += Math.PI * 2;
       if (Math.abs(dd) < Math.PI * 0.75) yaw += dd * Math.min(1, dt * 1.4);
     }
-    const ch = Math.cos(pitch), sh = Math.sin(pitch);
+    // Where the land rises between the walker and the camera, the camera looks down more steeply, until it sees over.
+    if (G.land.on) {
+      let more = 0;
+      const hid = p => { for (const t of [0.3, 0.55, 0.8, 1]) { const d = dist * t * Math.cos(p); if (target.y + dist * t * Math.sin(p) < heightAt(target.x + Math.sin(yaw) * d, (target.z + Math.cos(yaw) * d) / DZ) + 5) return true; } return false; };
+      while (more < 1 && pitch + more < 1.35 && hid(pitch + more)) more += 0.04;
+      over += (more - over) * Math.min(1, dt * (more > over ? 6 : 1.5));
+    }
+    const ch = Math.cos(pitch + over), sh = Math.sin(pitch + over);
     const px = target.x + Math.sin(yaw) * dist * ch, pz = target.z + Math.cos(yaw) * dist * ch, py = target.y + dist * sh;
     if (swoop) {
       const k = Math.min(1, (now - swoop.t0) / swoop.secs), u = k * k * (3 - 2 * k);
@@ -650,7 +704,7 @@ export function makeWorld3D(G, canvas) {
     fps: () => fps,
     frame,
     me: walker.me,                                       // (the view from above shows them too, standing where they left off)
-    info: () => ({ x: Math.round(walker.x), y: Math.round(walker.y), yaw: +yaw.toFixed(2), pitch: +pitch.toFixed(2), dist: Math.round(dist), fps: Math.round(fps),
+    info: () => ({ x: Math.round(walker.x), y: Math.round(walker.y), up: recs.get(walker.me) ? +recs.get(walker.me).holder.position.y.toFixed(1) : null, over: +over.toFixed(2), yaw: +yaw.toFixed(2), pitch: +pitch.toFixed(2), dist: Math.round(dist), fps: Math.round(fps),
       following: follow ? follow.name || '?' : null, shown: recs.size, models: [...recs.values()].filter(r => r.kind === 'model').length, queued: queue.length, doing: walker.doing() }),
     // for scripts: put the camera somewhere, and the walker
     pose(o) { swoop = null; if (o.yaw !== undefined) yaw = o.yaw; if (o.pitch !== undefined) pitch = o.pitch; if (o.dist !== undefined) dist = o.dist; if (o.x !== undefined) walker.put(o.x, o.y); lookedAt = now; },
