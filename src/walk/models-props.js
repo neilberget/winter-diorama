@@ -331,7 +331,9 @@ function ring(put, ice) {
   if (ice) for (const x of [-4, -1, 3]) { put(x, WALL - 1, WCZ + Math.round(Math.sqrt(WR * WR - x * x)) + 1, '#dcebf7'); if (x !== -1) put(x, WALL - 2, WCZ + Math.round(Math.sqrt(WR * WR - x * x)) + 1, '#dcebf7'); }
 }
 function well(it) {
-  switch (it.form) {
+  // (a well that had its roof when the frost came keeps it: four buckets drawn gave it one)
+  const iced = it.form === 'frozen' && it.uses >= 4;
+  switch (iced ? 'roofed' : it.form) {
     case 'new': case 'frozen': {
       const m = vox('well:' + it.form, put => ring(put, it.form === 'frozen'));
       if (it.form === 'frozen') return m;
@@ -341,7 +343,7 @@ function well(it) {
     }
     case 'roofed': case 'wishing': {
       const wish = it.form === 'wishing';
-      const m = vox('well:roofless', put => ring(put, false));
+      const m = iced ? vox('well:frozen', put => ring(put, true)) : vox('well:roofless', put => ring(put, false));
       const top = shared('well:top:' + it.form, () => {
         const b = parts(), P = '#8a6a52';
         // two posts either side, a windlass across with a crank on the right, the rope and a bucket

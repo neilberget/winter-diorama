@@ -261,7 +261,7 @@ export const TRADES = {
 const LEGS = { front: ['.N...', '...N.', '.N.N.'], back: ['.N...', '...N.', '.N.N.'], side: ['N..N.', '.NN..', '.N.N.'] };
 const poses = new Map();
 // pose: front back side (frames 0 and 1 walk, 2 stands), chop (0 axe up, 1 axe down), skate, sit, up, upback, bend, throw, lie
-// dir: 1 faces right, -1 left. carry: log, wood, stone, hay, axe, box, sapling, stick, lantern.
+// dir: 1 faces right, -1 left. carry: log, wood, stone, hay, axe, box, sapling, stick, lantern, kettle, hat (and more: below).
 // trade: someone with a calling dresses for it (TRADES below): an apron for whoever keeps a shop, a dark coat for the lamplighter.
 export function person(who, kid, pose, f, dir, carry, trade) {
   const key = who + (kid ? 'k' : '') + pose + f + dir + (carry || '') + (trade ? '|' + trade : '');
@@ -329,6 +329,8 @@ export function person(who, kid, pose, f, dir, carry, trade) {
   if (carry === 'loaf' && base !== 'back') { const x = side ? 8 : 6; R(g, x, sh + 1, 6, 1, '#d99a48'); R(g, x + 1, sh + 1, 1, 1, '#f0cf96'); R(g, x + 3, sh + 1, 1, 1, '#f0cf96'); R(g, x, sh + 2, 5, 1, '#b9762e'); }
   if (carry === 'parcel' && base !== 'back') { const x = side ? 9 : 7; R(g, x, sh + 1, 4, 3, '#b89870'); R(g, x, sh + 1, 4, 1, '#cfb28a'); R(g, x + 1, sh + 1, 1, 3, '#efe6da'); R(g, x, sh + 2, 4, 1, '#efe6da'); }
   if (carry === 'pail' && base !== 'bend') { const x = base === 'back' ? 4 : 11; R(g, x, sh + 2, 1, 1, '#3a3640'); R(g, x, sh + 3, 2, 2, '#8f9bb0'); R(g, x, sh + 3, 2, 1, '#c3ccd9'); }
+  if (carry === 'kettle' && base !== 'bend') { const x = base === 'back' ? 3 : 11; R(g, x, sh + 1, 2, 1, '#2b2630'); R(g, x - 1, sh + 2, 4, 3, '#4d4958'); R(g, x - 1, sh + 2, 4, 1, '#77728a'); R(g, base === 'back' ? x - 2 : x + 3, sh + 3, 1, 1, '#4d4958'); }
+  if (carry === 'hat' && base !== 'back') { const x = side ? 10 : 8; R(g, x, sh, 3, 3, '#2b2630'); R(g, x, sh + 2, 3, 1, '#a8443f'); R(g, x - 1, sh + 3, 5, 1, '#2b2630'); }
   if (carry === 'seed' && base !== 'back') { const x = side ? 10 : 8; R(g, x, sh + 1, 3, 3, '#cdb88a'); R(g, x, sh + 1, 3, 1, '#e6d6ae'); R(g, x + 1, sh, 1, 1, '#8a6a52'); }
   if (carry === 'paper' && base !== 'back') { const x = side ? 10 : 8; R(g, x, sh + 1, 2, 2, '#efe6da'); R(g, x, sh + 2, 2, 1, '#cfc4b2'); }
   if (carry === 'pole' && base !== 'bend') { R(g, 11, sh - 6, 1, 10, '#6f5340'); R(g, 11, sh - 8, 1, 2, '#ffd98a'); R(g, 10, sh - 7, 1, 1, '#f2913a'); }
@@ -966,7 +968,8 @@ function plain(type, form, seed, n, style, lights) {
       '..k..', '.WWW.', 'kkkkk', '.kgk.', '.kgk.', '.kgk.', '..k..', '.kkk.', '..k..', '..k..', '..k..', '..k..', '..k..', '..k..', '..k..', '..k..', '.kkk.'
     ], { W: '#f4f8fd', k: '#2b2f3f', g: '#aeb9cc' })) };
 
-    case 'well:new': case 'well:frozen': return { small: true, ax: 7, ay: 9, img: memo('well' + form, () => {
+    // (a well with a roof keeps it when a hard frost ices it over: `n` is the buckets drawn, and four gave it the roof)
+    case 'well:new': case 'well:frozen': if (form === 'frozen' && n >= 4) return plain(type, 'iced', seed, n, style, lights); return { small: true, ax: 7, ay: 9, img: memo('well' + form, () => {
       const ice = form === 'frozen', img = sprite([
         '....sssssss....',
         '..ssgkkkkkGss..',
@@ -982,7 +985,7 @@ function plain(type, form, seed, n, style, lights) {
       else { R(g, 6, 2, 2, 1, '#3f5a86'); R(g, 12, 6, 3, 3, '#8a6a52'); R(g, 12, 6, 3, 1, '#c9a57a'); R(g, 14, 7, 1, 2, '#6f5340'); }                                              // a glint of water, and a bucket
       return img;
     }) };
-    case 'well:roofed': case 'well:wishing': return { small: true, ax: 7, ay: 20, glow: form === 'wishing' ? [[7, 12, '#ffd98a', 0, 3], [4, 6, '#e2574c', 0, 0], [10, 6, '#ffd98a', 0, 1]] : null, img: memo('well' + form, () => {
+    case 'well:roofed': case 'well:wishing': case 'well:iced': return { small: true, ax: 7, ay: 20, glow: form === 'wishing' ? [[7, 12, '#ffd98a', 0, 3], [4, 6, '#e2574c', 0, 0], [10, 6, '#ffd98a', 0, 1]] : null, img: memo('well' + form, () => {
       const img = sprite([
         '.....bsssB.....',
         '...bsssssSSB...',
@@ -1004,8 +1007,10 @@ function plain(type, form, seed, n, style, lights) {
         '.gGggGgggGgGGG.',
         '..ggGgggGgGGG..',
         '...sssssssss...'
-      ], { ...STONE, k: '#1b2438', S: '#c4d4ea', b: '#6f5340', B: '#4a372b', p: '#8a6a52', P: '#5e4636', w: '#9a7a58', r: '#cdbfa4', u: '#8a6a52', c: '#3a3640' }), g = img.getContext('2d');
-      R(g, 2, 11, 1, 1, '#8a6a52'); R(g, 12, 11, 1, 1, '#5e4636'); R(g, 6, 13, 2, 1, '#3f5a86');
+      ], { ...STONE, k: form === 'iced' ? '#cfe2f0' : '#1b2438', S: '#c4d4ea', b: '#6f5340', B: '#4a372b', p: '#8a6a52', P: '#5e4636', w: '#9a7a58', r: '#cdbfa4', u: '#8a6a52', c: '#3a3640' }), g = img.getContext('2d');
+      R(g, 2, 11, 1, 1, '#8a6a52'); R(g, 12, 11, 1, 1, '#5e4636');
+      if (form === 'iced') { R(g, 5, 12, 4, 1, '#eef6ff'); R(g, 4, 13, 3, 1, '#a9c6de'); for (const x of [3, 6, 10]) R(g, x, 15, 1, 2 + (x % 2), '#dcebf7'); for (const x of [1, 5, 9, 13]) R(g, x, 5, 1, 1 + (x % 4 === 1 ? 1 : 0), '#dcebf7'); }      // iced over, and icicles from the eaves
+      else R(g, 6, 13, 2, 1, '#3f5a86');
       if (form === 'wishing') { for (let x = 1; x < 14; x += 2) R(g, x, 5 + (x % 4 === 1 ? 0 : 1), 1, 1, '#3a6650'); R(g, 4, 6, 1, 1, '#c2483c'); R(g, 10, 6, 1, 1, '#e0b85a'); R(g, 7, 12, 1, 1, '#e0b85a'); }
       return img;
     }) };

@@ -4,6 +4,8 @@
 // And who can do what the children of the village do, with the one touch (E, or the button): take the sled that is on
 // its rope behind them on a hill to the top and ride it down; roll a ball of snow about until it is big enough to be the
 // bottom of a snowman, then two more for the rest; and, after snow, dig out a drifted path a shovelful at a time.
+// The village's children join in (src/folk.js): one waits at the top of the hill and goes down when you do, one comes
+// over to a snowman you have begun with a hat for him, and one who has stayed out late can be found by you.
 import { N_PEOPLE, snowPile } from '../sprites.js';
 
 const WALK = 30, RUN = 58;                               // art pixels a second (villagers walk at about 20)
@@ -22,7 +24,7 @@ export function makeWalker(G, { DZ }) {
   let ball = null;                                       // a ball of snow being rolled: { x, y, s (its radius), r (as the view from above draws it) }
   let pile = null;                                       // a snowman begun, and how many of its three balls are on
   let busy = null;                                       // a moment in which nothing else can be done: a shovelful, a pat, a cheer, a spill
-  let shovel = -9, nagged = -9, offer = null, offered = -9;
+  let shovel = -9, nagged = -9, offer = null, offered = -9, hatAsked = -9;
   me.img = G.person(me.who, me.kid, 'front', 2, 1, null);
 
   const solid = (x, y) => {
@@ -119,7 +121,7 @@ export function makeWalker(G, { DZ }) {
     }
     if (r.air > 2) strike('up', 0); else if (r.end && r.back) strike('back', 2); else strike('sit', 0, r.end ? 1 : r.dir);
     me.z = (r.end ? 1 : 2) + r.air;                        // sat on it: its side is four pixels high, its end two
-    me.sled = { dir: r.dir, end: r.end, lift: r.air };
+    me.sled = { dir: r.dir, end: r.end, lift: r.air, hl: r.hl };      // (`hl`: a child who was waiting at the top goes when you do)
     api.moving = sp > 1;
     r.slow = sp < 5 && Math.hypot(gx, gz) < 0.12 ? r.slow + dt : 0;
     if (r.slow > 0.3 || r.t > 30) alight();
@@ -186,7 +188,8 @@ export function makeWalker(G, { DZ }) {
     if (p.n < 2) { p.n = 2; p.img = snowPile(2); p.ay = 7; G.say('And one more, for his head.', 3500); return; }
     pile = null;
     const it = G.makeSnowman(p.x, p.y);
-    if (!it) { G.say('There is no room for him here after all.', 3500); return; }
+    if (!it) { p.dead = true; G.say('There is no room for him here after all.', 3500); return; }
+    p.made = it;                                           // (a child who came over to help has a hat for him)
     G.moment('ownman', it.x, it.y - 14, 'A snowman. One of yours, this time.');
     G.earn(3, it.x, it.y - 14, 'walking');
   }
@@ -234,9 +237,12 @@ export function makeWalker(G, { DZ }) {
     }
     return null;
   }
+  // a child who is being looked for, if you are standing by wherever they have got to
+  const lostHere = () => { const l = !ball && G.lost(); return l && Math.hypot(l.x - me.x, (l.y - me.y) * DZ) < 20 ? l : null; };
   // what the one touch would do just now, in a word or two (null: nothing)
   function offering() {
     if (busy || ride) return null;
+    if (lostHere()) return { label: 'Found you!' };
     if (ball) return { label: !pile && ripe() ? 'Stand it here' : 'Let it go' };
     if (shovel > now && deep()) return { label: 'Shovel' };
     if (me.tow && high(me.x, me.y) > 2.5) return { label: 'Sled down' };      // (before a hello: the top of a hill is where the village's children stand about)
@@ -275,6 +281,7 @@ export function makeWalker(G, { DZ }) {
     hint() {
       if (ride) return 'A and D to steer.';
       if (ball) return ripe() ? (pile ? 'Big enough. Roll it up to the rest.' : 'Big enough. E to stand it here.') : 'Roll it about in open snow until it is big enough.';
+      if (lostHere()) return 'Somebody is out looking for ' + lostHere().v.name + '. E to say so.';
       if (me.tow) return high(me.x, me.y) > 2.5 ? 'E to sled down.' : 'There is a sled on the rope behind you. Pull it up the hill.';
       return '';
     },
@@ -283,6 +290,7 @@ export function makeWalker(G, { DZ }) {
     touch() {
       if (busy || ride) return false;
       offered = -9;
+      if (lostHere() && G.foundThem()) return true;
       if (ball) { if (!pile && ripe()) standIt(); else letGo(); return true; }
       if (shovel > now && deep()) { scoop(); return true; }
       if (me.tow && high(me.x, me.y) > 2.5) { push(); return true; }
@@ -307,7 +315,9 @@ export function makeWalker(G, { DZ }) {
     update(dt, keys, yaw) {
       yawNow = yaw; now += dt;
       me.asIs = false; me.prop = null;
-      if (pile && G.items().some(it => !it.flat && Math.abs(it.x - pile.x) < 5 && Math.abs(it.y - pile.y) < 3)) pile = null;      // something has been put where it stood
+      if (pile && G.items().some(it => !it.flat && Math.abs(it.x - pile.x) < 5 && Math.abs(it.y - pile.y) < 3)) { pile.dead = true; pile = null; }      // something has been put where it stood
+      // a snowman begun: a child who is about comes over to see (asked for now and then, until one is free to)
+      if (pile && !pile.helper && now - hatAsked > 2.5) { hatAsked = now; G.wantHat(pile); }
       if (ride) { slide(dt, keys); if (ride || busy) { draw(); return; } }
       if (busy) { api.moving = false; vx = vy = 0; during(dt); haul(); draw(); return; }
       // which way the keys say, as the camera sees it

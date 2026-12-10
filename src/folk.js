@@ -966,8 +966,13 @@ export function makeFolk(W) {
         if (open) { yield* rest(v, 0.5, 'side', 2); W.done(v, 'well', w); yield* rest(v, 1, 'side', 2); }
       }
       if (w.form === 'frozen') {
-        v.doing = 'breaking the ice on the well';
-        if (!(yield* swing(v, 3, w, () => { Snd.ice(W.pan(w.x)); W.grit(w.x, w.y - 6); }))) return;
+        // where there is a bakery there is a kettle on its stove, and nobody takes an axe to the well (see `thaw`)
+        const bakery = W.works().find(o => o.type === 'bakery' && o.form === 'built' && dist(o, w) < 420);
+        if (bakery) { if (!(yield* thaw(v, w, bakery))) return; }
+        else {
+          v.doing = 'breaking the ice on the well';
+          if (!(yield* swing(v, 3, w, () => { Snd.ice(W.pan(w.x)); W.grit(w.x, w.y - 6); }))) return;
+        }
         w.idle = 0;
       }
       v.carry = null; v.doing = 'drawing water';
@@ -982,6 +987,80 @@ export function makeFolk(W) {
       W.moment('water', w.x, w.y - 24, v.name + ' is drawing water.', v);
       v.carry = 'pail'; v.doing = 'carrying water home';
     } finally { w.by = null; }
+    const d = doorOf(v.c);
+    if (yield* walk(v, d.x, d.y)) W.earn(2, v.x, v.y - 12);
+  }
+  /* Opening the well. After a hard frost (main.js: `frost`) the well is frozen in the morning, and where there is a
+     bakery whoever came for water goes there for the kettle off the stove, while somebody else comes to stand by with
+     the bucket. Steam, a wait, and the bucket goes down again. (The well is `v`'s already: `w.by`, from fetchWater.) */
+  function* thaw(v, w, bakery) {
+    const free = o => o !== v && !o.kid && o.hide && !o.guest && !o.asked && !asleep(o);
+    let mate = null;
+    const pact = { off: false, there: false, open: false, drawn: false, doing: 'off to help at the well', run: () => standBy(mate, w, pact) };
+    // (asked as soon as there is anybody to ask: at that hour not everybody is up)
+    const ask = () => { if (!mate && (mate = v.c.vils.find(free) || W.people().filter(o => free(o) && dist(o.c, w) < 300).sort((a, b) => dist(a.c, w) - dist(b.c, w))[0] || null)) mate.asked = pact; };
+    try {
+      ask();
+      v.carry = null; v.doing = 'off for the kettle';
+      yield* rest(v, 1.1, 'side', 2);                    // a look at the ice first
+      if (!(yield* goIn(v, bakery, t => t < 3))) return false;
+      ask();
+      v.carry = 'kettle'; v.doing = 'bringing the kettle';
+      const back = walk(v, w.x - 12, w.y, w);
+      let got;
+      try { while (!(got = back.next()).done) { if (rand() < v.dt * 6) W.steam(v.x + v.dir * 4, v.y - 8); if (rand() < v.dt) ask(); yield; } } finally { back.return(); }      // (stepped by hand: it steams all the way)
+      if (!got.value) return false;
+      v.dir = 1;
+      if (w.form !== 'frozen') {                           // open already: you got there first
+        v.carry = null;
+        if (w.yours) { w.yours = false; yield* rest(v, 0.5, 'side', 2); W.done(v, 'well', w); yield* rest(v, 1, 'side', 2); }
+        return true;
+      }
+      for (let t = 0; mate && !pact.there && !pact.off && t < 9; t += v.dt) { pose(v, 'side', 2); yield; }      // (not without the bucket)
+      v.doing = 'thawing the well'; v.carry = null;
+      for (let t = 0; t < 2.8; t += v.dt) {                // the kettle goes over it
+        if (w.dead) return false;
+        pose(v, 'bend', 0);
+        if (rand() < v.dt * 7) W.steam(w.x + (rand() - 0.5) * 7, w.y - 6 - rand() * 5);
+        yield;
+      }
+      Snd.drip(W.pan(w.x));
+      for (let t = 0; t < 3.4; t += v.dt) {                // and they wait
+        if (w.dead) return false;
+        pose(v, 'side', 2);
+        if (rand() < v.dt * (4.5 - t)) W.steam(w.x + (rand() - 0.5) * 6, w.y - 7 - rand() * 4);
+        yield;
+      }
+      if (w.form === 'frozen') { Snd.ice(W.pan(w.x)); W.grit(w.x, w.y - 6); W.openWell(w); }
+      const both = mate && pact.there ? [v, mate] : v;
+      if (W.seen('kettle')) W.say('Out came the kettle, and the well is open.', 5000);
+      W.moment('kettle', w.x, w.y - 24, 'The well froze in the night. Out came the kettle.', both);
+      did(v, 'thawed the well with a kettle');
+      if (mate && pact.there) did(mate, 'helped thaw the well');
+      W.cue(w.x, w.y - 12, 5);
+      W.earn(3, v.x, v.y - 12);
+      pact.open = true;
+      for (let t = 0; mate && pact.there && !pact.drawn && t < 7; t += v.dt) { pose(v, 'side', 2); yield; }      // theirs is the first bucket
+      return !w.dead;
+    } finally { pact.off = true; if (mate && mate.asked === pact) mate.asked = null; if (v.carry === 'kettle') v.carry = null; }
+  }
+  // the other of the two: over to the far side of the well with the bucket, and the first to draw once it is open
+  function* standBy(v, w, pact) {
+    v.carry = 'pail';
+    if (!(yield* walk(v, w.x + 12, w.y, w)) || pact.off && !pact.open) return;
+    v.dir = -1; pact.there = true; v.doing = 'waiting with the bucket';
+    while (!pact.open && !pact.off) { if (w.dead) return; pose(v, 'side', 2); yield; }
+    if (!pact.open || w.dead) return;
+    v.carry = null; v.doing = 'drawing water';
+    for (let k = 0; k < 4; k++) {
+      if (w.dead) return;
+      yield* rest(v, 0.42, 'bend', 0); Snd.winch(W.pan(w.x));
+      yield* rest(v, 0.38, 'side', 2);
+    }
+    if (w.dead) return;
+    w.uses++; w.idle = 0; v.c.drew = drawTime(); pact.drawn = true;
+    Snd.splash(W.pan(w.x)); W.burst(w.x + 5, w.y - 6, 3, [150, 180, 215]);
+    v.carry = 'pail'; v.doing = 'carrying water home';
     const d = doorOf(v.c);
     if (yield* walk(v, d.x, d.y)) W.earn(2, v.x, v.y - 12);
   }
@@ -1193,14 +1272,17 @@ export function makeFolk(W) {
       if (yield* walk(v, d.x, d.y + 3)) W.earn(4, v.x, v.y - 12);
     } finally { v.ski = false; v.haste = 0; }
   }
-  /* the hill: up the side with the sled dragging behind, down the middle with it underneath, and again */
-  function* sledding(v, hl) {
+  /* the hill: up the side with the sled dragging behind, down the middle with it underneath, and again.
+     A child does not go down alone if you are out walking with a sled on the same hill: they wait at the top, go when
+     you go, a little to one side, and have something to say about who was first to the bottom. With `asked` it was
+     their idea (see `words`: "Race you to the hill!"), and they wait a good while longer. */
+  function* sledding(v, hl, asked) {
     v.at = hl;
     try {
-      for (let n = 0, runs = 2 + Math.floor(rand() * 2); n < runs && !hl.dead && W.hour() < (hl.form === 'lit' ? 20 : 18) && !asleep(v); n++) {
+      for (let n = 0, runs = asked ? 4 : 2 + Math.floor(rand() * 2); n < runs && !hl.dead && W.hour() < (hl.form === 'lit' ? 20 : 18) && !asleep(v); n++) {
         const side = rand() < 0.5 ? -1 : 1, tx = hl.x + side * 2, ty = hl.y - HILL_H + 2;
         const drag = () => { const s = v.tow, l = Math.hypot(s.x - v.x, s.y - v.y); if (l > 7) { s.x += (v.x - s.x) * (l - 7) / l; s.y += (v.y - s.y) * (l - 7) / l; if (Math.abs(v.x - s.x) > 2) s.dir = v.x > s.x ? 1 : -1; } };
-        v.doing = 'off to the hill';
+        v.doing = asked && !n ? 'racing you to the hill' : 'off to the hill';
         v.tow = v.tow || { x: v.x, y: v.y, dir: 1 };      // the sled comes too, on its rope
         const there = walk(v, hl.x + side * 34, hl.y + 7, hl);
         let step;
@@ -1213,9 +1295,24 @@ export function makeFolk(W) {
           yield;
         }
         v.walking = false; v.tow = null;
-        while (W.clock() < (hl.gate || 0)) { if (hl.dead) return; pose(v, 'front', 2); yield; }      // one at a time down the run
-        hl.gate = W.clock() + 1.2;
-        const dir = rand() < 0.5 ? -1 : 1, x0 = hl.x, y0 = ty, y1 = hl.y + 20, ex = hl.x + dir * (9 + rand() * 13), ey = hl.y + 30 + rand() * 5, jump = hl.form === 'jump';
+        // you are on the hill with a sled as well: not without you
+        let pal = null;
+        const here = m => m && !m.sled && m.tow && m.tow.hl === hl;
+        if (v.kid && W.walker() && (asked || here(W.walker()))) {
+          v.doing = 'waiting for you at the top';
+          if (asked && !n) W.speak(v, 'Come on! Up here!', 2.6);
+          for (let t = 0, lim = asked && !n ? 34 : 11; t < lim && !hl.dead; t += v.dt) {
+            const m = W.walker();
+            if (!m || (!m.sled && t > 3 && !asked && !here(m))) break;      // (gone back up, or off somewhere else)
+            if (m.sled) { if (m.sled.hl === hl) pal = m; break; }
+            v.dir = m.x < v.x ? -1 : 1; pose(v, 'side', 2);
+            yield;
+          }
+          asked = asked && !!pal;                        // (stood up once, they do not wait so long again)
+        }
+        while (!pal && W.clock() < (hl.gate || 0)) { if (hl.dead) return; pose(v, 'front', 2); yield; }      // one at a time down the run
+        if (!pal) hl.gate = W.clock() + 1.2;
+        const dir = rand() < 0.5 ? -1 : 1, x0 = hl.x + (pal ? (pal.x < hl.x ? 6 : -6) : 0), y0 = ty, y1 = hl.y + 20, ex = x0 + dir * (9 + rand() * 13), ey = hl.y + 30 + rand() * 5, jump = hl.form === 'jump';
         v.doing = 'sledding'; v.dir = dir; v.x = x0; v.y = y0; v.sled = { dir, to: null };
         Snd.swish(W.pan(v.x));
         W.moment('sledding', hl.x, hl.y - 24, v.name + ' is off down the hill.', v);
@@ -1231,6 +1328,14 @@ export function makeFolk(W) {
         }
         v.sled = null; v.z = 0;
         hl.uses++; hl.idle = 0;
+        if (pal) {                                         // side by side: and who was first to the flat?
+          const m = W.walker(), won = !m || m.y < v.y - 2;
+          W.speak(v, won ? pick(['I won!', 'First!']) : pick(['You won!', 'You are fast!']), 2.4, 0.3);
+          Snd.murmur(W.pan(v.x), v.who);
+          W.moment('sledpair', v.x, v.y - 12, 'Down the hill together, you and ' + v.name + '.', v);
+          did(v, 'had company on the sledding hill');
+          W.earn(2, v.x, v.y - 10);
+        }
         if (rand() < (jump ? 0.45 : 0.25)) {              // over it goes
           W.burst(v.x, v.y, 7); Snd.plop(W.pan(v.x));
           W.moment('spill', v.x, v.y - 10, v.name + ' has come off at the bottom.', v);
@@ -1238,10 +1343,16 @@ export function makeFolk(W) {
           v.y += 3;
         }
         yield* rest(v, 0.9, 'up', 0);
+        if (pal && n < runs - 1) W.speak(v, 'Again!', 1.8, 1.6);
         v.tow = { x: v.x, y: v.y, dir };
       }
       W.earn(3, v.x, v.y - 10);
     } finally { v.at = null; v.sled = null; v.tow = null; v.z = 0; v.walking = false; }
+  }
+  // "Race you to the hill!": a child you were talking to, off at a run, and waiting for you at the top
+  function* hillWith(v, hl) {
+    v.haste = 1.35;
+    try { yield* sledding(v, hl, true); } finally { v.haste = 0; }
   }
   /* the treehouse: up the ladder, a look round from the top, and a snowball for anyone who walks underneath */
   function* loft(v, o) {
@@ -1265,6 +1376,231 @@ export function makeFolk(W) {
       W.earn(3, v.x, v.y - 10);
     } finally { o.loft = null; v.z = 0; }
   }
+  /* Someone is being looked for. Some afternoons a child is not home when they should be: they are on the hill, or
+     by the pond, or with the animals, or up in the treehouse, and have forgotten the time. Somebody from their house
+     goes round the places a child might be, calling, and finds them at the last of them; and they walk home together.
+     The clock dawdles while they are out looking (slow()), so it is over by dark. Out walking, you can be the one who
+     finds them (`foundByYou`, from a touch): a word, and home they go, and the search ends there.
+     `hunt` is the one going on: { kid, place, tries (the places to look, the right one last), seeker, found, ... }. */
+  let hunt = null, huntDay = -1, huntT = 0;
+  const huntDue = () => W.day() > 0 && hash2(W.world() + 71, W.day()) < 0.36;
+  // The places a child might be, within reach of a house. Each has where they go on foot, where they end up (and how
+  // high), where they stand on the ground (which on a hill is not where the picture has them), where to look from,
+  // what they are doing there, and what they say for themselves when they are found.
+  function haunts(c) {
+    const d = doorOf(c), out = [], near = it => dist(it, d) < 330;
+    const add = (name, where, it, o) => out.push({ name, where, it, z: 0, pose: ['side', 2], ...o, gx: o.gx ?? o.x, gy: o.gy ?? o.y });
+    for (const hl of W.items()) if (hl.type === 'hill' && near(hl)) {
+      const side = d.x < hl.x ? -1 : 1;
+      add('the hill', 'at the top of the hill', hl, { fx: hl.x + side * 34, fy: hl.y + 7, x: hl.x + side * 5, y: hl.y - HILL_H + 3, gx: hl.x + side * 5, gy: hl.y + 1, lx: hl.x + side * 26, ly: hl.y + 10, pose: ['sit', 0], doing: 'sat at the top of the hill', reply: 'You can see everything from here.', climb: true });
+    }
+    for (const p of W.ponds()) if (near(p)) {
+      const b = W.bank(p, d.x, d.y), ox = b.x < p.x ? -3 : 3;
+      add('the pond', 'by the pond', p, { fx: b.x + ox, fy: b.y + 2, x: b.x + ox, y: b.y + 2, lx: b.x + ox * 5, ly: b.y + 4, face: p, doing: 'watching the ice', reply: 'There is a fish under the ice.' });
+    }
+    for (const b of W.works()) if (b.type === 'barn' && b.form === 'built' && near(b)) {
+      const x = W.fitX(b.x + b.stand[0] + 18), y = W.fitY(b.y + b.stand[1] + 5);
+      add('the barn', 'with the animals', b, { fx: x, fy: y, x, y, lx: x - 12, ly: y + 3, face: b, doing: 'with the animals', reply: 'The goat was telling me something.' });
+    }
+    for (const o of W.trees()) if (o.form === 'treehouse' && !o.loft && near(o))
+      add('the treehouse', 'up in the treehouse', o, { fx: o.x - 4, fy: o.y + 2, x: o.x + 2, y: o.y + 2, gx: o.x - 4, z: 17, lx: o.x - 13, ly: o.y + 6, pose: ['front', 2], doing: 'up in the treehouse', reply: 'Is it late? I did not hear.', ladder: true });
+    for (const o of W.trees()) if (o.form === 'swing' && !o.by && near(o))
+      add('the swing', 'on the swing', o, { fx: o.x + 5, fy: o.y + 3, x: o.x + 5, y: o.y + 1, z: 3, lx: o.x - 10, ly: o.y + 5, pose: ['sit', 0], doing: 'sat on the swing', reply: 'One more go. Just one.', swing: true });
+    for (const f of W.items()) if (f.type === 'fort' && f.form !== 'ruin' && near(f))
+      add('the snow fort', 'in the snow fort', f, { fx: f.x, fy: f.y + 4, x: f.x, y: f.y + 4, lx: f.x - 16, ly: f.y + 6, pose: ['sit', 0], doing: 'holding the fort', reply: 'I was holding the fort.' });
+    return out.filter(p => !W.blocked(p.fx, p.fy) && !W.blocked(p.lx, p.ly));
+  }
+  // A child with somebody at home to miss them, free to wander off, and two places they might have gone. True if one went.
+  function startHunt(force) {
+    if (hunt) return false;
+    const free = v => v.hide ? !v.guest && !v.asked && !asleep(v) : mayStop(v) && !v.carry && !v.at && !v.asked && !v.foe;
+    const kids = W.people().filter(v => v.kid && free(v) && v.c.vils.some(o => !o.kid)).sort(() => rand() - 0.5);
+    for (const v of kids) {
+      const all = haunts(v.c);
+      if (all.length < 2) continue;
+      const place = pick(all), d = doorOf(v.c), tries = [];
+      // whoever looks tries what is nearest first, and then the next nearest to that: three places at most before the right one
+      for (let from = d, rest = all.filter(p => p !== place); rest.length && tries.length < 3;) {
+        rest.sort((a, b) => dist({ x: a.lx, y: a.ly }, from) - dist({ x: b.lx, y: b.ly }, from));
+        const p = rest.shift();
+        tries.push(p); from = { x: p.lx, y: p.ly };
+      }
+      if (force && tries.length > 2) tries.length = 2;
+      tries.push(place);
+      hunt = { kid: v, place, tries, seeker: null, found: null, there: false, t: 0, down: false, out: false, over: false, home: false, pact: { off: false } };
+      huntDay = W.day();
+      const h = hunt;
+      v.asked = h.ask = { now: true, off: false, doing: 'off to ' + place.name, run: () => stayOut(v, h) };
+      return true;
+    }
+    return false;
+  }
+  function updateHunt(dt) {
+    const h = hunt, hr = W.hour();
+    if (!h) {
+      if (huntDay === W.day() || hr < 15 || hr > 16.1 || (huntT -= dt) > 0) return;
+      huntT = 1.5;
+      if (huntDue() && W.storm() < 0.3 && !rite && W.mid().to !== 0 && !W.sent('fireworks')) startHunt();
+      return;
+    }
+    if (h.home && (!h.seeker || h.over)) { hunt = null; return; }      // both of them done with it
+    // (called away to something else before they had set out: a few seconds is only the time it takes to get out of the door)
+    if (!h.began && h.kid.asked !== h.ask && (h.lag = (h.lag || 0) + dt) > 6) { hunt = null; return; }
+    // they have been gone a little while: somebody at home notices (a neighbour, if nobody at home can)
+    if (h.there && !h.seeker && !h.found && h.t > 5) {
+      const free = o => !o.kid && o.hide && !o.guest && !o.asked && !asleep(o), c = h.kid.c;
+      // (whoever is indoors at home; failing that, one of the house who is out on nothing much; then a neighbour)
+      const v = c.vils.find(free) || c.vils.find(o => !o.kid && !o.asked && mayStop(o) && !o.carry && !o.at) || (h.t > 14 && W.people().filter(o => free(o) && dist(o.c, c) < 220).sort((a, b) => dist(a.c, c) - dist(b.c, c))[0]);
+      if (v) { h.seeker = v; v.asked = { now: true, off: false, doing: 'looking for ' + h.kid.name, run: () => seek(v, h) }; }
+    }
+  }
+  // the child: off to wherever it is, and there until somebody comes
+  function* stayOut(v, h) {
+    const p = h.place, it = p.it;
+    let mine = null;
+    h.began = true; v.at = h;                              // (`at`: not to be called away by the sleigh on the way)
+    try {
+      if (!(yield* walk(v, p.fx, p.fy, it))) return;
+      // (somebody else is up there, or on it: then they are waiting for a turn, which takes as long)
+      if (p.ladder ? it.loft : p.swing && it.by) Object.assign(p, { y: p.fy, z: 0, pose: ['front', 2], doing: 'waiting for a turn ' + (p.ladder ? 'in the treehouse' : 'on the swing'), where: p.ladder ? 'under the treehouse' : 'by the swing', x: p.fx + (p.swing ? 9 : 0), ladder: false, swing: false });
+      if (p.ladder) {
+        it.loft = v; mine = 'loft';
+        for (let t = 0; t < 1.4; t += v.dt) { if (it.dead) return; v.z = p.z * t / 1.4; pose(v, 'upback', 0); yield; }
+      } else if (p.climb) {
+        while (!toward(v, p.x, p.y, 7.5 * v.dt)) { if (it.dead) return; v.walking = true; walkPose(v, p.x - v.x, 0); yield; }
+        v.walking = false;
+      } else if (p.swing) { it.by = v; mine = 'by'; }
+      h.there = true; v.doing = p.doing;
+      while (!h.found && h.t < 150 && !it.dead && W.storm() < 0.5 && W.hour() < 20.4 && !(p.ladder && it.form !== 'treehouse')) {
+        h.t += v.dt;
+        v.x = p.x; v.y = p.y; v.z = p.z;
+        if (p.face) v.dir = p.face.x < v.x ? -1 : 1;
+        // (by the pond: now and then a boot on the ice, to see)
+        if (p.name === 'the pond' && h.t % 7 > 6.2) pose(v, 'bend', 0); else pose(v, p.pose[0], p.pose[1]);
+        yield;
+      }
+      if (!h.found) { if (!it.dead && W.storm() < 0.5) W.jot(3, v.name + ' was out ' + p.where + ' until all hours.'); return; }
+      // found: a word for themselves, down from wherever they were, and home
+      const you = h.found === 'you';
+      if (!you) { W.speak(v, p.reply, 2.6, 0.9); yield* rest(v, 1.5, p.pose[0], p.pose[1]); }
+      if (p.ladder) { v.x = p.fx; for (let t = 0; t < 1.2; t += v.dt) { if (it.dead) break; v.z = p.z * (1 - t / 1.2); pose(v, 'upback', 0); yield; } }
+      else if (p.climb) { while (!toward(v, p.lx, p.ly - 2, 15 * v.dt)) { if (it.dead) break; v.walking = true; walkPose(v, p.lx - v.x, 1); yield; } v.walking = false; }
+      v.z = 0; h.down = true;
+      if (mine) { it[mine] = null; mine = null; }
+      v.doing = you ? 'running home' : 'going home with ' + h.found.name;
+      if (you) {
+        v.haste = 1.45;
+        const d = doorOf(v.c);
+        yield* walk(v, d.x, d.y);
+      } else yield* alongside(v, h.found, h.pact);
+      W.earn(1, v.x, v.y - 10);
+    } finally { if (mine && it[mine] === v) it[mine] = null; v.z = 0; v.haste = 0; v.walking = false; h.home = true; }
+  }
+  const CALLS = [n => n + '!', n => n + '? Supper!', () => 'Not here either.'];
+  // whoever goes looking: round the places in turn, a look about and a call at each, until there they are
+  function* seek(v, h) {
+    const kid = h.kid, tried = [];
+    h.out = true; v.haste = 1.2; v.at = h;                 // (`at`: nothing calls them away from this)
+    const words = W.called(v) + ' is out looking for ' + kid.name + '.';
+    if (W.seen('search')) { W.say(words, 5500); W.cue(v.x, v.y - 12, 6); } else W.moment('search', v.x, v.y - 16, words);
+    // (a walk that stops the moment there is no more need of it)
+    const go = function* (x, y, it) {
+      const w = walk(v, x, y, it);
+      let s;
+      try { while (!(s = w.next()).done) { if (h.found || W.storm() > 0.5) return false; yield; } } finally { w.return(); }
+      return s.value;
+    };
+    try {
+      for (const p of h.tries) {
+        v.doing = 'looking for ' + kid.name;
+        if (!(yield* go(W.fitX(p.lx), W.fitY(p.ly), p.it))) { if (h.found || W.storm() > 0.5) break; continue; }
+        if (p !== h.place || !h.there || h.home) {         // not here
+          for (const dir of [1, -1]) { v.dir = dir; yield* rest(v, 0.7, 'side', 2); if (h.found) break; }
+          if (h.found) break;
+          W.speak(v, CALLS[Math.min(tried.length, CALLS.length - 1)](kid.name), 2.2); Snd.murmur(W.pan(v.x), v.who);
+          tried.push(p.name);
+          yield* rest(v, 1.5, 'up', 0);
+          continue;
+        }
+        // there they are
+        v.dir = kid.x < v.x ? -1 : 1;
+        W.speak(v, 'There you are!', 2.4); Snd.murmur(W.pan(v.x), v.who);
+        h.found = v;
+        W.say(W.called(v) + ' has found ' + kid.name + ', ' + p.where + '.', 6000);
+        W.cue(kid.x, kid.y - 12, 6);
+        W.jot(5, kid.name + ' was late home. ' + v.name + ' went looking, and ' + (tried.length ? 'tried ' + (tried.length > 1 ? tried.slice(0, -1).join(', ') + ' and ' : '') + tried[tried.length - 1] + ' before ' + p.name : 'went straight to ' + p.name) + '.');
+        did(v, 'went looking for ' + kid.name); did(kid, 'was found ' + p.where);
+        for (let t = 0; t < 8 && !h.down && !h.home; t += v.dt) { pose(v, 'side', 2); yield; }
+        v.haste = 0; v.doing = 'taking ' + kid.name + ' home';
+        const d = doorOf(kid.c);
+        if (yield* walk(v, d.x - 6, d.y + 2)) W.earn(3, v.x, v.y - 12);
+        return;
+      }
+      if (h.found === 'you') {                             // you got there first, and they have seen who is coming up the lane
+        v.dir = kid.x < v.x ? -1 : 1;
+        yield* rest(v, 0.4, 'side', 2);
+        W.speak(v, kid.name + '! There you are.', 2.6); Snd.murmur(W.pan(v.x), v.who);
+        yield* rest(v, 2, 'up', 0);
+        W.earn(2, v.x, v.y - 12);
+      }
+    } finally { h.pact.off = true; h.over = true; v.haste = 0; }
+  }
+  // (for whoever is out walking) the child being looked for, once they are wherever they went, and where they stand
+  const lost = () => hunt && hunt.there && !hunt.found && !hunt.home ? { v: hunt.kid, x: hunt.place.gx, y: hunt.place.gy, where: hunt.place.where } : null;
+  function foundByYou() {
+    const h = hunt;
+    if (!lost()) return null;
+    h.found = 'you';
+    W.jot(h.out ? 5 : 4, h.out ? h.kid.name + ' was late home, and came in while ' + h.seeker.name + ' was still out looking.' : h.kid.name + ' stayed out late ' + h.place.where + ', and was home before anybody went looking.');
+    did(h.kid, 'stayed out late ' + h.place.where);
+    return { v: h.kid, reply: h.place.reply, where: h.place.where };
+  }
+
+  /* Out walking, you have stood up the bottom of a snowman (`p`: the walker's pile, which is not an item). A child who
+     is about comes over to see, with a hat for him; cheers each ball on; and when he is finished, puts the hat on. */
+  function lendHat(p) {
+    if (p.helper || p.dead || p.made || W.storm() > 0.5) return null;
+    const free = v => v.kid && !v.asked && !asleep(v) && dist(v, p) < 220 && (v.hide ? !v.guest : mayStop(v) && !v.carry && !v.at && !v.foe);
+    const v = W.people().filter(free).sort((a, b) => dist(a, p) - dist(b, p))[0];
+    if (!v) return null;
+    p.helper = v;
+    v.asked = { now: true, off: false, doing: 'coming to see your snowman', run: () => snowHelp(v, p) };
+    return v;
+  }
+  function* snowHelp(v, p) {
+    v.carry = 'hat'; v.haste = 1.3;
+    try {
+      const side = v.x < p.x ? -1 : 1;
+      if (!(yield* walk(v, W.fitX(p.x + side * 12), W.fitY(p.y + 2), p))) return;
+      v.haste = 0; v.dir = -side; v.doing = 'helping with your snowman';
+      W.speak(v, 'Can I help? I have a hat.', 3); Snd.murmur(W.pan(v.x), v.who);
+      let n = p.n;
+      for (let idle = 0; !p.made && !p.dead && idle < 100 && !asleep(v) && W.storm() < 0.5; idle += v.dt) {
+        v.dir = p.x < v.x ? -1 : 1;
+        if (p.n !== n) {                                   // another ball on: a cheer
+          n = p.n; idle = 0;
+          W.speak(v, 'Now his head!', 2.2, 0.3);
+          for (let t = 0; t < 1.2; t += v.dt) { pose(v, 'up', 0); yield; }
+        }
+        pose(v, 'side', 2);
+        yield;
+      }
+      const it = p.made;
+      if (!it || it.dead) return;
+      yield* rest(v, 0.7, 'up', 0);
+      if (!(yield* walk(v, W.fitX(it.x + side * 6), it.y + 1, it))) return;
+      v.dir = -side; v.carry = null;
+      yield* rest(v, 0.9, 'up', 0);                      // up on tiptoe with it
+      if (it.dead) return;
+      W.hat(it);
+      W.speak(v, pick(['There. Now he is somebody.', 'There! He looks grand.']), 2.8); Snd.murmur(W.pan(v.x), v.who);
+      W.moment('hat', it.x, it.y - 16, v.name + ' has brought a hat for your snowman.', v);
+      did(v, 'gave a snowman its hat');
+      W.earn(2, v.x, v.y - 10);
+      yield* rest(v, 2.2, 'side', 2);
+    } finally { v.carry = null; v.haste = 0; if (p.helper === v) p.helper = null; }
+  }
+
   /* the notice board: somebody knocks one in near the middle of the village, and after that whoever is passing pins up
      what the village is short of (src/main.js works out what, and W.pin puts it up) */
   let boarder = null;                                    // (one person's job: whoever has set out to do it)
@@ -2014,6 +2350,9 @@ export function makeFolk(W) {
   // something of the day or of their calling, then goodbye. A minute without a word and it begins again. `ask` is your
   // half of it, for when you are down there to say it (walking, in the 3D view).
   const ABOUT = [
+    [/looking for/, ['Have you seen a child about?', 'Not home, and nearly dark.']], [/kettle|thawing|bucket/, ['The well froze in the night.', 'Mind the steam.']],
+    [/waiting for you/, ['Come on! Up here!']], [/racing you/, ['Last one up is a snowman!']], [/your snowman/, ['He wants a hat. I have one.']],
+    [/watching the ice|top of the hill|treehouse|swing|holding the fort|with the animals/, ['Is it late?', 'I am not cold.']],
     [/well|water/, ['Water first.', 'Mind the pail.']], [/firewood|felling|splitting/, ['Wood for the fire.', 'It burns quicker than it grows.']],
     [/bakery|bread/, ['Bread, while it is warm.', 'You can smell it from here.']], [/the hill|sled/, ['The hill is fast today.', 'Race you down!']],
     [/skat|hockey|lacing/, ['The ice is holding.', 'Watch this.']], [/snowman/, ['He wants a hat.']], [/animals/, ['They will not feed themselves.']],
@@ -2044,7 +2383,12 @@ export function makeFolk(W) {
       if (mid >= 0 && mid <= 3 && rand() < 0.6) return { turn, ask: 'Is it midwinter yet?', say: mid === 0 ? 'Tonight! Bring a lantern.' : mid === 1 ? 'Tomorrow night.' : mid + ' more days.' };
       if (v.trade && CALLED_TO[v.trade] && rand() < 0.7) return { turn, ask: 'What do you do?', say: CALLED_TO[v.trade] };
       if (W.snowing() > 0.3) return { turn, ask: 'It is snowing!', say: pick(['More on the way.', 'The paths will want digging.']) };
-      if (v.kid) return { turn, ask: 'Want to play?', say: pick(['Bet you cannot catch me.', 'Can you make a snowman?', W.count('hill') ? 'Race you to the hill!' : 'I wish we had a hill.']) };
+      if (v.kid) {
+        // out walking, with a hill in reach and nothing they have to be doing: they mean it, and are off (see `sledding`)
+        const hl = W.walker() && h > 7.5 && h < 17 && v.walking && !v.carry && !v.at && !v.asked && !v.foe && W.items().filter(i => i.type === 'hill' && dist(i, v) < 330).sort((a, b) => dist(a, v) - dist(b, v))[0];
+        if (hl && rand() < 0.8) { v.asked = { now: true, off: false, doing: 'racing you to the hill', run: () => hillWith(v, hl) }; return { turn, ask: 'Want to play?', say: 'Race you to the hill!' }; }
+        return { turn, ask: 'Want to play?', say: pick(['Bet you cannot catch me.', 'Can you make a snowman?', W.count('hill') ? 'The hill is the best thing here.' : 'I wish we had a hill.']) };
+      }
       if (h > 18.4 || h < 6.2) return { turn, ask: 'It is late!', say: pick(['Mind the dark.', 'The lamps help.']) };
       return { turn, ask: 'Cold today!', say: pick(['Cold enough.', 'Good snow, though.', 'It will freeze tonight.']) };
     }
@@ -2057,6 +2401,7 @@ export function makeFolk(W) {
   function update(dt) {
     const all = W.people();
     updateRite(dt);
+    updateHunt(dt);
     for (const v of all) {
       v.dt = dt;
       if (v.bubble > 0) v.bubble -= dt;
@@ -2120,15 +2465,18 @@ export function makeFolk(W) {
       wish: [1, 'making a wish', v => wish(v, of('well', ['wishing']))], skate: [0, 'out skating', v => skate(v, W.ponds()[0])],
       yule: [0, 'going for the midwinter tree', v => fetchYule(v)], dress: [0, 'dressing the midwinter tree', v => dressYule(v, of('yule'))], undress: [0, 'taking down the midwinter tree', v => takeDown(v, of('yule'))],
       board: [0, 'putting up a notice board', v => putUpBoard(v)], pin: [0, 'pinning up a notice', v => pinUp(v, of('board'))], read: [0, 'reading the notices', v => visit(v, of('board'), 8, 1)],
-      lights: [0, 'off to look at the new lights', v => tellLights(v)]
+      lights: [0, 'off to look at the new lights', v => tellLights(v)], race: [1, 'racing you to the hill', v => hillWith(v, of('hill'))]
     }[what];
+    if (what === 'lost') return startHunt(true) ? hunt.kid.name : null;      // (a child wanders off, wherever the clock stands)
     const v = JOBS && W.people().find(o => o.hide && !o.guest && !o.asked && !asleep(o) && !!o.kid === !!JOBS[0]);
     if (!v) return null;
     v.asked = { off: false, doing: JOBS[1], run: () => JOBS[2](v) };
     return v.name;
   }
 
-  // the evening waits for midwinter, for carol singers, and for a dance
+  // the evening waits for midwinter, for carol singers, for a dance, and for whoever is out looking for a child
   return { update, settle, leave, balls, doorOf, asleep, knock, sleighCall, send, words, mayStop, feedTime, danceNight, did, past, rite: () => rite,
-    slow: () => rite ? (rite.stage === 'muster' ? 0.02 : 0.011) : carol && W.hour() > 17 ? 0.035 : dancing && W.hour() > 17 ? 0.022 : 0 };
+    lost, foundByYou, lendHat,
+    hunt: () => hunt && { kid: hunt.kid.name, place: hunt.place.name, tries: hunt.tries.map(p => p.name), seeker: hunt.seeker ? hunt.seeker.name : null, there: hunt.there, out: hunt.out, found: hunt.found ? hunt.found.name || 'you' : null, down: hunt.down, home: hunt.home, over: hunt.over, t: +hunt.t.toFixed(1), at: [Math.round(hunt.kid.x), Math.round(hunt.kid.y)], ground: [hunt.place.gx, hunt.place.gy] },
+    slow: () => rite ? (rite.stage === 'muster' ? 0.02 : 0.011) : hunt && hunt.out && !hunt.over ? 0.02 : carol && W.hour() > 17 ? 0.035 : dancing && W.hour() > 17 ? 0.022 : 0 };
 }

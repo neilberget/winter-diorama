@@ -23,7 +23,7 @@ import { clamp } from './util.js';
 import { makePlan } from './plan.js';
 
 // How much someone out of doors is worth watching, by what they are doing (the first that their label contains).
-const KEEN = [['midwinter', 7], ['carolling', 8], ['presents', 7], ['bonfire', 6.5], ['snowball', 6], ['by the fire', 6], ['sled', 6], ['skating', 5.5], ['dance', 5], ['fort', 5], ['snowman', 5],
+const KEEN = [['looking for', 7.5], ['home with', 6.5], ['kettle', 6.5], ['thawing', 7], ['bucket', 6], ['midwinter', 7], ['carolling', 8], ['presents', 7], ['bonfire', 6.5], ['snowball', 6], ['by the fire', 6], ['sled', 6], ['skating', 5.5], ['dance', 5], ['fort', 5], ['snowman', 5],
   ['angel', 5], ['tower', 5], ['hall', 5], ['plot', 5], ['lights', 5], ['hot spring', 5], ['swing', 4.5], ['fishing', 4.5], ['firewood', 4.5], ['sauna', 4.5], ['fire', 4.5], ['barn', 5], ['animals', 5.5], ['hello', 5],
   ['market', 6], ['square', 4.5], ['cobbles', 5], ['bakery', 4.5], ['smith', 5], ['forge', 5], ['store', 4.5], ['bread', 4.5], ['shopping', 4], ['sledding', 7], ['hill', 6], ['hockey', 6.5], ['lamps', 6.5], ['skiing', 5.5], ['treehouse', 5.5], ['wish', 5], ['well', 4.5], ['water', 4.5], ['bird', 4.5], ['inn', 4],
   ['fireworks', 7.5], ['notice', 5],

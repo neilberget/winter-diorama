@@ -511,6 +511,8 @@ function hint() {
 // With everything bought, the line says what today has in it: first whatever a hand would help with (see `handFor`),
 // then the day itself. Said plainly, as somebody in the village might: what to do about it is left to you.
 function dayLine() {
+  const gone = folk.lost();
+  if (gone) return gone.v.name + ' is not home yet.';
   const dark = lanterns.filter(l => handFor(l)).length;
   if (dark && time >= 16.1 && time < 20.5) return time < 17.6 ? 'Dusk is coming on, and the street lamps are dark.' : dark > 1 ? 'Some of the street lamps are still dark.' : 'A street lamp is still dark.';
   if (items.some(i => i.type === 'well' && i.form === 'frozen')) return 'The well is frozen.';
@@ -803,6 +805,28 @@ function lifeTick(step) {
     if (it.form === 'ancient' && rand() < 0.004 * step / 2 && sow(it)) any = true;
   }
   if (any) changed();
+}
+// A hard frost. About one night in three, towards morning, the well freezes over, however much it is used (one left
+// alone long enough freezes anyway: src/life.js). Whoever comes for water first finds it so: they break it open, or
+// where there is a bakery they go for the kettle (`thaw` in src/folk.js); or you knock it open before they come.
+let frostOn = -1;
+function frost(force) {
+  if (!force) {
+    if (time < 4.6 || time > 6 || frostOn === sky.day) return;
+    frostOn = sky.day;
+    if (sky.day < 1 || hash2(worldN + 13, sky.day) > 0.32 || sky.storm > 0.3) return;
+  }
+  let n = 0;
+  for (const it of items) if (it.type === 'well' && it.form !== 'frozen' && !it.by) { it.was = it.form; setForm(it, 'frozen'); it.idle = 99; n++; }
+  if (!n) return;
+  changed(); dirty = true;
+  if (cabins.length) jot(3, 'A hard frost in the night. The well froze over.');
+}
+// open again, and what it was before the frost
+function openWell(it) {
+  const to = it.was && it.was !== 'frozen' ? it.was : it.uses >= 4 ? 'roofed' : 'new';
+  it.was = null; it.idle = 0; it.knocks = 0;
+  setForm(it, to); changed(); dirty = true;
 }
 
 function onLand(type, x, y) {
@@ -1426,6 +1450,11 @@ const folk = makeFolk({
   throwSnow(x, y, dir) { if (!still) for (let i = 0; i < 9; i++) bits.push({ x: x + dir * 3, y, vx: dir * (18 + rand() * 26), vy: -22 - rand() * 20, end: y + 4 + rand() * 4 }); },
   relit: () => changed(),
   news, toldLights, done,                                // new lights, and things found done (both under "lights", above)
+  // a word over somebody's head (while the scene is being watched there are no words: the three dots, then)
+  speak(v, text, secs, wait) { if (watching) v.bubble = Math.max(v.bubble || 0, 1.5); else speak(v, text, secs, wait); },
+  cue: (x, y, s) => kiosk.note(x, y, s), called: v => called(v), openWell,
+  // a hat for a snowman that has none (from the child who came to help with yours)
+  hat(it) { if (it.form === 'fresh') { setForm(it, 'dapper'); changed(); dirty = true; } },
   jot, tell, movedIn, touched() { dirty = true; },        // the diary, and who is remembered for what (under "the diary", above)
   heart: (x, y) => notes.push({ kind: 'heart', x, y, age: 0, ph: 0 }),
   note: (x, y) => notes.push({ kind: 'note', x: x + (rand() - 0.5) * 6, y, age: 0, ph: rand() * 6 }),
@@ -2181,7 +2210,7 @@ function update(dt) {
   for (const m of marks) m.age += dt;
   if (marks.length && marks[0].age > 150) marks.shift();
   lifeT -= dt;
-  if (lifeT <= 0) { lifeT = 2; lifeTick(2 * LIFE_SPEED); noticeTick(); sendTick(); midTick(); diaryTick(); }
+  if (lifeT <= 0) { lifeT = 2; lifeTick(2 * LIFE_SPEED); frost(); noticeTick(); sendTick(); midTick(); diaryTick(); }
   updateFireworks(dt);
 
   for (const p of trail) p.age += dt;
@@ -3003,7 +3032,7 @@ function touch(it, x, y) {
       it.shake = clock;
       if (it.form === 'frozen') {                         // three knocks, and it is open: whoever comes for water next will see
         Snd.ice(P); burst(it.x, it.y - 6, 3, [150, 148, 158]);
-        if ((it.knocks = (it.knocks || 0) + 1) >= 3) { it.knocks = 0; it.idle = 0; it.yours = true; setForm(it, 'new'); changed(); Snd.splash(P); say('The ice gives. The well is open.', 3000); }
+        if ((it.knocks = (it.knocks || 0) + 1) >= 3) { it.yours = true; openWell(it); Snd.splash(P); say('The ice gives. The well is open.', 3000); }
       } else { Snd.drip(P); if (it.form === 'wishing' && !still) for (let k = 0; k < 5; k++) sparks.push({ x: it.x + (rand() - 0.5) * 6, y: it.y - 8, vx: (rand() - 0.5) * 5, vy: -8 - rand() * 8, age: 0, life: 0.8 + rand() * 0.6 }); }
       break;
     case 'feeder':
@@ -3241,6 +3270,7 @@ const MOMENT_PIC = {
   lamps: () => person(10, false, 'side', 2, 1, 'pole'), hockey: () => person(8, true, 'side', 2, 1, 'hockey'), inn: () => look('inn', 'built', 1).img, open: () => look('store', 'built', 1).img, ski: () => person(4, false, 'skiside', 0, 1),
   bread: () => person(2, false, 'side', 2, 1, 'loaf'), forge: () => look('smithy', 'built', 1).img, market: () => stall(0), sledding: () => sled(1), spill: () => person(7, true, 'lie', 0, 1),
   gaze: () => person(7, true, 'upback', 0, 1), whodunit: () => person(2, false, 'back', 2, 1), already: () => person(10, false, 'side', 2, 1, 'pole', 'lamplighter'),
+  search: () => person(3, false, 'up', 0, 1, 'lantern'), foundyou: () => person(6, true, 'sit', 0, 1), kettle: () => person(1, false, 'side', 2, 1, 'kettle'), hat: () => person(7, true, 'side', 2, 1, 'hat'), sledpair: () => person(4, true, 'sit', 0, 1),
   word: () => person(5, true, 'side', 2, 1), ownrun: () => sled(-1), ownman: () => look('snowman', 'fresh', 1).img, lenthand: () => person(5, true, 'scoop', 0, 1),
   notice: () => look('board', 'pinned', 1, 2).img, sent: () => person(5, false, 'side', 2, 1, 'paper'), trade: () => person(5, false, 'front', 2, 1, null, 'baker'), midwinter: () => person(3, false, 'side', 2, 1, 'lantern'),
   fireworks: () => { const c = mk(15, 15), g = c.getContext('2d'); for (let k = 0; k < 12; k++) { const a = k / 12 * 6.283; for (const [r, col] of [[3, '#ffffff'], [5, '#ffd678'], [7, '#ff7a6e']]) R(g, 7 + Math.round(Math.cos(a) * r), 7 + Math.round(Math.sin(a) * r), 1, 1, col); } return c; }
@@ -3568,6 +3598,22 @@ const scene3 = {
   lights(t) { gatherLights(t); return lightsNow; },
   sky,
   hand: it => handFor(it),
+  // a child who is being looked for, and where they are (null: nobody is); you have found them; and a child to come
+  // and help with the snowman you have begun (src/folk.js: `lost`, `foundByYou`, `lendHat`)
+  lost: () => folk.lost(),
+  foundThem() {
+    const me = walkerNow(), f = me && folk.foundByYou();
+    if (!f) return false;
+    const v = f.v;
+    v.chat = me; v.lob = false; v.thrown = false; v.bubble = 0; v.waves = 0; v.greet = 2.6;
+    walk.face(v.x - me.x, (v.y - me.y) * 2);
+    Snd.murmur(pan(v.x), v.who);
+    speak(me, 'There you are!', 1.6); speak(v, f.reply, 2.6, 0.7);
+    const words = 'You have found ' + v.name + ', ' + f.where + '.';
+    if (found.has('moment:foundyou')) say(words, 5000); else moment('foundyou', v.x, v.y - 16, words);
+    return true;
+  },
+  wantHat: p => !!folk.lendHat(p),
   cell: (x, y) => cellOf(x, y), block: i => blockG[i], soft: i => softG[i], inWall, onHill: (h, x, y) => onHill(h, x, y),
   poke: (x, y, flat = true) => poke(x, y, true, !flat),
   personAt: (x, y) => personAt(x, y), person, hook: (it, tx) => hook(it, tx), lightSets: LIGHT_SETS,
@@ -3749,6 +3795,9 @@ if (import.meta.env.DEV) window.diorama = {
   news: () => ({ fresh: newLights().map(l => (l.type === 'string' ? 'string' : l.type + ':' + l.form) + ' ' + l.hung + (l.seen ? ' seen' : '')), due: !!news(), gazing: people.filter(v => v.gaze > 0).map(v => v.name),
     hands: items.map((it, i) => [i, handFor(it)]).filter(h => h[1]), yours: items.filter(i => i.yours).map(i => i.type + ':' + i.form), line: dayLine(), says: says.filter(s => clock >= s.from).map(s => s.e.name + ': ' + s.text) }),
   touch: i => touch(items[i], items[i].x, items[i].y),      // as a click on the i-th item would
+  // a child being looked for: who, where they went, the places to be tried, who is looking, and how far it has got
+  // (send('lost') has a child wander off now); and a hard frost, now, which freezes the well
+  hunt: () => folk.hunt(), frost: () => frost(true),
   item: i => items[i],                                   // the i-th item itself, for a script to set up (never sent back: it holds pictures)
   lightAt: (x, y) => { const it = lightAt(x, y); return it ? items.indexOf(it) : -1; },      // what the Lights tool would take hold of there
   // a photograph, as the greeting card takes it, as a data URL

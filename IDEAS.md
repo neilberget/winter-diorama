@@ -19,6 +19,8 @@ The first half of 13 (the count of days, the tree, the lantern procession, and a
 
 9, and the history line from 8, were built the same day (see "The diary" in `CLAUDE.md`, and `npm run diary`). Still on this list from them is said under each.
 
+17 and 19 were built the same day too, with what was left of the niece's four in 25: the child who asks you along to the hill, riding down beside another child, and the child who brings the hat (see "Someone is being looked for", "A hard frost" and "Company out walking" in `CLAUDE.md`, `npm run bydark`, and `npm run outing`). Still on this list from them is said under each.
+
 Marked **first** are the four chosen to start with. All four were built on 2026-12-09 (see "The notice board", "Callings" and "A show" in `CLAUDE.md`, and `npm run board`). Of them, still on this list: the later sentences of the callings idea (only the baker has a habit so far, and nothing shows on a house), and something moving before the first pine.
 
 ### A lighter kind of say for the player
@@ -55,8 +57,12 @@ Marked **first** are the four chosen to start with. All four were built on 2026-
 ### Things that are over by dark
 
 17. **Someone is being looked for.** A child is not at home. A grown-up tries the hill, the pond, the barn and the treehouse, and finds them. Down in the walk, you can be the one who finds them, and the search ends there.
+
+    Built on 2026-12-10: about one afternoon in three a child stays out at one of six places (the hill, the pond, the barn, the treehouse, the swing, the snow fort), a grown-up of the house tries up to three others first, and they walk home together; found by you out walking, the child runs home and whoever was looking is told. Still to do: nothing asked for. Nobody can find them from above.
 18. **The hen at dusk.** One hen is not in the yard. Prints lead to the pond. She is brought home, and the cock has something to say about it. Some mornings, before anyone is out, prints run from the trees to the barn door and away again, and every hen is still there.
 19. **Opening the well.** When the well has frozen, two people come with a kettle from the bakery. Steam, a wait, and the bucket goes down again.
+
+    Built on 2026-12-10, with a hard frost about one night in three to freeze it (a well in use never froze before). Still to do: lending a hand with it out walking, as in 25.
 20. **The chimney.** For an hour the smoke comes out of the door. A neighbor arrives with a broom. Then the plume goes up the right way.
 
 ### For watching
@@ -68,11 +74,11 @@ Marked **first** are the four chosen to start with. All four were built on 2026-
 
 ### For the children, in Walk
 
-25. **Things to do down there.** Sled down the hill (asked for, and built: a sled of your own on any hill, which steers, and jumps where the hill has a jump), throw a snowball, skate, climb onto the sleigh, carry the bread home. Use the same touch that already lets you knock on a door. Drag a sled uphill beside another child and ride down together. Hop off the horse-drawn sleigh at your favorite bend and find the runners' tracks when you go back above.
+25. **Things to do down there.** Sled down the hill (asked for, and built: a sled of your own on any hill, which steers, and jumps where the hill has a jump; and a child at the top who waits and rides down beside you), throw a snowball, skate, climb onto the sleigh, carry the bread home. Use the same touch that already lets you knock on a door. Drag a sled uphill beside another child and ride down together. Hop off the horse-drawn sleigh at your favorite bend and find the runners' tracks when you go back above.
 
     **A word in passing** (asked for). Touch someone today and they look up and wave, or throw a snowball if they are seven. Let them say something too: two or three words in a small bubble over their head, about what they are on their way to do or about the day ("Off to the well." "It froze in the night."), and then they go on. A baker says a baker's thing. A child may ask you along to the hill. Two villagers who pass each other could do the same now and then, which is where the ties in 8 would begin, and somebody you have spoken to a few times might wave first.
 
-    Built: four turns of a few words each way, and people who say hello first as you pass. Still to do: a child asking you along, and anything coming of it (nobody remembers you after the page is closed).
+    Built: four turns of a few words each way, and people who say hello first as you pass; and a child who says "Race you to the hill!", runs there, waits at the top for you and goes down when you do. Still to do: anything coming of it (nobody remembers you after the page is closed).
 
     **Help shovel** (asked for). After snow, somebody is out with a shovel digging the path from their door. Walk up to a drifted stretch and touch it, and you dig a shovelful too. Working beside them, the path is open in half the time, and they stop and lean on the shovel to thank you. The same for a well that has frozen (19), or a load for whatever the village is building.
 
@@ -80,7 +86,7 @@ Marked **first** are the four chosen to start with. All four were built on 2026-
 
     **Build a snowman** (asked for). Out on open snow, roll a ball: it grows as you push it and leaves a bare track behind. Three of them, and it is a snowman where you left it, there when you go back above, and one of the walking kind like any other. A child who sees you at it comes over to help, and brings the hat.
 
-    Built: the three balls and the snowman. Still to do: the child and the hat.
+    Built: the three balls and the snowman, and a child who comes over when the first ball is stood up and puts a hat on him when he is done. Still to do: the child rolling a ball of their own.
 
     **The lost red mitten** would make a good first errand. It's already under the snow. Give one child its mate. You can work out who lost it by sight, hand it back, and recognize that child by both red mittens on the sledding hill the next morning.
 

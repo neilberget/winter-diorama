@@ -428,7 +428,12 @@ export const MOMENTS = {
   lenthand: { name: 'Lent a hand', clue: 'Somebody digging out their path after snow, and you beside them.' },
   gaze: { name: 'Looking up', clue: 'Hang lights where people walk. Somebody small will stop under them.', diary: '% was the first to stop and look up at the lights.' },
   whodunit: { name: 'Who hung the lights?', clue: 'New lights, and an evening for somebody to wonder about them.' },
-  already: { name: 'Found it done', clue: 'A lamp lit at dusk, or a bird table filled, before whoever was on their way to do it.' }
+  already: { name: 'Found it done', clue: 'A lamp lit at dusk, or a bird table filled, before whoever was on their way to do it.' },
+  search: { name: 'Not home yet', clue: 'Some afternoons a child forgets the time, and somebody goes looking.' },
+  foundyou: { name: 'There you are', clue: 'Out walking, when somebody is being looked for. Find them first.' },
+  kettle: { name: 'The kettle', clue: 'A hard frost, a frozen well, and a bakery with its stove lit.', diary: '% thawed the frozen well with a kettle from the bakery.', again: '% took the kettle to the frozen well.', aw: 4 },
+  hat: { name: 'A hat for him', clue: 'Out walking, begin a snowman where a child can see you at it.', diary: '% brought a hat for a new snowman.' },
+  sledpair: { name: 'Down together', clue: 'Out walking, take your sled to the top when a child is on the hill.', diary: '% had company on the sledding hill.', again: '% had company on the hill again.', aw: 3 }
 };
 
 // Things lost under the snow. Each is somewhere on the map, and gives itself away with a glint once the land is yours.
