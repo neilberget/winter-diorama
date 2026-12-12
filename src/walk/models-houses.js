@@ -20,7 +20,8 @@
 // Made once for each look (design, colourway, form, what stands by the wall, lights) and shared; each house only has
 // its own window glass (its lamps go on and off room by room, as in 2D), its own bulbs (they twinkle) and, on a mill,
 // its own sails.
-import { THREE, lambert, tex, pixels } from './kit.js';
+import { THREE, lambert, tex, pixels, parts } from './kit.js';
+import { doorway, eave, sash, trim, windowLight } from './joinery.js';
 import { house, STYLES, LIGHT_SETS, bulbs, sails, SAIL_N, SAIL_R, slope, stones, windowAt, panes as glass, AX, AY, HW, HH } from '../cabins.js';
 import { mk, R, hash2 } from '../util.js';
 
@@ -139,13 +140,6 @@ function front(D, style, seed, form, which) {
   }
   return c;
 }
-// the same sheet with every window lit, for the glass that lights up at night
-const litPics = new Map();
-function litPic(style, list) {
-  let c = litPics.get(style);
-  if (!c) { c = mk(IW, IH); glass(c.getContext('2d'), 0, 0, list, true); litPics.set(style, c); }
-  return c;
-}
 // A wall the 2D view never sees, w wide and h high, painted from a plain stretch of the front: columns x0 to x1 of the
 // sheet, the row for each height counted up from the snow line, rows above `top` repeating the last p of them. wins are
 // windows on it, [u, up, w, h] with u from its left edge and up from the ground to the bottom of the glass.
@@ -153,7 +147,7 @@ const walls = new Map();
 function wallPic(key, src, o, w, h, wins, frame, paint) {
   let r = walls.get(key);
   if (!r) {
-    const c = mk(w, h), g = c.getContext('2d'), lit = mk(w, h), lg = lit.getContext('2d'), P = pixels(src), sw = o.x1 - o.x0;
+    const c = mk(w, h), g = c.getContext('2d'), P = pixels(src), sw = o.x1 - o.x0;
     for (let v = 0; v < h; v++) {
       const up = h - 1 - v;
       let row = 65 - (up < 3 ? up + o.p * Math.ceil(3 / o.p) : up);           // (the bottom rows of the front are snow blown against it)
@@ -169,8 +163,8 @@ function wallPic(key, src, o, w, h, wins, frame, paint) {
     }
     const list = wins.map(([u, up, ww, hh]) => [Math.round(u), Math.round(h - up - hh), ww, hh]);
     for (const p of list) windowAt(g, p, frame, true);
-    glass(g, 0, 0, list, false); glass(lg, 0, 0, list, true);
-    r = { c, lit, list };
+    glass(g, 0, 0, list, false);
+    r = { c, list };
     walls.set(key, r);
   }
   return r;
@@ -441,7 +435,7 @@ const D = {
       chimney(b, k.F, { sx: 48, row: 15, w: 6, z: -14, y0: s.roofY(-14) - 3, brick: true });
       return s;
     },
-    planes: [null, null, { p: [0, 21, 2], n: [0, 1, 2 / 3] }]
+    planes: [{ p: [0,0,-6], n: [0,0,1] }, { p: [0,0,-6], n: [0,0,1] }, { p: [0, 21, 2], n: [0, 1, 2 / 3] }]
   },
   ginger: {
     wreath: [32, 55], kit: 57, frame: '#fbf6ee', wood: '#d6cfc6', eave: '#6b4124', strip: { x0: 9, x1: 12, top: 50, p: 15 },
@@ -553,16 +547,22 @@ function made(it) {
   const b = shape(), s = d.build(b, k);
   if (kitN >= 0) kit(b, kitN, d.kit, d.kitZ ?? 2, tint);
   const mesh = b.mesh();
-  // the glass of every window, front ones from the lit sheet, side and back ones from their own walls
-  const lit = litPic(style, H.panes), litM = tex(lit), glassOf = [];
+  // Frames stand forward of the front wall. Side and angled panes have their bars painted on.
+  const detail = parts(), glassOf = [];
+  if (name !== 'mill') doorway(detail, H, k.frame, name === 'porch' ? -6 : 0);
+  for (const row of s.runs) {
+    const a = row[0], b = row[row.length-1];
+    if (a[2] > 0 && b[0]-a[0] > 12 && b[1] === a[1]) eave(detail,a[0],b[0],a[1]+2,a[2]-.4);
+  }
   H.panes.forEach(([x, y, w, h], i) => {
     const pl = (s.planes || d.planes || [])[i] || FRONT, q = [hit(x, y, pl), hit(x + w, y, pl), hit(x + w, y + h, pl), hit(x, y + h, pl)].map(p => [p[0] + pl.n[0] * 0.15, p[1] + pl.n[1] * 0.15, p[2] + pl.n[2] * 0.15]);
-    glassOf.push({ geo: quad(q, projUV()), map: litM, i });
+    if (pl === FRONT || name === 'porch' && i < 2) sash(detail, x-AX, q[2][1], pl.p[2], w, h, k.frame);
+    glassOf.push({ geo: quad(q), map: windowLight(w, h, pl.n[1] !== 0), i });
   });
   for (const m of s.more) m.pic.list.forEach(([u, v, w, h], j) => {
     const at = (a, c) => [m.o[0] + m.U[0] * a + m.n[0] * 0.15, m.o[1] - c, m.o[2] + m.U[2] * a + m.n[2] * 0.15];
     const q = [at(u, v), at(u + w, v), at(u + w, v + h), at(u, v + h)];
-    glassOf.push({ geo: quad(q, planar(m.o, m.U, [0, -1, 0], m.w, m.h)), map: tex(m.pic.lit), i: j });
+    glassOf.push({ geo: quad(q), map: windowLight(w, h, true), i: j });
   });
   // bulbs: along the eaves, and the ridge too when they were put up by hand
   let bulbPos = null, bulbCol = null;
@@ -572,20 +572,21 @@ function made(it) {
     bulbCol = new Float32Array(pts.length * 3);
     pts.forEach((_, i) => { c.setStyle(cols[i % cols.length], SRGB); bulbCol.set([c.r, c.g, c.b], i * 3); });
   }
-  L = { mesh, cap: s.cap || null, hub: s.hub || null, glassOf, bulbPos, bulbCol };
+  L = { mesh, detail: trim(detail), cap: s.cap || null, hub: s.hub || null, glassOf, bulbPos, bulbCol };
   looks.set(key, L);
   return L;
 }
-function quad(q, uv) {
+function quad(q) {
   const g = new THREE.BufferGeometry(), p = [q[0], q[1], q[2], q[0], q[2], q[3]];
   g.setAttribute('position', new THREE.Float32BufferAttribute(p.flat(), 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(p.map(uv).flat(), 2));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute([0,1, 1,1, 1,0, 0,1, 1,0, 0,0], 2));
   return g;
 }
 
 function cabin(it) {
   const L = made(it), grp = new THREE.Group();
   grp.add(new THREE.Mesh(L.mesh.geometry, L.mesh.material));
+  grp.add(L.detail.clone());
   if (L.cap) for (const [g, m] of L.cap) grp.add(new THREE.Mesh(g, m));
   // window glass, each its own, so each can light on its own
   const panes = L.glassOf.map(gl => {

@@ -3,42 +3,51 @@
 // Nothing here changes the scene: main.js goes on running it exactly as before, and this only draws it, from behind
 // whoever is walking, in place of the view from above. G (scene3 in main.js) is how it reads the scene.
 //
-// The look: drawn small and blown up without smoothing, as the 2D view is, so every pixel is a pixel of the same size as
-// the art's. The ground is the 2D ground itself (snow, paths, trails, ponds), laid flat. Whatever has a model (models.js)
+// The look: drawn small and blown up without smoothing, as the 2D view is, with a finer grid for things seen up close.
+// The ground is the 2D ground itself (snow, paths, trails, ponds), laid flat. Whatever has a model (models.js)
 // is a model; everything else, and everyone, is its own 2D picture stood upright and turned to face you, as figures in a
 // paper theatre are. They are lit the way the ground is, so they sit in the same light.
 import * as THREE from 'three';
 import { tex, lambert, DZ } from './kit.js';
-import { look, sled, sledEnd } from '../sprites.js';
+import { HRX, HRY, look, sled, sledEnd } from '../sprites.js';
 import { modelFor, hasModel } from './models.js';
+import { figure, pet } from './figures.js';
+import { skyline } from './skyline.js';
+import { finish } from './finish.js';
 import { makeWalker } from './walker.js';
 
 const SRGB = THREE.SRGBColorSpace;
-const SHADE = '#bfcfe6';
 const FAR = 1300;
 // The 2D view is drawn at three-quarters: height as it is, depth halved (a round pond is 38 across and 19 deep). So here,
 // where depth is seen as depth, a world y counts double: a point (x, y) on the map is (x, DZ * y) on the ground.
-// and every pixel drawn is this many of the 2D view's across, so the art's pixels are about one to one near the walker
-const PIXEL = 2;
-
 export function makeWorld3D(G, canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(1);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(30, 1, 2, FAR * 2);
+  const camera = new THREE.PerspectiveCamera(32, 1, 2, FAR * 2);
+  const present = finish(renderer, scene, camera);
+  const paintSky = skyline(scene);
 
   /* ---------- light ---------- */
-  const amb = new THREE.AmbientLight(0xffffff, Math.PI);         // (three.js divides all light by pi, the sky's too)
+  const amb = new THREE.HemisphereLight(0xffffff, 0xffffff, Math.PI);         // (three.js divides all light by pi, the sky's too)
   const sun = new THREE.DirectionalLight(0xffffff, 1);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -260, right: 260, top: 260, bottom: -260, near: 1, far: 1400 });
-  sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.4;
+  // Anchor the shadow map to the landscape. Only static scenery casts into it. Small
+  // moving figures have their own contact shadows, so panning needs no shadow pass.
+  sun.shadow.mapSize.set(1536, 1536);
+  sun.shadow.autoUpdate = false;
+  // A wall cut away for the camera still shades the snow. Layer 1 is seen only by the sun.
+  sun.shadow.camera.layers.enable(1);
+  let shadowDirty = true, shadowTime = -1;
+  const shadowDir = new THREE.Vector3(), shadowCenter = new THREE.Vector3();
+  Object.assign(sun.shadow.camera, { left: -210, right: 210, top: 210, bottom: -210, near: 1, far: 1400 });
+  sun.shadow.bias = -0.00025; sun.shadow.normalBias = 0.25;
+  sun.shadow.camera.updateProjectionMatrix();
   scene.add(amb, sun, sun.target);
   // lamps and lit windows near the walker: a fixed number, so that the shaders are not made again as they come and go
-  const LAMPS = 10, lamps = [];
+  const LAMPS = 6, lamps = [];
   for (let i = 0; i < LAMPS; i++) { const l = new THREE.PointLight(0xffc070, 0, 60, 1.2); scene.add(l); lamps.push(l); }
   scene.fog = new THREE.Fog(0xcbd6ea, 320, FAR);
 
@@ -49,9 +58,7 @@ export function makeWorld3D(G, canvas) {
   const groundTex = new THREE.CanvasTexture(gc);
   groundTex.colorSpace = SRGB; groundTex.magFilter = THREE.NearestFilter; groundTex.minFilter = THREE.LinearMipmapLinearFilter;
   groundTex.anisotropy = 4;
-  const STEP = 4, groundGeo = new THREE.PlaneGeometry(G.WW, G.WH * DZ, G.WW / STEP, G.WH * DZ / STEP);
-  groundGeo.rotateX(-Math.PI / 2); groundGeo.translate(G.WW / 2, 0, G.WH * DZ / 2);
-  const ground = new THREE.Mesh(groundGeo, new THREE.MeshLambertMaterial({ map: groundTex }));
+  const ground = new THREE.Mesh(undefined, new THREE.MeshLambertMaterial({ map: groundTex }));
   ground.receiveShadow = true;
   scene.add(ground);
   // past the edge of the world, more snow, under the haze
@@ -149,12 +156,29 @@ export function makeWorld3D(G, canvas) {
     m.add(b);
   }
   function shapeHills() {
-    const key = G.land.kind + ':' + G.hills().map(h => h.x + ',' + h.y).join(';');
+    const key = G.land.n + ':' + G.land.kind + ':' + G.hills().map(h => h.x + ',' + h.y).join(';');
     if (key === hillKey) return;
     hillKey = key;
-    const pos = groundGeo.attributes.position;
-    for (let i = 0; i < pos.count; i++) pos.setY(i, heightAt(pos.getX(i), pos.getZ(i) / DZ));
-    pos.needsUpdate = true;
+    // Keep the fine four-unit grid across hills. Flat expanses need no intermediate
+    // vertices. Picking the rows and columns together avoids cracks at their edges.
+    function grid(length, centers, radius) {
+      const a = [0];
+      for (let p = 4; p < length; p += 4) {
+        if ((G.land.on && p % 8 === 0) || centers.some(c => Math.abs(c-p) <= radius+4)) a.push(p);
+      }
+      return a.concat(length);
+    }
+    const xs = grid(G.WW, G.hills().map(p => p.x), HRX);
+    const zs = grid(G.WH * DZ, G.hills().map(p => p.y * DZ), HRY * DZ);
+    const groundGeo = new THREE.PlaneGeometry(1,1,xs.length-1,zs.length-1);
+    ground.geometry.dispose();
+    ground.geometry = groundGeo;
+    const { position, uv } = groundGeo.attributes;
+    let i = 0;
+    for (const z of zs) for (const x of xs) {
+      position.setXYZ(i, x, heightAt(x, z / DZ), z);
+      uv.setXY(i++, x / G.WW, 1 - z / (G.WH * DZ));
+    }
     groundGeo.computeVertexNormals();
     groundGeo.computeBoundingSphere();
   }
@@ -174,8 +198,20 @@ export function makeWorld3D(G, canvas) {
     if (!m) { m = new THREE.MeshLambertMaterial({ map: tex(img), alphaTest: 0.5, side: THREE.FrontSide, shadowSide: THREE.DoubleSide }); cardMats.set(img, m); }
     return m;
   };
-  const blobGeo = new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2);
-  const blobMat = new THREE.MeshLambertMaterial({ color: new THREE.Color().setStyle(SHADE, SRGB), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  // A short, feathered contact shadow plus a longer one reaching away from the light.
+  const shade = document.createElement('canvas');
+  shade.width = shade.height = 48;
+  const pen = shade.getContext('2d');
+  for (let i = 0; i < 48; i++) for (let j = 0; j < 48; j++) {
+    const x = (i - 24) / 24, z = j / 48;
+    const foot = Math.max(0,1 - Math.hypot(x,(z-.78)*4));
+    const tail = Math.max(0,1 - Math.hypot(x*1.4,(z-.43)*1.9));
+    pen.fillStyle = 'rgba(22,25,59,' + Math.min(.7, foot*.85 + tail*.36) + ')';
+    pen.fillRect(i,j,1,1);
+  }
+  const blobGeo = new THREE.PlaneGeometry(2,1).translate(0,.28,0).rotateX(-Math.PI/2);
+  const blobMat = new THREE.MeshBasicMaterial({ map: tex(shade), transparent: true, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
 
   const recs = new Map();                                 // entity -> what stands for it in the scene
   let frameNo = 0;
@@ -185,22 +221,24 @@ export function makeWorld3D(G, canvas) {
     holder.add(mesh);
     return { holder, mesh, img: null, kind: 'card', flip: 1 };
   }
-  function setCard(r, img, ax, ay, mirror = false) {
+  function setCard(r, img, ax, ay, mirror = false, scale = 1) {
     if (r.img === img && r.ax === ax && r.ay === ay && r.mirror === mirror) return;
     r.img = img; r.ax = ax; r.ay = ay; r.mirror = mirror;
     r.mesh.material = cardMat(img);
     r.mesh.geometry = mirror ? cardM : card;
-    r.mesh.scale.set(img.width, img.height, 1);
-    r.mesh.position.set(mirror ? ax - img.width : -ax, ay - img.height, 0);      // (mirrored about the anchor)
+    r.mesh.scale.set(img.width * scale, img.height * scale, 1);
+    r.mesh.position.set(mirror ? ax - img.width * scale : -ax, ay - img.height * scale, 0);      // (mirrored about the anchor)
   }
   function blobFor(r, size) {
     if (!size) return;
     if (!r.blob) { r.blob = new THREE.Mesh(blobGeo, blobMat); scene.add(r.blob); }
-    r.blob.scale.set(size, 1, size);
+    r.blob.scale.set(size * 1.3, 1, size * (6 - direction.y * 4));
+    r.blob.rotation.y = Math.atan2(direction.x,direction.z);
   }
   function drop(e) {
     const r = recs.get(e);
     if (!r) return;
+    if (r.kind === 'model') shadowDirty = true;
     scene.remove(r.holder);
     if (r.blob) scene.remove(r.blob);
     recs.delete(e);
@@ -211,7 +249,7 @@ export function makeWorld3D(G, canvas) {
   function placeItem(it) {
     let r = recs.get(it);
     if (r && r.key !== it.img) {                          // its picture changed: so may its model
-      if (r.kind === 'model') { scene.remove(r.holder); r = null; recs.delete(it); }
+      if (r.kind === 'model') { drop(it); r = null; }
       else { r.key = it.img; r.tried = false; }
     }
     if (!r) {
@@ -224,7 +262,11 @@ export function makeWorld3D(G, canvas) {
       setCard(r, it.img, it.ax, it.ay);
       r.holder.position.set(it.x, heightAt(it.x, it.y), it.y * DZ);
       r.holder.rotation.y = yaw;
-    } else r.holder.position.set(it.x, heightAt(it.x, it.y), it.y * DZ);
+    } else {
+      const p = r.holder.position, h = heightAt(it.x, it.y);
+      if (p.x !== it.x || p.y !== h || p.z !== it.y * DZ) shadowDirty = true;
+      p.set(it.x, h, it.y * DZ);
+    }
     r.seen = frameNo;
   }
   function buildSome(budget) {
@@ -241,6 +283,7 @@ export function makeWorld3D(G, canvas) {
       m.position.set(it.x, heightAt(it.x, it.y), it.y * DZ);
       footing(it, m);
       recs.set(it, n); scene.add(m);
+      shadowDirty = true;
     }
   }
 
@@ -260,7 +303,7 @@ export function makeWorld3D(G, canvas) {
     const dx = e.x - r.px, dy = e.y - r.py, d = Math.hypot(dx, dy);
     r.px = e.x; r.py = e.y;
     if (d > 0.05 && d < 20) { r.fx = r.fx * 0.6 + dx / d * 0.4; r.fy = r.fy * 0.6 + dy / d * 0.4; r.moving = now; }
-    let img = e.img, ax = e.ax, ay = e.ay, mirror = false;
+    let img = e.img, ax = e.ax, ay = e.ay, mirror = false, pose = e.pose, dir = e.dir, scale = 1;
     if (kind === 'person' && !e.asIs && e.pose && (e.pose === 'front' || e.pose === 'back' || e.pose === 'side')) {
       // what way are they facing on the map? the way they are going, or, standing, the way the 2D picture has them
       let fx = r.fx, fy = r.fy;
@@ -268,6 +311,7 @@ export function makeWorld3D(G, canvas) {
       const f = facing(r, e, fx, fy);
       let name = f.name, carry = e.held;
       if (e.ski) { name = 'ski' + name; carry = null; }
+      pose = name; dir = f.dir;
       img = G.person(e.who, e.kid, name, e.frame || 0, f.dir, carry, e.trade);
     } else if (kind === 'beast' && e.dir) {
       // seen side on: turned to the way it faces, as it looks from here
@@ -277,12 +321,34 @@ export function makeWorld3D(G, canvas) {
       if (Math.abs(right) > 0.15) r.flip = right < 0 ? -1 : 1;
       mirror = r.flip !== (e.dir < 0 ? -1 : 1);
     }
-    setCard(r, img, ax, ay, mirror);
+    if (kind === 'person' && img.width === 17 && pose && pose !== 'bath') {
+      img = figure(e, pose, dir, img, G.person);
+      scale = .25;
+    } else if (kind === 'beast') {
+      const pic = pet(e);
+      if (pic) { img = pic; scale = .25; }
+    }
+    setCard(r, img, ax, ay, mirror, scale);
+    // Snow reflected up into faces, keeping eyes and scarf visible in the blue hour.
+    if (scale < 1) {
+      const m = r.mesh.material;
+      m.emissiveMap = m.map;
+      m.emissive.setScalar(.048 + lit.L * .24);
+    }
     const gy = e.walker ? e.y : standing(e.x, e.y), h = heightAt(e.x, gy);
     r.holder.position.set(e.x, h + (e.z || 0), gy * DZ);
     r.holder.rotation.y = yaw;
-    blobFor(r, kind === 'person' ? 2.6 : kind === 'beast' ? Math.max(3, (img.width >> 1) - 1) : 0);
-    if (r.blob) { r.blob.position.set(e.x, h + 0.06, gy * DZ - 1); r.blob.visible = !e.z && !hillOver(e.x, gy); }
+    // The walker is absent from the village's light list. Give their hand lantern
+    // the last (weakest) slot, on the side the picture shows as the camera turns.
+    if (e === walker.me && e.held === 'lantern' && !e.asIs) {
+      const lamp = lamps[LAMPS - 1], side = dir * (pose === 'side' ? 2.1 : 2.9);
+      lamp.position.set(e.x + camR.x * side, h + 4.1, gy * DZ + camR.y * side);
+      lamp.color.setRGB(.92, .60, .23, SRGB);
+      lamp.intensity = Math.PI * 2.65 * lit.L;
+      lamp.distance = 18;
+    }
+    blobFor(r, kind === 'person' ? 2.6 : kind === 'beast' ? Math.max(2, img.width * scale / 2 - 1) : 0);
+    if (r.blob) { r.blob.position.set(e.x, h + 0.06, gy * DZ); r.blob.visible = !e.z && !hillOver(e.x, gy); }
     r.seen = frameNo;
   }
 
@@ -302,7 +368,7 @@ export function makeWorld3D(G, canvas) {
   const orbGeo = new THREE.SphereGeometry(1, 10, 8), orbMat = lambert('#f8fbff'), orbs = new Map();
   function orb(key, x, gy, up, r) {
     let m = orbs.get(key);
-    if (!m) { m = new THREE.Mesh(orbGeo, orbMat); m.castShadow = true; m.receiveShadow = true; scene.add(m); orbs.set(key, m); }
+    if (!m) { m = new THREE.Mesh(orbGeo, orbMat); m.receiveShadow = true; scene.add(m); orbs.set(key, m); }
     m.position.set(x, heightAt(x, gy) + up, gy * DZ); m.scale.setScalar(r);
     m.userData.seen = frameNo;
   }
@@ -382,23 +448,6 @@ export function makeWorld3D(G, canvas) {
       scene.add(o); backdrop.push(o);
     }
   }
-  // the sky: darker overhead, the colour of the air at the horizon
-  const skyC = document.createElement('canvas'); skyC.width = 1; skyC.height = 64;
-  const skyG = skyC.getContext('2d'), skyTex = new THREE.CanvasTexture(skyC);
-  skyTex.colorSpace = SRGB; skyTex.magFilter = THREE.LinearFilter;
-  scene.background = skyTex;
-  let skyKey = '';
-  function paintSky(li, air) {
-    const top = li.amb.map((a, i) => Math.round(a * (0.62 + 0.1 * i) * (1 - 0.3 * li.night)));
-    const hz = '#' + air.getHexString(SRGB), key = top.join() + hz;
-    if (key === skyKey) return;
-    skyKey = key;
-    const gr = skyG.createLinearGradient(0, 0, 0, 64);
-    gr.addColorStop(0, 'rgb(' + top.join() + ')'); gr.addColorStop(0.75, hz); gr.addColorStop(1, hz);
-    skyG.fillStyle = gr; skyG.fillRect(0, 0, 1, 64);
-    skyTex.needsUpdate = true;
-  }
-
   // Strings of lights hung from one thing to another: a wire with a sag in it and a bulb every few pixels, as in 2D, but
   // hanging in the air between the two. A hook is a point on the picture; its height is how far it is above the thing's foot.
   const wires = new Map(), wireMat = new THREE.LineBasicMaterial({ color: new THREE.Color().setStyle('#454a60', SRGB) });
@@ -441,7 +490,7 @@ export function makeWorld3D(G, canvas) {
   }
 
   /* ---------- the walker, and the camera that follows them ---------- */
-  let yaw = 0, pitch = 0.47, dist = 150;                    // the camera: which way it looks, how far down, how far back
+  let yaw = 0, pitch = 0.085, dist = 94;                    // the camera: which way it looks, how far down, how far back
   let swoop = null;                                       // coming down out of the view from above, or going back up
   // Watch comes down now and then to follow one of the villagers about (src/kiosk.js): then the camera trails them,
   // nobody is steered, and the walker stays wherever they were (if anyone ever went for a walk at all).
@@ -465,7 +514,7 @@ export function makeWorld3D(G, canvas) {
   }
   function aim(dt) {
     if (follow) trail(dt);
-    else target.set(walker.x, heightAt(walker.x, walker.y) + 9, walker.y * DZ);
+    else target.set(walker.x, heightAt(walker.x, walker.y) + 11, walker.y * DZ);
     // drifts round behind the walker while they walk, unless you are looking round yourself
     if (!follow && walker.moving && !dragging && walker.ahead !== null && now - lookedAt > 1.2) {
       let want = walker.ahead, dd = want - yaw;
@@ -501,6 +550,37 @@ export function makeWorld3D(G, canvas) {
     return { x: v.x, y: h * 0.9, z: (v.y + v.LH * 0.2) * DZ, tx: v.x, ty: 0, tz: v.y * DZ };
   }
 
+  // Cut away a tree or wall directly between the camera and the figure. Test a segment
+  // at chest height against local model bounds, once per model rather than per triangle.
+  const sight = new THREE.Ray(), bound = new THREE.Box3(), crossing = new THREE.Vector3();
+  function uncover() {
+    sight.origin.copy(camera.position);
+    sight.direction.copy(target);
+    sight.direction.y -= follow ? 3 : 6;
+    sight.direction.sub(sight.origin);
+    const length = sight.direction.length();
+    sight.direction.normalize();
+    for (const r of recs.values()) {
+      if (r.kind !== 'model') continue;
+      const m = r.holder;
+      const distance2 = m.position.distanceToSquared(camera.position);
+      if (m.userData.tips) m.userData.tips.visible = distance2 < 330 * 330;
+      // Beyond the fog the model would have exactly the colour of the air.
+      m.visible = distance2 < (scene.fog.far + 100) ** 2 || swoop !== null;
+      let hidden = false;
+      if (m.visible && !swoop && distance2 <= (length + 65) ** 2) {
+        if (!r.bounds) r.bounds = new THREE.Box3().setFromObject(m).translate(v3.copy(m.position).negate());
+        bound.copy(r.bounds).translate(m.position);
+        hidden = bound.containsPoint(sight.origin) ||
+          !!sight.intersectBox(bound, crossing) && crossing.distanceTo(sight.origin) < length - 3;
+      }
+      if (!!r.hidden !== hidden) {
+        r.hidden = hidden;
+        m.traverse(o => o.layers.set(hidden ? 1 : 0));
+      }
+    }
+  }
+
   /* ---------- pointer and keys ---------- */
   let dragging = null, lookedAt = -9, now = 0;
   canvas.addEventListener('pointerdown', ev => {
@@ -513,7 +593,7 @@ export function makeWorld3D(G, canvas) {
     if (!dragging || ev.pointerId !== dragging.id) return;
     const dx = ev.clientX - dragging.x, dy = ev.clientY - dragging.y;
     dragging.x = ev.clientX; dragging.y = ev.clientY; dragging.moved += Math.abs(dx) + Math.abs(dy);
-    yaw -= dx * 0.006; pitch = Math.max(0.08, Math.min(1.25, pitch + dy * 0.004));
+    yaw -= dx * 0.006; pitch = Math.max(0.01, Math.min(1.25, pitch + dy * 0.004));
     lookedAt = now;
   });
   const letGo = ev => {
@@ -531,7 +611,7 @@ export function makeWorld3D(G, canvas) {
     const b = canvas.getBoundingClientRect();
     ndc.set((cx - b.left) / b.width * 2 - 1, -((cy - b.top) / b.height * 2 - 1));
     ray.setFromCamera(ndc, camera);
-    const hits = ray.intersectObjects([...recs.values()].map(r => r.holder), true);
+    const hits = ray.intersectObjects([...recs.values()].filter(r => r.holder.visible && !r.hidden).map(r => r.holder), true);
     for (const h of hits) {
       if (h.object === ground || h.object === beyond) break;
       const e = [...recs.entries()].find(([, r]) => { let o = h.object; while (o) { if (o === r.holder) return true; o = o.parent; } return false; });
@@ -539,6 +619,9 @@ export function makeWorld3D(G, canvas) {
       if (e && e[0] === walker.me) { walker.touch(); return; }
       if (e && e[0] !== walker.me) { walker.goTo(e[0].x, e[0].walker === undefined && e[0].pose ? standing(e[0].x, e[0].y) : e[0].y + 2, e[0]); return; }
     }
+    // At low camera angles even small rises change the position under the cursor.
+    const hit = ray.intersectObject(ground, false)[0];
+    if (hit) { walker.goTo(hit.point.x, hit.point.z / DZ, null); return; }
     const t = ray.ray.direction.y < -0.001 ? -ray.ray.origin.y / ray.ray.direction.y : -1;
     if (t > 0) walker.goTo(ray.ray.origin.x + ray.ray.direction.x * t, (ray.ray.origin.z + ray.ray.direction.z * t) / DZ, null);
   }
@@ -558,9 +641,13 @@ export function makeWorld3D(G, canvas) {
   window.addEventListener('blur', () => keys.clear());
 
   /* ---------- size ---------- */
-  let size = '';
+  const fullBudget = 420000, lowBudget = 125000;
+  let size = '', slowFrames = 0, pixelBudget = fullBudget;
   function fit() {
-    const w = canvas.clientWidth || 800, h = canvas.clientHeight || 600, px = G.view2d().PX * PIXEL;
+    const w = canvas.clientWidth || 800, h = canvas.clientHeight || 600;
+    // Independent of the zoom upstairs. Keep integer-sized pixels at normal window sizes
+    // and bound both the fill rate and the size of the colour/depth buffers on big screens.
+    const px = Math.max(Math.min(2, Math.max(w, h) / 500), 1, Math.sqrt(w * h / pixelBudget));
     const W = Math.ceil(w / px), H = Math.ceil(h / px), k = W + 'x' + H;
     if (k === size) return;
     size = k;
@@ -569,48 +656,72 @@ export function makeWorld3D(G, canvas) {
   }
 
   /* ---------- the light now, as the 2D view has it ---------- */
-  const col = new THREE.Color(), lampList = [];
+  const direction = new THREE.Vector3(), lampList = [];
   function light(t) {
-    const li = G.light(), time = G.time();
+    const li = G.light(), time = G.time(), night = li.night;
     const d = (time - G.sunrise) / (G.sunset - G.sunrise);
-    const mn = li.night * li.moon;
-    amb.color.setRGB(li.amb[0] / 255, li.amb[1] / 255, li.amb[2] / 255, SRGB);
-    let el, az;
-    if (d > 0 && d < 1) { el = Math.max(0.06, 30 * Math.sin(Math.PI * d) * Math.PI / 180); az = (-65 + 130 * d) * Math.PI / 180; }
-    else { el = 0.5; az = -0.9; }                          // the moon, low in the south-east
-    // the sun's light, as much again as it falls on the snow, so the snow is as bright as it is from above
-    const s = [li.sun[0] + G.moon[0] * mn, li.sun[1] + G.moon[1] * mn, li.sun[2] + G.moon[2] * mn];
-    // The 2D view adds the sun to the sky as screen colours, and light here adds up as real light: so the sun is given
-    // whatever brings lit snow to just what it is in 2D, and as much again for the angle it comes in at.
-    const lin = v => { v = Math.min(1.15, v / 255); return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
-    sun.color.setRGB(...[0, 1, 2].map(i => Math.max(0, lin(li.amb[i] + s[i]) - lin(li.amb[i]))), THREE.LinearSRGBColorSpace);
-    sun.intensity = Math.PI / Math.max(Math.sin(el), 0.25);
-    const R = 600;
-    sun.position.set(target.x - Math.sin(az) * Math.cos(el) * R, target.y + Math.sin(el) * R, target.z + Math.cos(az) * Math.cos(el) * R);
+    const twilight = Math.max(0, 1 - Math.min(Math.abs(time - G.sunrise), Math.abs(time - G.sunset)) / 1.45);
+    // Use the whole fade at either end of the daylight curve. The direction can
+    // switch hemispheres safely once the last direct light is gone.
+    const day = li.sun[0] > 0;
+    const el = day ? Math.max(.09, .54 * Math.sin(Math.PI * d)) : .17;
+    const az = day ? 1.16 - 2.32 * d : .22 - .078 * (time < 12 ? time + 5 : time - 19);
+    direction.set(Math.sin(az) * Math.cos(el), Math.sin(el), (day ? 1 : -1) * Math.cos(az) * Math.cos(el));
+
+    // Blue skylight on top and muted snow bounce underneath. Reserve some headroom for
+    // bright roofs and snowbanks facing the sun. Moonlight is cooler and much more oblique.
+    const [r,g,b] = li.amb;
+    amb.color.setRGB((r + 16*night) / 255, (g + 13*night) / 255, (b - 13*night) / 255, SRGB);
+    amb.groundColor.copy(amb.color).multiplyScalar(.64);
+    amb.groundColor.r *= 1.35;
+    const mn = night * li.moon;
+    sun.color.setRGB(...li.sun.map((v, i) => v / 100 * [.59,.56,.45][i] + mn * [.053,.064,.104][i]));
+    sun.intensity = Math.PI / Math.max(.36, Math.sin(el));
+    sun.position.copy(target).addScaledVector(direction, 600);
     sun.target.position.copy(target);
-    // the air: the colour of lit snow, far off
-    const lit = [li.amb[0] + s[0], li.amb[1] + s[1], li.amb[2] + s[2]];
-    col.setRGB(Math.min(1, lit[0] / 255 * 0.86), Math.min(1, lit[1] / 255 * 0.9), Math.min(1, lit[2] / 255 * 0.95), SRGB);
-    scene.fog.color.copy(col); paintSky(li, col);
-    const mist = G.sky.mist || 0;
-    scene.fog.near = 320 * (1 - 0.8 * mist); scene.fog.far = FAR * (1 - 0.6 * mist);
-    // lamps and windows, the nearest to whoever the camera is on
-    const Lk = li.L, fx = target.x, fy = target.z / DZ;
-    lampList.length = 0;
-    if (Lk > 0.01) for (const l of G.lights(t)) lampList.push(l);
-    lampList.sort((a, b) => Math.hypot(a.x - fx, (a.y - fy) * DZ) - Math.hypot(b.x - fx, (b.y - fy) * DZ));
-    for (let i = 0; i < LAMPS; i++) {
-      const p = lamps[i], l = lampList[i];
-      if (!l) { p.intensity = 0; continue; }
-      p.position.set(l.x, 7 + heightAt(l.x, l.y), l.y * DZ);
-      p.color.setRGB(Math.min(1, l.c[0] / 160), Math.min(1, l.c[1] / 160), Math.min(1, l.c[2] / 160), SRGB);
-      p.intensity = 2.2 * Math.PI * Lk; p.distance = l.rx * 1.7;
+    // Redraw when a change would actually move a shadow. Throttle construction bursts.
+    if (shadowTime < 0 || (shadowDirty && now - shadowTime > .15) ||
+        direction.distanceToSquared(shadowDir) > .000025 || target.distanceToSquared(shadowCenter) > 32*32) {
+      sun.shadow.needsUpdate = true;
+      shadowTime = now; shadowDirty = false; shadowDir.copy(direction); shadowCenter.copy(target);
     }
-    return { t, dark: li.night, L: Lk };
+    const mist = G.sky.mist;
+    scene.fog.near = 85 * (1 - .65 * mist);
+    scene.fog.far = 870 * (1 - .66 * mist);
+    scene.fog.color.setRGB((r + li.sun[0] * .59 + 44*night + 60*twilight) / 255,
+      (g + li.sun[1] * .64 + 42*night + 32*twilight) / 255,
+      (b + li.sun[2] * .65 + 21*night) / 255, SRGB);
+    paintSky(G, li, direction, twilight);
+
+    // Keep the six strongest nearby sources. A street lamp reaches further than a
+    // window, and shouldn't go out when several rooms in the same house light up.
+    const Lk = li.L;
+    lampList.length = 0;
+    if (Lk > .01) for (const l of G.lights(t)) {
+      const dx = l.x - target.x, dz = l.y * DZ - target.z, dist2 = dx*dx + dz*dz;
+      if (dist2 > 260*260) continue;
+      const score = (dist2 + 144) / (l.rx * Math.max(1, l.c[0]));
+      let i = lampList.length;
+      while (i && lampList[i-1].score > score) i--;
+      if (i >= LAMPS) continue;
+      lampList.splice(i, 0, { l, score });
+      if (lampList.length > LAMPS) lampList.pop();
+    }
+    for (let i = 0; i < LAMPS; i++) {
+      const p = lamps[i], l = lampList[i]?.l;
+      if (!l) { p.intensity = 0; continue; }
+      const h = l.up || 7, z = l.y * DZ + (l.dz || 0);
+      p.position.set(l.x, h + heightAt(l.x, z / DZ), z);
+      p.color.setRGB(l.c[0] / 210, l.c[1] / 205, l.c[2] / 160, SRGB);
+      p.intensity = Math.PI * Lk * (l.rx >= 35 ? 15 : 6);
+      p.distance = l.rx * 1.28;
+    }
+    return { t, dark: night, L: Lk };
   }
 
   /* ---------- snow in the air ---------- */
-  const NFLAKE = 1800, flakePos = new Float32Array(NFLAKE * 3), flakeSeed = new Float32Array(NFLAKE * 3);
+  const white = new THREE.Color(0xffffff);
+  const NFLAKE = 3000, flakePos = new Float32Array(NFLAKE * 3), flakeSeed = new Float32Array(NFLAKE * 3);
   for (let i = 0; i < NFLAKE; i++) { flakeSeed[i * 3] = Math.random(); flakeSeed[i * 3 + 1] = Math.random(); flakeSeed[i * 3 + 2] = Math.random(); }
   const flakeGeo = new THREE.BufferGeometry();
   flakeGeo.setAttribute('position', new THREE.BufferAttribute(flakePos, 3));
@@ -619,14 +730,15 @@ export function makeWorld3D(G, canvas) {
   scene.add(flakes);
   function snow(t) {
     const n = G.still ? 0 : Math.round(NFLAKE * Math.min(1, (G.sky.fall || 0) * 0.62));
+    flakes.material.color.copy(scene.fog.color).lerp(white, .65);
     flakeGeo.setDrawRange(0, n);
-    const B = 220, wind = (G.sky.wind || 0) * 0.6;
+    const B = 200, wind = (G.sky.wind || 0) * 0.6;
     for (let i = 0; i < n; i++) {
       const a = flakeSeed[i * 3], b = flakeSeed[i * 3 + 1], c = flakeSeed[i * 3 + 2];
-      const fall = 9 + c * 12, y = ((B * 2 - ((t * fall + b * B * 2) % (B * 2))));
+      const fall = 9 + c * 12, y = 145 - (t * fall + b * 145) % 145;
       const x = ((a * B * 2 + t * wind + Math.sin(t * (0.6 + c) + a * 40) * 4) % (B * 2) + B * 2) % (B * 2);
       const z = ((c * 977 % 1) * B * 2);
-      flakePos[i * 3] = target.x - B + x; flakePos[i * 3 + 1] = y - 30; flakePos[i * 3 + 2] = target.z - B + z;
+      flakePos[i * 3] = target.x - B + x; flakePos[i * 3 + 1] = y - 25 + target.y; flakePos[i * 3 + 2] = target.z - B + z;
     }
     flakeGeo.attributes.position.needsUpdate = true;
   }
@@ -635,6 +747,12 @@ export function makeWorld3D(G, canvas) {
   let on = false, fps = 0, lastNow = 0, lit = { t: 0, dark: 0, L: 0 };
   function frame(dt, wall, draw = true) {                  // (draw: false runs a step without the picture, for a script in a hurry)
     now += dt; frameNo++;
+    // Ignore loading, hidden tabs and scripted simulation steps. On a sustained slow
+    // device step down once, keeping integer pixel art and the same light and detail.
+    if (pixelBudget === fullBudget && draw && !swoop && !queue.length && wall > 0 && wall < .25) {
+      slowFrames = Math.max(0, slowFrames + (wall > .036 ? 1 : -1));
+      if (slowFrames > 24) pixelBudget = lowBudget;
+    }
     fit();
     if (!follow) walker.update(dt, keys, yaw, dragging);
     aim(dt);
@@ -656,7 +774,11 @@ export function makeWorld3D(G, canvas) {
     loose();
     for (let i = ropeN; i < ropes.length; i++) ropes[i].visible = false;
     for (const [k, m] of orbs) if (m.userData.seen !== frameNo) { scene.remove(m); orbs.delete(k); }
-    for (const b of backdrop) if (b.userData.card) b.rotation.y = yaw;
+    for (const b of backdrop) {
+      b.visible = b.position.distanceToSquared(camera.position) < (scene.fog.far + 40) ** 2;
+      if (b.userData.tips) b.userData.tips.visible = b.position.distanceToSquared(camera.position) < 330 * 330;
+      if (b.userData.card) b.rotation.y = yaw;
+    }
     for (const [e, r] of recs) {
       if (r.seen !== frameNo) drop(e);
       else if (r.holder.userData.update) r.holder.userData.update(e, lit);
@@ -664,8 +786,7 @@ export function makeWorld3D(G, canvas) {
     placeStrings(now);
     buildSome(on ? 6 : 0);
     snow(t);
-    sun.shadow.camera.updateProjectionMatrix();
-    if (draw) renderer.render(scene, camera);
+    if (draw) { uncover(); present(lit.L); }
     const real = performance.now();
     if (lastNow) fps = fps * 0.95 + 1000 / Math.max(1, real - lastNow) * 0.05;
     lastNow = real;
@@ -675,9 +796,10 @@ export function makeWorld3D(G, canvas) {
     // o.follow: somebody to follow about, for Watch, instead of a walker to steer
     enter(o = {}) {
       on = true; size = '';
+      if (!o.follow) { slowFrames = 0; pixelBudget = fullBudget; }
       follow = o.follow || null; snap = true;
       if (follow) { yaw = 0; pitch = 0.4; dist = 125; trail(0); }
-      else { walker.arrive(G.view2d()); yaw = 0; pitch = 0.47; dist = 150; }
+      else { walker.arrive(G.view2d()); yaw = 0; pitch = 0.085; dist = 94; }
       paintGround(0, true);
       const high = above();
       swoop = { down: true, t0: now, secs: G.still ? 0.01 : 1.6, high };

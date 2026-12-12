@@ -127,3 +127,50 @@ export function crop(canvas, x, y, w, h) {
 }
 
 export { THREE };
+
+/* ---------- a builder: boxes and balls with a colour per face, merged into one geometry ---------- */
+// All the sills, icicles, slats and other small parts use the same unit box as a template.
+const unitBox = new THREE.BoxGeometry().toNonIndexed().translate(0, .5, 0);
+// cols is '#hex' for every face, or { t: top, s: sides, e: ends (the faces toward +Z and -Z), b: bottom }.
+export function parts() {
+  const pos = [], nor = [], col = [], c = new THREE.Color(), rgb = new Map(), v = new THREE.Vector3(), n = new THREE.Vector3(), nm = new THREE.Matrix3();
+  const C = hex => { let k = rgb.get(hex); if (!k) { c.setStyle(hex, SRGB); rgb.set(hex, k = [c.r, c.g, c.b]); } return k; };
+  function add(geo, cols, m) {
+    const g = geo.index ? geo.toNonIndexed() : geo, P = g.attributes.position, N = g.attributes.normal;
+    nm.getNormalMatrix(m);
+    for (let i = 0; i < P.count; i++) {
+      v.fromBufferAttribute(P, i).applyMatrix4(m); n.fromBufferAttribute(N, i);
+      // which face is it on, before it is turned: so a tilted box keeps its snow on what was its top
+      const hex = typeof cols === 'string' ? cols : n.y > 0.5 ? cols.t || cols.s : n.y < -0.5 ? cols.b || cols.s : Math.abs(n.z) > 0.5 ? cols.e || cols.s : cols.s;
+      n.applyMatrix3(nm).normalize();
+      pos.push(v.x, v.y, v.z); nor.push(n.x, n.y, n.z); col.push(...C(hex));
+    }
+    if (geo !== unitBox) { g.dispose(); if (g !== geo) geo.dispose(); }
+  }
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), S = new THREE.Vector3(), T = new THREE.Vector3();
+  const at = (x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => M.compose(T.set(x, y, z), Q.setFromEuler(E.set(rx, ry, rz)), S.set(sx, sy, sz));
+  const api = {
+    // a box w by h by d, standing on y, centred on x and z; r turns it [rx, ry, rz] about the middle of its base
+    box(x, y, z, w, h, d, cols, r) {
+      add(unitBox, cols, at(x, y, z, ...(r || [0, 0, 0]), w, h, d)); return api;
+    },
+    // a ball of radius r centred at (x, y, z), squashed by s = [sx, sy, sz]
+    ball(x, y, z, r, cols, s, seg = 9) {
+      add(new THREE.SphereGeometry(r, seg, Math.max(5, seg - 3)), cols, at(x, y, z, 0, 0, 0, ...(s || [1, 1, 1]))); return api;
+    },
+    // a short upright cylinder (a disc on the ground, a ring of stone), rx across and rz deep
+    drum(x, y, z, rx, rz, h, cols, seg = 12) {
+      const g = new THREE.CylinderGeometry(1, 1, h, seg); g.translate(0, h / 2, 0);
+      add(g, cols, at(x, y, z, 0, 0, 0, rx, 1, rz)); return api;
+    },
+    geometry() {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      g.computeBoundingSphere();
+      return g;
+    }
+  };
+  return api;
+}

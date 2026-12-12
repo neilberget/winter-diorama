@@ -259,6 +259,10 @@ export const TRADES = {
   lamplighter: { name: 'the lamplighter', wear: { H: '#2b3148', J: '#3a4468', j: '#2b3350' }, badge: '#ffd98a' }
 };
 const LEGS = { front: ['.N...', '...N.', '.N.N.'], back: ['.N...', '...N.', '.N.N.'], side: ['N..N.', '.NN..', '.N.N.'] };
+export function outfit(who, trade) {
+  const T = TRADES[trade], o = { ...OUTFITS[who % OUTFITS.length], ...(T && T.wear) }, s = SKIN[(who * 7 + 3) % 4];
+  return { ...o, F: s[0], f: s[1], h: HAIR[(who * 3 + 1) % 5], N: '#2b3148', T: who % 3 ? HAIR[(who * 3 + 1) % 5] : '#f4f8fd' };
+}
 const poses = new Map();
 // pose: front back side (frames 0 and 1 walk, 2 stands), chop (0 axe up, 1 axe down), skate, sit, up, upback, bend, throw, lie
 // dir: 1 faces right, -1 left. carry: log, wood, stone, hay, axe, box, sapling, stick, lantern, kettle, hat (and more: below).
@@ -286,7 +290,7 @@ export function person(who, kid, pose, f, dir, carry, trade) {
     poses.set(key, c);
     return c;
   }
-  const T = TRADES[trade], o = { ...OUTFITS[who % OUTFITS.length], ...(T && T.wear) }, s = SKIN[(who * 7 + 3) % 4], pal = { ...o, F: s[0], f: s[1], h: HAIR[(who * 3 + 1) % 5], N: '#2b3148', T: who % 3 ? HAIR[(who * 3 + 1) % 5] : '#f4f8fd' };
+  const T = TRADES[trade], pal = outfit(who, trade), o = pal;
   const base = pose === 'chop' || pose === 'throw' || pose === 'scoop' ? 'side' : pose === 'skate' ? 'front' : pose;
   let rows = ROWS[base].slice();
   if (pose === 'skate') rows.push(['.N.N.', 'N...N'][f]);
@@ -342,7 +346,7 @@ export function person(who, kid, pose, f, dir, carry, trade) {
 }
 
 /* ---------- dogs and deer ---------- */
-const DOGS = [['#8a6a4a', '#6d5238', '#e9dcc6'], ['#3a3640', '#2a2730', '#e9e4da'], ['#c79a58', '#a67d42', '#f0e2c4'], ['#8d8d96', '#6d6d78', '#eef0f4']];
+export const DOGS = [['#8a6a4a', '#6d5238', '#e9dcc6'], ['#3a3640', '#2a2730', '#e9e4da'], ['#c79a58', '#a67d42', '#f0e2c4'], ['#8d8d96', '#6d6d78', '#eef0f4']];
 const dogCache = new Map();
 export function dog(kind, pose, dir) {
   const key = kind + pose + dir;
@@ -378,7 +382,7 @@ export function deer(stag, pose, dir) {
 }
 
 /* ---------- cats, a hare, a squirrel, and something larger ---------- */
-const CATS = [['#3a3640', '#2a2730'], ['#c8853f', '#9c6230'], ['#8d8d96', '#6d6d78'], ['#e9e4da', '#c4bcae'], ['#5f4a3c', '#48372c']];
+export const CATS = [['#3a3640', '#2a2730'], ['#c8853f', '#9c6230'], ['#8d8d96', '#6d6d78'], ['#e9e4da', '#c4bcae'], ['#5f4a3c', '#48372c']];
 const kept = new Map();
 const oneOf = (key, dir, make) => { const k = key + dir; if (!kept.has(k)) kept.set(k, dir < 0 ? flip(make()) : make()); return kept.get(k); };
 export function cat(kind, pose, dir) {

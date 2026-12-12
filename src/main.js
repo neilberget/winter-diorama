@@ -643,10 +643,10 @@ function changed() {
   LIGHTS = [];
   for (const l of lanterns) {
     if (l.out) continue;
-    if (l.form === 'twin') LIGHTS.push({ x: l.x, y: l.y + 1, rx: 46, ry: 23, c: [218, 148, 40] });
-    else if (l.form === 'post') LIGHTS.push({ x: l.x, y: l.y + 1, rx: 48, ry: 24, c: [214, 150, 46] });
-    else if (l.form === 'dim') LIGHTS.push({ x: l.x, y: l.y + 1, rx: 22, ry: 11, c: [110, 76, 34] });
-    else LIGHTS.push({ x: l.x, y: l.y + 1, rx: 36, ry: 18, c: [206, 138, 34] });
+    if (l.form === 'twin') LIGHTS.push({ x: l.x, y: l.y + 1, up: 10, dz: -2, rx: 46, ry: 23, c: [218, 148, 40] });
+    else if (l.form === 'post') LIGHTS.push({ x: l.x, y: l.y + 1, up: 12.5, dz: -2, rx: 48, ry: 24, c: [214, 150, 46] });
+    else if (l.form === 'dim') LIGHTS.push({ x: l.x, y: l.y + 1, up: 9, dz: -2, rx: 22, ry: 11, c: [110, 76, 34] });
+    else LIGHTS.push({ x: l.x, y: l.y + 1, up: 9, dz: -2, rx: 36, ry: 18, c: [206, 138, 34] });
   }
   for (const it of hills) if (it.form === 'lit') HILL_TORCH.forEach((_, k) => { const [dx, dy] = hillTorch(k); LIGHTS.push({ x: it.x + dx, y: it.y + dy, rx: 24, ry: 12, c: [150, 96, 28] }); });
   for (const it of items) if (it.form === 'festive' && !it.lights) LIGHTS.push({ x: it.x, y: it.y, rx: 20, ry: 10, c: [104, 66, 22] });
@@ -2357,9 +2357,9 @@ function gatherLights(t) {
   for (const c of cabins) if (c.win) c.panes.forEach(([x, y, w, h], i) => {
     const k = c.win[i].k;
     if (k < 0.05 || c.y - 66 + y + h < c.y - 16) return;  // upstairs windows do not reach the snow
-    lightsNow.push({ x: c.x - c.ax + x + (w >> 1), y: c.y + 7, rx: 18, ry: 9, c: [150 * k, 98 * k, 26 * k] });
+    lightsNow.push({ x: c.x - c.ax + x + (w >> 1), y: c.y + 7, dz: -10, rx: 18, ry: 9, c: [150 * k, 98 * k, 26 * k] });
   });
-  for (const w of works) if (w.panes && w.lit > 0.05) for (const [x, y, pw, ph] of w.panes) if (y + ph > w.ay - 18) lightsNow.push({ x: w.x - w.ax + x + (pw >> 1), y: w.y + 7, rx: 18, ry: 9, c: [150 * w.lit, 98 * w.lit, 26 * w.lit] });
+  for (const w of works) if (w.panes && w.lit > 0.05) for (const [x, y, pw, ph] of w.panes) if (y + ph > w.ay - 18) lightsNow.push({ x: w.x - w.ax + x + (pw >> 1), y: w.y + 7, dz: -14, rx: 18, ry: 9, c: [150 * w.lit, 98 * w.lit, 26 * w.lit] });
   for (const it of items) if (it.type === 'fire') {
     const f = 0.88 + 0.07 * Math.sin(t * 11 + it.x) + 0.05 * Math.sin(t * 17.3);
     if (it.form === 'lit') lightsNow.push({ x: it.x, y: it.y - 1, rx: 74 + 2 * Math.sin(t * 8), ry: 37 + Math.sin(t * 8), c: [215 * f, 120 * f, 14 * f], n: 11 });

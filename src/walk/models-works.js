@@ -12,9 +12,10 @@
 // While a work is going up, the picture of it standing is a card at its front, and its side and back walls rise round it
 // load by load; before that, its plot is pegged out with what has been carried so far. The square shows its card until
 // it is done.
-import { THREE, DZ, tex, lambert, pixels } from './kit.js';
+import { THREE, DZ, tex, lambert, pixels, parts } from './kit.js';
+import { doorway, eave, sash, trim, windowLight } from './joinery.js';
 import { mk, R, hash2 } from '../util.js';
-import { slope, eaves, stones, chimney, panes } from '../cabins.js';
+import { slope, eaves, stones, chimney } from '../cabins.js';
 import { WORKS } from '../works.js';
 
 const SN = '#eaf1f9', SS = '#c4d4ea', S2 = '#d7e3f2', SW = '#f6f9fe';
@@ -183,6 +184,9 @@ function block(grp, o) {
   const backMats = [SN, SN, snowTex(RW, L, 5), under, SN, fas].map(c => c.isMaterial ? c : matOf(c));
   grp.add(slabX(RW, (x0 + x1) / 2, zf + ozf, at(zf + ozf), zm, hr, frontMats));
   grp.add(slabX(RW, (x0 + x1) / 2, zm, hr, zb - oz, at(zb - oz), backMats));
+  const edge = parts();
+  eave(edge, x0-ox, x1+ox, at(zf+ozf)-1.45, zf+ozf-.45);
+  grp.add(trim(edge));
   return at;
 }
 // A chimney out of the roof, as cabins.js draws one: x its middle, z its middle, top the top of its cap, w how wide.
@@ -220,17 +224,19 @@ const step = (x, z, w) => box(w, 1, 4, { side: '#6f6f7a', py: '#9a9aa6' }, x, 0,
 /* ---------- what shines: lit windows, the building's own lamps, strings of lights ---------- */
 // Lit windows follow whoever is inside (it.lit), lamps and bulbs the dusk (now.L), as the 2D view has them.
 // zAt(sx, sy, bulb) is how far forward the face is at a point of the picture (bulb: a string of lights hung on it).
-const litGlass = (w, h) => paint('lit', w, h, g => panes(g, 0, 0, [[0, 0, w, h]], true));
 function shine(grp, it, S, zAt = () => 0) {
-  const mats = [], glass = new THREE.Group();
+  const mats = [], glass = new THREE.Group(), detail = parts();
+  if (it.doorAt && it.type !== 'barn' && it.type !== 'hall') doorway(detail, it, W3);
   for (const [x, y, w, h] of it.panes || []) {
-    const m = new THREE.MeshBasicMaterial({ map: tex(litGlass(w, h)), transparent: true, opacity: 0, depthWrite: false });
+    const m = new THREE.MeshBasicMaterial({ map: windowLight(w, h), transparent: true, opacity: 0, depthWrite: false });
     mats.push(m);
     const z = zAt(x + (w >> 1), y + (h >> 1)) + 0.12;
+    sash(detail,x-S.ax,S.ay-y-h,z-.12,w,h,it.type === 'store' ? TRIM : W2);
     const q = poly(rect(x, y, x + w, y + h), (sx, sy) => [sx - S.ax, S.ay - sy, z], (sx, sy) => [(sx - x) / w, 1 - (sy - y) / h], FRONT, m);
     q.userData.noShadow = true;
     glass.add(q);
   }
+  if (mats.length) grp.add(trim(detail));
   glass.visible = false;
   grp.add(glass);
   const G = it.glow || [], n = G.length, own = it.glowN ?? n;

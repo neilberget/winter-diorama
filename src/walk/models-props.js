@@ -6,57 +6,11 @@
 // Each shape is one mesh of vertex-coloured boxes and balls, made once for its key and shared by every item that looks
 // the same. Only what changes by the hour (a lamp's glass, flames, embers, torches) is a mesh of its own, with a shared
 // material whose colour the update sets.
-import { THREE, DZ, VERTEX, glowing, lambert, tex } from './kit.js';
+import { THREE, DZ, VERTEX, parts, glowing, lambert, tex } from './kit.js';
 import { flames, hillAt, HH, HILL_TORCH } from '../sprites.js';
 import { rng, hash2 } from '../util.js';
 
 const SRGB = THREE.SRGBColorSpace;
-
-/* ---------- a builder: boxes and balls with a colour per face, merged into one geometry ---------- */
-// cols is '#hex' for every face, or { t: top, s: sides, e: ends (the faces toward +Z and -Z), b: bottom }.
-function parts() {
-  const pos = [], nor = [], col = [], c = new THREE.Color(), rgb = new Map(), v = new THREE.Vector3(), n = new THREE.Vector3(), nm = new THREE.Matrix3();
-  const C = hex => { let k = rgb.get(hex); if (!k) { c.setStyle(hex, SRGB); rgb.set(hex, k = [c.r, c.g, c.b]); } return k; };
-  function add(geo, cols, m) {
-    const g = geo.index ? geo.toNonIndexed() : geo, P = g.attributes.position, N = g.attributes.normal;
-    nm.getNormalMatrix(m);
-    for (let i = 0; i < P.count; i++) {
-      v.fromBufferAttribute(P, i).applyMatrix4(m); n.fromBufferAttribute(N, i);
-      // which face is it on, before it is turned: so a tilted box keeps its snow on what was its top
-      const hex = typeof cols === 'string' ? cols : n.y > 0.5 ? cols.t || cols.s : n.y < -0.5 ? cols.b || cols.s : Math.abs(n.z) > 0.5 ? cols.e || cols.s : cols.s;
-      n.applyMatrix3(nm).normalize();
-      pos.push(v.x, v.y, v.z); nor.push(n.x, n.y, n.z); col.push(...C(hex));
-    }
-    g.dispose(); if (g !== geo) geo.dispose();
-  }
-  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), S = new THREE.Vector3(), T = new THREE.Vector3();
-  const at = (x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => M.compose(T.set(x, y, z), Q.setFromEuler(E.set(rx, ry, rz)), S.set(sx, sy, sz));
-  const api = {
-    // a box w by h by d, standing on y, centred on x and z; r turns it [rx, ry, rz] about the middle of its base
-    box(x, y, z, w, h, d, cols, r) {
-      const g = new THREE.BoxGeometry(w, h, d); g.translate(0, h / 2, 0);
-      add(g, cols, at(x, y, z, ...(r || [0, 0, 0]))); return api;
-    },
-    // a ball of radius r centred at (x, y, z), squashed by s = [sx, sy, sz]
-    ball(x, y, z, r, cols, s, seg = 9) {
-      add(new THREE.SphereGeometry(r, seg, Math.max(5, seg - 3)), cols, at(x, y, z, 0, 0, 0, ...(s || [1, 1, 1]))); return api;
-    },
-    // a short upright cylinder (a disc on the ground, a ring of stone), rx across and rz deep
-    drum(x, y, z, rx, rz, h, cols, seg = 12) {
-      const g = new THREE.CylinderGeometry(1, 1, h, seg); g.translate(0, h / 2, 0);
-      add(g, cols, at(x, y, z, 0, 0, 0, rx, 1, rz)); return api;
-    },
-    geometry() {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-      g.computeBoundingSphere();
-      return g;
-    }
-  };
-  return api;
-}
 
 // Geometry made once per key, a fresh mesh of it for every item.
 const geos = new Map();
@@ -106,8 +60,16 @@ const SNOW = '#f4f8fd', SNOWB = '#f8fbff', COAL = '#2b2f3f';
 /* ---------- lamps: glass that is lit at night unless the lamp is out ---------- */
 // The glass is lit by the light like anything else by day, and gives its own as the lamps come on (now.L).
 const GLASS = '#aeb9cc', WARM = new THREE.Color().setStyle('#ffd98a', SRGB), WARM2 = new THREE.Color().setStyle('#ffe9a8', SRGB);
-const glassLit = new THREE.MeshLambertMaterial({ color: new THREE.Color().setStyle(GLASS, SRGB) });
-const glassDim = new THREE.MeshLambertMaterial({ color: new THREE.Color().setStyle(GLASS, SRGB) });
+// Coloured glass around a pale core, with the shade of the cap along the top.
+const pane = document.createElement('canvas');
+pane.width = 10; pane.height = 14;
+const pg = pane.getContext('2d');
+for (let i=0; i<4; i++) {
+  pg.fillStyle = ['#bf6226','#faaf44','#ffe890','#ffffff'][i];
+  pg.fillRect(i,i+1,10-2*i,13-2*i);
+}
+const glassLit = new THREE.MeshLambertMaterial({ color: 0x45341e, emissiveMap: tex(pane) });
+const glassDim = glassLit.clone();
 const glassOut = lambert(GLASS);
 let lampT = -1;
 function lampsFollow(now) {
@@ -118,11 +80,11 @@ function lampsFollow(now) {
 }
 // one head of a lamp: a box of glass w across between four dark corner bars, h tall, standing on y
 function glass(x, y, z, w, h) {
-  const g = new THREE.BoxGeometry(w + 0.2, h, w + 0.2); g.translate(x, y + h / 2, z);
+  const g = new THREE.BoxGeometry(w + 1.05, h, w + 1.05); g.translate(x, y + h / 2, z);
   const m = new THREE.Mesh(g, glassOut); m.receiveShadow = true;
   return noShadow(m);
 }
-const corners = (b, x, y, z, w, h) => { const o = (w + 1) / 2; for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(x + sx * o, y, z + sz * o, 1, h, 1, COAL); };
+const corners = (b, x, y, z, w, h) => { const o = (w + 1.38) / 2; for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(x + sx * o, y, z + sz * o, .34, h, .34, COAL); };
 // Give a model its heads of glass, and an update that lights them (or not: a lamp blown out, or dim and guttering).
 function lamped(model, heads, dim) {
   for (const h of heads) model.add(h);
@@ -135,42 +97,38 @@ function lamped(model, heads, dim) {
 }
 
 function lantern(it) {
-  switch (it.form) {
-    case 'new': case 'dim': {
-      // the LAMP sprite: a foot, a post six high, a head of glass two high under a cap, and snow on the cap
-      const m = shared('lantern:' + it.form, () => {
-        const b = parts();
-        b.box(0, 0, 0, 3, 1, 3, COAL).box(0, 1, 0, 1, 6, 1, COAL).box(0, 7, 0, 3, 1, 3, COAL);
-        corners(b, 0, 8, 0, 1, 2);
-        b.box(0, 10, 0, 3, 1, 3, COAL);
-        if (it.form === 'dim') b.box(0, 11, 0, 3.4, 1, 3.4, SNOW).box(0, 12, 0, 1.6, 0.6, 1.6, SNOW);      // snowed up: nobody tends it
-        else b.box(0, 11, 0, 2, 0.7, 2, SNOW);
-        return b;
-      });
-      return lamped(group(m), [glass(0, 8, 0, 1, 2)], it.form === 'dim');
+  const tall = it.form === 'post', twin = it.form === 'twin', dim = it.form === 'dim';
+  if (!tall && !twin && !dim && it.form !== 'new') return null;
+  const heads = twin ? [-3,3] : [0], base = tall ? 10.6 : twin ? 9 : 7.6, h = tall ? 3.8 : 2.75;
+  const m = shared('lantern:' + it.form, () => {
+    const b = parts(), brass = '#b8834a', iron = '#44475b';
+    // Cast iron foot, fluted post, collars and a pair of curved supports.
+    b.box(0,0,0,3.6,.42,3.6,COAL).box(0,.42,0,2.6,.48,2.6,iron);
+    b.drum(0,.9,0,1,1,1.9,COAL,8).drum(0,2.8,0,1.1,1.1,.32,iron,8);
+    b.drum(0,3,0,.54,.54,base-3,COAL,8);
+    for (const y of [3.16,base-2,base-.9]) b.drum(0,y,0,.78,.78,.25,brass,8);
+    if (tall || twin) {
+      const reach = twin ? 3 : 2;
+      b.box(0,base-1.7,0,2*reach+.6,.33,.46,iron);
+      for (const sign of [-1,1]) {
+        b.box(sign*.4,base-3,0,.26,reach,.34,iron,[0,0,-sign*(twin ? 1.08 : .91)]);
+        b.ball(sign*reach,base-1.56,0,.36,brass,null,6);
+      }
     }
-    case 'twin': {
-      const m = shared('lantern:twin', () => {
-        const b = parts();
-        b.box(0, 0, 0, 3, 1, 3, COAL).box(0, 1, 0, 1, 7, 1, COAL).box(0, 8, 0, 9, 1, 1, COAL);
-        for (const x of [-3, 3]) { b.box(x, 8, 0, 3, 1, 3, COAL); corners(b, x, 9, 0, 1, 2); b.box(x, 11, 0, 3, 1, 3, COAL).box(x, 12, 0, 2, 0.7, 2, SNOW); }
-        return b;
-      });
-      return lamped(group(m), [glass(-3, 9, 0, 1, 2), glass(3, 9, 0, 1, 2)]);
+    for (const x of heads) {
+      const y = base+h, width = tall ? 1.6 : 1;
+      b.box(x,base-1.4,0,1.42,1,1.42,COAL).box(x,base-.63,0,2.4,.38,2.4,brass);
+      b.box(x,base-.32,0,width+2,.32,width+2,iron);
+      corners(b,x,base,0,width,h);
+      b.box(x,y,0,width+2.5,.38,width+2.5,COAL);
+      b.box(x,y+.38,0,width+1.9,.35,width+1.9,iron);
+      b.box(x,y+.73,0,width+1.5,dim ? 1.05 : .36,width+1.5,SNOW);
+      b.box(x,y+1,0,width+.6,.44,width+.6,SNOWB);
+      b.drum(x,y+1.4,0,.36,.36,.58,COAL,8).ball(x,y+2,0,.42,brass,null,6);
     }
-    case 'post': {
-      // the street lamp: taller, with a collar, a head of glass three high, a wide cap with snow on it, and a finial
-      const m = shared('lantern:post', () => {
-        const b = parts();
-        b.box(0, 0, 0, 3, 1, 3, COAL).box(0, 1, 0, 1, 9, 1, COAL).box(0, 9, 0, 3, 1, 3, COAL).box(0, 10, 0, 1, 1, 1, COAL);
-        b.box(0, 10.6, 0, 3, 0.4, 3, COAL); corners(b, 0, 11, 0, 1, 3);
-        b.box(0, 14, 0, 5, 1, 5, COAL).box(0, 15, 0, 3.4, 0.8, 3.4, SNOW).box(0, 15.8, 0, 1, 1, 1, COAL);
-        return b;
-      });
-      return lamped(group(m), [glass(0, 11, 0, 1, 3)]);
-    }
-  }
-  return null;
+    return b;
+  });
+  return lamped(group(m), heads.map(x => glass(x,base,0,tall ? 1.6 : 1,h)), dim);
 }
 
 /* ---------- rocks ---------- */
@@ -258,16 +216,19 @@ function snowman(b, x, sc, o = {}) {
   b.box(x + lx * 1.3, y2 + r2 - 1.2 - lean, 0, 4.2, 1.2, 4.2, sc[0], [0, 0, -lean * 0.4]);
   b.box(x + lx + 1.1, y2 - 0.6 - lean, r2 - 0.1, 1, 2.2, 1, sc[1]);
   // face: a carrot, two coals for eyes; two coals down the front
-  b.box(x + hx + 0.5, hy - 0.5, r3 - 0.1, 1, 1, 2, CARROT);
-  b.box(x + hx - 0.6, hy + 0.3, r3 - 0.45, 0.8, 0.8, 0.8, COAL).box(x + hx + 0.9, hy + 0.3, r3 - 0.45, 0.8, 0.8, 0.8, COAL);
+  b.box(x + hx + 0.5, hy - 0.57, r3 - 0.1, .59, .56, 1.6, CARROT);
+  b.box(x + hx - 0.6, hy + 0.1, r3 - 0.2, .48, .52, .46, COAL).box(x + hx + 0.9, hy + 0.1, r3 - 0.2, .48, .52, .46, COAL);
   if (!lean) b.box(x, y2 - 1.2, r2 - 0.35, 0.8, 0.8, 0.8, COAL).box(x, y1 + r1 * 0.55, r1 * 0.85, 0.8, 0.8, 0.8, COAL);
-  if (arms) for (const d of [-1, 1]) b.box(x + lx + d * (r2 - 0.2), y2 - 0.5, 0, 1, 3.6, 1, STICK, [0, 0, -d * 0.85]);
+  if (arms) for (const d of [-1, 1]) {
+    b.box(x + lx + d * (r2 - .32), y2 - .5,0,.47,4,.5,STICK,[0,0,-d*.85]);
+    b.box(x + lx + d * (r2 + 1.6),y2 + 1.1,0,.3,1.5,.35,STICK,[0,0,-d*.15]);
+  }
   return { hx: x + hx, top: hy + r3 - 0.3 };
 }
 // hats, sitting on the top of the head at (x, y)
 const HATS = {
   beanie: (b, x, y, c) => { b.ball(x, y - 0.6, 0, 1.95, c, [1, 0.7, 1]); },
-  bobble: (b, x, y, c) => { b.ball(x, y - 0.4, 0, 2.1, c, [1.05, 0.8, 1.05]); b.ball(x, y + 1.4, 0, 0.8, SNOWB, null, 6); },
+  bobble: (b, x, y, c) => { b.drum(x,y-.35,0,1.95,1.95,.5,c); b.ball(x,y+.1,0,1.7,c,[1,.74,1]); b.ball(x,y+1.7,0,.58,SNOWB,null,6); },
   bucket: (b, x, y) => { b.box(x, y - 0.6, 0, 3.2, 2.4, 3.2, { s: '#8a6a52', t: '#6f5340', e: '#8a6a52' }); },
   brownTop: (b, x, y) => { b.box(x, y - 0.3, 0, 5, 1, 5, '#6f5340').box(x, y + 0.7, 0, 3, 2, 3, '#8a6a52'); },
   topHat: (b, x, y) => { b.box(x, y - 0.3, 0, 5, 1, 5, COAL).box(x, y + 0.7, 0, 3, 3, 3, COAL); },

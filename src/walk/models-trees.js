@@ -12,7 +12,7 @@
 // point at them. Lights are points, one Points object per tree, coloured from the set and twinkling after dark.
 import { THREE, tex, lambert, glowing, pixels, voxels } from './kit.js';
 import { look, lightSet } from '../sprites.js';
-import { hash2 } from '../util.js';
+import { hash2, sprite } from '../util.js';
 
 const SRGB = THREE.SRGBColorSpace;
 
@@ -229,6 +229,56 @@ function barkGeo(img, ax, ay, deep = 2) {
 }
 
 /* ---------- conifers ---------- */
+// Short sprays of needles break the silhouette of each skirt. Two folds to a bough, one
+// shared cutout and one mesh per crown. Only trees near the camera show these fine tips.
+const spray = sprite([
+  '.......WWW.......',
+  '.....WWWWWW......',
+  '....WWWWWWWS.....',
+  '..WWWWSWWSSSS....',
+  '...WWSSSSSddSS...',
+  '.WWSSdSSddggdSS..',
+  '..SSdggdgggGggSS.',
+  '.SSdggGggGgGGgdS.',
+  '.dggGgGGgGGGgGgd.',
+  'ggG.GGgGGgGGGg.gg',
+  'gG.GG.GGgGG.GG..g',
+  'G..G.GG.GGG..GG..',
+  '.....G..G.G...G..',
+  '........G........'
+], { W:'#f3f7ff', S:'#d3e0f3', d:'#96adc5', g:'#345c53', G:'#173d38' });
+const needleMat = new THREE.MeshLambertMaterial({ map: tex(spray), alphaTest: .45 });
+
+function boughs(parts, height, seed) {
+  const pos = [], uv = [], index = [];
+  for (const part of parts) for (const [lo,hi] of part.tiers) {
+    const r = part.surface(hi-.1);
+    if (r < 3 || hi-lo < 3) continue;
+    const count = Math.ceil(r*1.5);
+    for (let i=0; i<count; i++) {
+      const k = hash2(i+lo,seed), a = (i+k*.3+lo*.61) * Math.PI * 2 / count;
+      const dx = Math.sin(a), dz = Math.cos(a), width = 2.3 + k;
+      const y = height - hi + (hi-lo) * (.13 + hash2(i,lo)*.32);
+      const start = pos.length/3;
+      for (const [reach,up,v] of [[-.32,1.9,1],[.9,.18,.55],[1.48,-2.6,0]]) {
+        const rad = part.surface(height-y-up) + reach;
+        for (const s of [-1,1]) {
+          pos.push(part.cx + dx*rad + dz*width*s, y+up + s*(k-.5), dz*rad - dx*width*s);
+          uv.push((s+1)/2,v);
+        }
+      }
+      for (const j of [start,start+2]) index.push(j,j+2,j+1,j+1,j+2,j+3);
+    }
+  }
+  if (!pos.length) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv,2));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+}
+
 // A crown, its underside and its bark as one mesh (one draw for each of 240 pines, not three).
 const crowns = new WeakMap();
 function crownOf(img, ax, ay) {
@@ -240,13 +290,19 @@ function crownOf(img, ax, ay) {
   const parts = s.pieces.map((p, i) => crownGeo(img, p, ax, ay, seed + i * 977, S.H));
   const geo = merge(parts.flatMap((p, i) => [p.top, paint(p.under, S, s.pieces[i].dark)]).concat(bark ? [paint(bark, S)] : []));
   // (each piece's two halves were made apart: drawn into the shadows from both sides, the light cannot find the seam)
-  c = { parts, geo, mat: new THREE.MeshLambertMaterial({ map: tex(S.c), shadowSide: THREE.DoubleSide }) };
+  c = { parts, geo, tips: boughs(parts, ay, seed), mat: new THREE.MeshLambertMaterial({ map: tex(S.c), shadowSide: THREE.DoubleSide }) };
   crowns.set(img, c);
   return c;
 }
 function conifer(it, img) {
   const C = crownOf(img, img.width >> 1, img.height), g = new THREE.Group();
   g.add(new THREE.Mesh(C.geo, C.mat));
+  if (C.tips) {
+    const tips = new THREE.Mesh(C.tips, needleMat);
+    tips.userData.noShadow = true;
+    g.add(tips);
+    g.userData.tips = tips;
+  }
   g.rotation.y = (hash2(it.seed, 5) - 0.5) * 0.6;       // each tree turned a little its own way
   return { g, C };
 }
