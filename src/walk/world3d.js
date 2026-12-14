@@ -4,14 +4,15 @@
 // whoever is walking, in place of the view from above. G (scene3 in main.js) is how it reads the scene.
 //
 // The look: drawn small and blown up without smoothing, as the 2D view is, with a finer grid for things seen up close.
-// The ground is the 2D ground itself (snow, paths, trails, ponds), laid flat. Whatever has a model (models.js)
-// is a model; everything else, and everyone, is its own 2D picture stood upright and turned to face you, as figures in a
-// paper theatre are. They are lit the way the ground is, so they sit in the same light.
+// The same painted ground carries both the standing models and the moving ones. Upright cards stand in
+// for scenery while the models are being built.
 import * as THREE from 'three';
-import { tex, lambert, pixels, DZ } from './kit.js';
-import { HRX, HRY, look, sled, sledEnd } from '../sprites.js';
+import { tex, lambert, pixels, DZ, VERTEX, parts } from './kit.js';
+import { HRX, HRY, look, animalFrame } from '../sprites.js';
 import { modelFor, hasModel } from './models.js';
-import { figure, pet } from './figures.js';
+import { figure } from './figures.js';
+import { animalGeometry } from './models-animals.js';
+import { sledGeometry, cutterGeometry, DECK, HITCH } from './models-sleds.js';
 import { skyline } from './skyline.js';
 import { finish, softShade } from './finish.js';
 import { lightStrands, strand, strandGeometry } from './lights.js';
@@ -197,10 +198,6 @@ export function makeWorld3D(G, canvas) {
   const card = new THREE.PlaneGeometry(1, 1);
   card.translate(0.5, 0.5, 0);
   { const n = card.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0); }
-  // and the same, with the picture the other way round (a card turned over would show its back, which three.js lights
-  // as if it faced the ground: so it is never turned over, only given this)
-  const cardM = card.clone();
-  { const u = cardM.attributes.uv; for (let i = 0; i < u.count; i++) u.setX(i, 1 - u.getX(i)); }
   const cardMats = new WeakMap();
   const cardMat = img => {
     let m = cardMats.get(img);
@@ -232,15 +229,14 @@ export function makeWorld3D(G, canvas) {
     const holder = new THREE.Group(), mesh = new THREE.Mesh(card, cardMat(e.img));
     mesh.receiveShadow = true;
     holder.add(mesh);
-    return { holder, mesh, img: null, kind: 'card', flip: 1 };
+    return { holder, mesh, img: null, kind: 'card' };
   }
-  function setCard(r, img, ax, ay, mirror = false, scale = 1) {
-    if (r.img === img && r.ax === ax && r.ay === ay && r.mirror === mirror) return;
-    r.img = img; r.ax = ax; r.ay = ay; r.mirror = mirror;
+  function setCard(r, img, ax, ay) {
+    if (r.img === img && r.ax === ax && r.ay === ay) return;
+    r.img = img; r.ax = ax; r.ay = ay;
     r.mesh.material = cardMat(img);
-    r.mesh.geometry = mirror ? cardM : card;
-    r.mesh.scale.set(img.width * scale, img.height * scale, 1);
-    r.mesh.position.set(mirror ? ax - img.width * scale : -ax, ay - img.height * scale, 0);      // (mirrored about the anchor)
+    r.mesh.scale.set(img.width, img.height, 1);
+    r.mesh.position.set(-ax, ay - img.height, 0);
   }
   function blobFor(r, size) {
     if (!size) return;
@@ -258,15 +254,15 @@ export function makeWorld3D(G, canvas) {
   }
 
   // Models are made a few at a time, so that walking in on a big village does not stop the world while they are built.
-  const queue = [];
+  const queue = [], treeSpots = new Map();
   function placeItem(it) {
     let r = recs.get(it);
-    if (r && r.key !== it.img) {                          // its picture changed: so may its model
+    if (r && (r.key !== it.img || r.ice !== it.ice)) {   // a pond can change shape without changing its picture
       if (r.kind === 'model') { drop(it); r = null; }
-      else { r.key = it.img; r.tried = false; }
+      else { r.key = it.img; r.ice = it.ice; r.tried = false; }
     }
     if (!r) {
-      r = makeCard(it); r.key = it.img; r.item = true;
+      r = makeCard(it); r.key = it.img; r.ice = it.ice;
       recs.set(it, r); scene.add(r.holder);
     }
     if (r.kind === 'card') {
@@ -279,6 +275,7 @@ export function makeWorld3D(G, canvas) {
       const p = r.holder.position, h = heightAt(it.x, it.y);
       if (p.x !== it.x || p.y !== h || p.z !== it.y * DZ) shadowDirty = true;
       p.set(it.x, h, it.y * DZ);
+      r.holder.userData.occupants?.(it,treeSpots);
     }
     r.seen = frameNo;
   }
@@ -301,98 +298,189 @@ export function makeWorld3D(G, canvas) {
           else softShade(o.material);
         }
       });
-      const n = { holder: m, kind: 'model', key: it.img, seen: frameNo, item: true };
+      const n = { holder: m, kind: 'model', key: it.img, ice: it.ice, seen: frameNo };
       m.position.set(it.x, heightAt(it.x, it.y), it.y * DZ);
       footing(it, m);
       recs.set(it, n); scene.add(m);
+      m.userData.occupants?.(it,treeSpots);
       shadowDirty = true;
     }
   }
 
-  // Walkers are drawn as the 2D view draws them, but the 2D view only ever sees them from the south: here somebody
-  // walking away from you shows you their back, whichever way that is on the map.
-  const camF = new THREE.Vector2(), camR = new THREE.Vector2();
-  function facing(r, e, fx, fy) {
-    // fx, fy: the way e faces on the map. Returns the view-relative pose: 'back', 'front' or a side, with dir.
-    fy *= DZ;
-    const away = fx * camF.x + fy * camF.y, right = fx * camR.x + fy * camR.y;
-    if (Math.abs(away) > Math.abs(right) * 1.1) return { name: away > 0 ? 'back' : 'front', dir: 1 };
-    return { name: 'side', dir: right < 0 ? -1 : 1 };
+  /* ---------- moving models ---------- */
+  // Keep the object (including its tap target) as the pose changes. Only static
+  // scenery casts into the shadow map. Movers get a little pool of shade at their feet.
+  const coats = VERTEX.clone();
+  softShade(coats);
+  function moving(key, geo, x, y, z, size, build) {
+    let r = recs.get(key);
+    if (r?.kind === 'card') {
+      if (!geo && !build) { placeCard(key); return; }
+      drop(key); r = null;
+    }
+    if (!r) {
+      const holder = build ? build(coats) : geo ? new THREE.Mesh(geo, coats) : modelFor(key.it);
+      if (!holder) { placeCard(key); return; }
+      holder.traverse(m => { if (m.isMesh) { m.castShadow = false; m.receiveShadow = !m.userData.noShadow; } });
+      r = { holder, kind: 'moving' };
+      recs.set(key, r); scene.add(holder);
+    }
+    if (geo) r.holder.geometry = geo;
+    r.seen = frameNo;
+    const h = heightAt(x, y);
+    r.holder.position.set(x, h + z, y * DZ);
+    blobFor(r, size);
+    if (r.blob) {
+      r.blob.position.set(x, h+.07, y*DZ);
+      r.blob.visible = !!size && z < 1.5 && !hillOver(x,y);
+    }
+    return r;
   }
-  function placeMover(e, kind, now) {
+  function animal(e) {
+    const frame = animalFrame(e.img);
+    if (!frame) {
+      if (recs.get(e)?.kind === 'moving') drop(e);
+      placeCard(e);
+      return;
+    }
+    const y = standing(e.x, e.y);
+    const r = moving(e, animalGeometry(frame), e.x, y, e.z || 0, e.sh === false ? 0 : e.shade || e.img.width*.34);
+    const dir = e.dir || frame.dir, dx = e.x - (r.x ?? e.x), dz = (y - (r.y ?? y))*DZ, d = Math.hypot(dx,dz);
+    // A pause keeps the last heading, unless the animal actually turns to look at something.
+    if (d > .012 && d < 12) {
+      const a = -Math.atan2(dz, dx), prev = r.holder.rotation.y;
+      const delta = Math.atan2(Math.sin(a-prev), Math.cos(a-prev));
+      r.holder.rotation.y = r.moved ? prev + delta * Math.min(1, .31 + d*.19) : a;
+      r.moved = true;
+    } else if (r.dir !== dir || d >= 12) {
+      r.holder.rotation.y = dir < 0 ? Math.PI : 0;
+      r.moved = false;
+    }
+    r.dir = dir; r.x = e.x; r.y = y;
+    if (frame.type === 'squirrel') r.holder.rotation.z = e.phase === 'up' ? 1.36 : e.phase === 'down' ? -1.36 : 0;
+  }
+
+  // In the map a bird's height is folded into its y. Find the two perches in the
+  // landscape and fly the same eased arc between them, even across a change of level.
+  const from = new THREE.Vector3(), to = new THREE.Vector3();
+  function perch(out, spot, x, y) {
+    const it = spot.on || spot;
+    let h = heightAt(it.x, it.y), z = it.y * DZ;
+    if (it.type === 'cabin') {
+      const chimney = recs.get(it)?.holder.userData.perch;
+      if (chimney) return out.set(it.x+chimney[0], h+chimney[1], z+chimney[2]);
+      return out.set(it.x+it.chim[0], h-it.chim[1], z-12);
+    }
+    if (!spot.on) {
+      const tree = recs.get(it)?.holder, tip = tree?.userData.tip || 0, angle = tree?.rotation.y || 0;
+      return out.set(it.x+tip*Math.cos(angle), h+it.h-.62, z-tip*Math.sin(angle));
+    }
+    if (it.type === 'feeder') {
+      if (y >= it.y) return out.set(x,heightAt(x,y),y*DZ);
+      const roof = y <= it.y-12;
+      return out.set(x,h+(roof ? 12.8 : 8),z+(roof ? 0 : it.form === 'busy' ? 3.44 : 1.71));
+    }
+    const reach = it.hw * (it.type === 'pine' ? 1-(it.y-y)/it.h : .65);
+    return out.set(x,h+it.y-y,z+Math.sqrt(Math.max(0,reach*reach-(x-it.x)**2)));
+  }
+  function bird(b) {
+    const r = moving(b, animalGeometry(animalFrame(b.img)), b.x, b.y, 0, 0);
+    r.pickable = false;
+    const dest = b.f ? b.s : b.at || b.to;
+    if (dest && !b.exit) perch(to, dest, b.f ? b.tx : b.x, b.f ? b.ty : b.y);
+    else to.set(b.x,heightAt(b.x,b.y)+30,b.y*DZ);
+    if (b.p < 1) {
+      if (b.from) perch(from,b.from,b.fx,b.fy);
+      else from.set(b.fx,to.y+105,to.z-210);
+      if (b.exit) to.set(b.f ? b.tx : b.exit[0],from.y+105,from.z-210);
+      const p = b.p*b.p*(3-2*b.p);
+      r.holder.position.lerpVectors(from,to,p);
+      r.holder.position.y += Math.sin(b.p*Math.PI)*(b.arc ?? 10);
+      r.holder.rotation.y = -Math.atan2(to.z-from.z,to.x-from.x);
+    } else {
+      r.holder.position.copy(to);
+      r.holder.rotation.y = b.dir < 0 ? Math.PI : 0;
+    }
+  }
+
+  // People stand on the same ground as their boots. A turn of the camera never
+  // changes the direction of a face, a pair of skis or a tool in someone's hand.
+  function placePerson(e, dt) {
+    const me = e === walker.me, y = me ? e.y : standing(e.x,e.y);
+    const spot = treeSpots.get(e);
+    const r = moving(e,null,e.x,y,e.z || 0,spot || e.sled || e.riding || e.pose === 'bath' ? 0 : 2.6,figure);
+    const m = r.holder, dx = e.x-(r.x ?? e.x), dz = (y-(r.y ?? y))*DZ;
+    r.x = e.x; r.y = y;
+    if (spot) {
+      // Use the tree's actual position and turn, including on sloping ground.
+      spot.getWorldPosition(m.position);
+      spot.getWorldQuaternion(m.quaternion);
+      if (spot.userData.approach) m.position.lerp(v3.set(e.x,heightAt(e.x,y),y*DZ),spot.userData.approach);
+      r.moving = -9;
+      m.userData.pose(e,dt,spot.userData);
+      return;
+    }
+    const p = e.pose, d = Math.hypot(dx,dz);
+    const target = e.greet > 0 && e.chat || e.gaze > 0 && e.gazeAt || e.prop;
+    if (me && !e.prop) r.angle = Math.atan2(walker.face.x,walker.face.y);
+    else if (e.seat && e.z > 0) r.angle = Math.PI;
+    else if (target) r.angle = Math.atan2(target.x-e.x,(target.y-e.y)*DZ);
+    else if (d > .015 && d < 20 && !e.riding) {
+      const a = Math.atan2(dx,dz), prev = r.angle ?? a;
+      r.angle = prev + Math.atan2(Math.sin(a-prev),Math.cos(a-prev)) * Math.min(1,dt*14);
+      r.moving = now;
+    } else if (r.angle === undefined || now-(r.moving ?? -9) > .24 || d >= 20) {
+      if (p === 'back' || p === 'upback') r.angle = Math.PI;
+      else if (p === 'front' || p === 'up' || p === 'bath') r.angle = 0;
+      else if (p !== 'skate' && p !== 'lie') r.angle = e.dir*Math.PI/2;
+    }
+    m.rotation.set(0,r.angle ?? 0,0);
+    // The map puts a sitter just beyond the backrest. Rest their hips on the seat.
+    if (e.seat && e.z > 0) { m.position.z += 3; m.position.y += .88; }
+    m.userData.pose(e,dt);
+  }
+
+  // A bubble is still a picture, as is the fallback for an unknown visitor.
+  function placeCard(e) {
     let r = recs.get(e);
-    if (!r) { r = makeCard(e); recs.set(e, r); scene.add(r.holder); r.px = e.x; r.py = e.y; r.fx = 0; r.fy = 1; }
-    const dx = e.x - r.px, dy = e.y - r.py, d = Math.hypot(dx, dy);
-    r.px = e.x; r.py = e.y;
-    if (d > 0.05 && d < 20) { r.fx = r.fx * 0.6 + dx / d * 0.4; r.fy = r.fy * 0.6 + dy / d * 0.4; r.moving = now; }
-    let img = e.img, ax = e.ax, ay = e.ay, mirror = false, pose = e.pose, dir = e.dir, scale = 1;
-    if (kind === 'person' && !e.asIs && e.pose && (e.pose === 'front' || e.pose === 'back' || e.pose === 'side')) {
-      // what way are they facing on the map? the way they are going, or, standing, the way the 2D picture has them
-      let fx = r.fx, fy = r.fy;
-      if (now - (r.moving || -9) > 0.4) { fx = e.pose === 'side' ? e.dir : 0; fy = e.pose === 'front' ? 1 : e.pose === 'back' ? -1 : 0; }
-      const f = facing(r, e, fx, fy);
-      let name = f.name, carry = e.held;
-      if (e.ski) { name = 'ski' + name; carry = null; }
-      pose = name; dir = f.dir;
-      img = G.person(e.who, e.kid, name, e.frame || 0, f.dir, carry, e.trade);
-    } else if (kind === 'beast' && e.dir) {
-      // seen side on: turned to the way it faces, as it looks from here
-      let fx = r.fx, fy = r.fy;
-      if (now - (r.moving || -9) > 0.4) { fx = e.dir; fy = 0; }
-      const right = fx * camR.x + fy * DZ * camR.y;
-      if (Math.abs(right) > 0.15) r.flip = right < 0 ? -1 : 1;
-      mirror = r.flip !== (e.dir < 0 ? -1 : 1);
-    }
-    if (kind === 'person' && img.width === 17 && pose && pose !== 'bath') {
-      img = figure(e, pose, dir, img);
-      scale = .25;
-    } else if (kind === 'beast') {
-      const detailed = pet(e);
-      if (detailed) { img = detailed; scale = .5; }
-    }
-    setCard(r, img, ax, ay, mirror, scale);
-    // Snow reflected up into faces, keeping eyes and scarf visible in the blue hour.
-    if (kind === 'person' || kind === 'beast') {
-      const m = r.mesh.material;
-      m.emissiveMap = m.map;
-      m.emissive.setScalar(.048 + lit.L * .24);
-    }
-    const gy = e.walker ? e.y : standing(e.x, e.y), h = heightAt(e.x, gy);
-    r.holder.position.set(e.x, h + (e.z || 0), gy * DZ);
+    if (!r) { r = makeCard(e); recs.set(e,r); scene.add(r.holder); }
+    setCard(r,e.img,e.ax,e.ay);
+    const y = e.walker ? e.y : standing(e.x,e.y);
+    r.holder.position.set(e.x,heightAt(e.x,y)+(e.z || 0),y*DZ);
     r.holder.rotation.y = yaw;
-    // The walker is absent from the village's light list. Give their hand lantern
-    // the last (weakest) slot, on the side the picture shows as the camera turns.
-    if (e === walker.me && e.held === 'lantern' && !e.asIs) {
-      const lamp = lamps[LAMPS - 1], side = dir * 3.5;
-      lamp.position.set(e.x + camR.x * side, h + 3.6, gy * DZ + camR.y * side);
-      lamp.color.setRGB(.92, .60, .23, SRGB);
+    r.seen = frameNo;
+  }
+
+  function handLights() {
+    if (!lit.L) return;
+    for (let i=0; i<lampList.length; i++) {
+      const v = lampList[i].l.carrier;
+      if (v && !recs.get(v)?.holder.userData.lamp(lamps[i].position)) lamps[i].intensity = 0;
+    }
+    // The walker isn't in the village list. Lend their lantern the weakest slot.
+    const lamp = lamps[LAMPS-1];
+    if (!follow && recs.get(walker.me).holder.userData.lamp(lamp.position)) {
+      lamp.color.setRGB(.92,.60,.23,SRGB);
       lamp.intensity = Math.PI * 2.65 * lit.L;
       lamp.distance = 18;
     }
-    blobFor(r, kind === 'person' ? 2.6 : kind === 'beast' ? Math.max(2, img.width * scale / 2 - 1) : 0);
-    if (r.blob) { r.blob.position.set(e.x, h + 0.06, gy * DZ); r.blob.visible = !e.z && !hillOver(e.x, gy); }
-    r.seen = frameNo;
   }
 
   /* ---------- what people have with them: a sled on its rope, a ball of snow, snow in the air, a word ---------- */
   // None of these is an entity of the scene's own: the view from above draws them as part of whoever has them. Here each
   // gets a stand-in, kept for as long as the thing it stands for is the same object.
-  const proxies = new WeakMap();
-  function thing(key, img, ax, ay, x, y, z, real, toCam = 0) {
-    let e = proxies.get(key);
-    if (!e) proxies.set(key, e = { thing: true });
-    e.img = img; e.ax = ax; e.ay = ay; e.x = x; e.y = y; e.z = z; e.walker = real;
-    placeMover(e, 'thing', now);
-    if (toCam) { const r = recs.get(e); r.holder.position.x += Math.sin(yaw) * toCam; r.holder.position.z += Math.cos(yaw) * toCam; }
-  }
   const sub = (o, k) => o['_' + k] || (o['_' + k] = {});      // a key of its own for a part of something
   // balls of snow are round, as a snowman's are: one sphere, used for all of them
   const orbGeo = new THREE.SphereGeometry(1, 10, 8), orbMat = lambert('#f8fbff'), orbs = new Map();
-  function orb(key, x, gy, up, r) {
+  function orbMesh(key, r) {
     let m = orbs.get(key);
     if (!m) { m = new THREE.Mesh(orbGeo, orbMat); m.receiveShadow = true; scene.add(m); orbs.set(key, m); }
-    m.position.set(x, heightAt(x, gy) + up, gy * DZ); m.scale.setScalar(r);
+    m.scale.setScalar(r);
     m.userData.seen = frameNo;
+    return m;
+  }
+  function orb(key, x, gy, up, r) {
+    orbMesh(key,r).position.set(x, heightAt(x, gy) + up, gy * DZ);
   }
   const ropeMat = new THREE.LineBasicMaterial({ color: new THREE.Color().setStyle('#6f5340', SRGB) }), ropes = [];
   let ropeN = 0;
@@ -410,22 +498,85 @@ export function makeWorld3D(G, canvas) {
     g.fillStyle = '#5a6ea6'; for (let k = 0; k < 3; k++) g.fillRect(1 + k * 2, 2, 1, 1);
     return c;
   })();
+  // The sled's heading comes from its tow line or velocity, never from the camera.
+  // Sample under the runners at both ends so they follow the hill. The hitch and
+  // the seat use that same transform, including when they leave the jump together.
+  const hitch = new THREE.Vector3(), grip = new THREE.Vector3();
+  function sledFor(e, gy) {
+    const tow = e.tow, s = tow || e.sled, puller = tow ? e : s.to;
+    const x = tow ? s.x : e.x, y = tow ? e.walker ? s.y : standing(x,s.y) : gy;
+    const air = tow ? 0 : s.lift ?? Math.max(0,e.z-2);
+    const r = moving(sub(e,'sled'), sledGeometry(s.load), x, y, air, 3.86);
+    r.pickable = false;
+    const m = r.holder;
+    let dx = s.fx, dz = s.fz;
+    if (puller) {
+      const py = puller === e ? gy : standing(puller.x,puller.y);
+      dx = puller.x-x; dz = (py-y)*DZ;
+    } else if (!e.walker && r.x !== undefined) {
+      dx = x-r.x; dz = (y-r.y)*DZ;
+    }
+    if (Math.hypot(dx,dz) > .02) r.angle = -Math.atan2(dz,dx);
+    else if (r.angle === undefined) r.angle = puller ? (s.dir < 0 ? Math.PI : 0) : -Math.PI/2;
+    r.x = x; r.y = y;
+    const a = r.angle, u = Math.cos(a)*3.6, v = -Math.sin(a)*3.6/DZ;
+    const slope = air ? 0 : Math.atan2(heightAt(x+u,y+v)-heightAt(x-u,y-v),7.2);
+    m.rotation.set(0,a,slope,'YXZ');
+    if (puller) {
+      const hand = recs.get(puller)?.holder.userData.hand(grip);
+      hitch.set(HITCH,2.34,0).applyQuaternion(m.quaternion).add(m.position);
+      if (hand) rope(hitch.x,hitch.y,hitch.z,hand.x,hand.y,hand.z);
+    }
+    if (!tow) {
+      const rider = recs.get(e).holder;
+      rider.position.set(-.72,DECK,0).applyQuaternion(m.quaternion).add(m.position);
+      rider.quaternion.copy(m.quaternion);
+      rider.rotateY(Math.PI/2);
+    }
+  }
+  function team(rig) {
+    const { cutter, horse, hx, hy, sx, sy } = rig;
+    const a = -Math.atan2((hy-sy)*DZ,hx-sx);
+    const cart = moving(cutter,cutterGeometry(),sx,sy,0,8).holder;
+    const pony = moving(horse,animalGeometry(animalFrame(horse.img)),hx,hy,horse.z,5.6).holder;
+    cart.rotation.y = pony.rotation.y = a;
+    // Shafts at either flank, then reins up to the driver's mittens.
+    for (const s of [-1,1]) for (const reins of [false,true]) {
+      if (reins) { from.set(8.47,7.61,s*2); to.set(3.94,7.64,s*2.23); }
+      else { from.set(11,4.26,s*3.5); to.set(-.5,6,s*2.34); }
+      from.applyQuaternion(cart.quaternion).add(cart.position);
+      to.applyQuaternion(pony.quaternion).add(pony.position);
+      rope(from.x,from.y,from.z,to.x,to.y,to.z);
+    }
+    rig.call?.seats.forEach((v,k,seats) => {
+      const rider = v?.riding && recs.get(v);
+      if (!rider) return;
+      const side = k && seats[1] && seats[2] ? (k === 2 ? 2.4 : -2.4) : 0;
+      rider.holder.rotation.y = a + Math.PI/2;
+      rider.holder.position.set(k === 0 ? -8 : -1.87,5.12,side)
+        .applyQuaternion(cart.quaternion).add(cart.position);
+    });
+  }
   function gear(e) {
     const real = !!e.walker, gy = real ? e.y : standing(e.x, e.y);
-    if (e.tow) {                                          // a sled dragged along behind (seen end on, when it is going straight away or coming straight at you)
-      const s = e.tow, sy = real ? s.y : standing(s.x, s.y), dx = e.x - s.x, dz = (gy - sy) * DZ, away = dx * camF.x + dz * camF.y, right = dx * camR.x + dz * camR.y;
-      const end = Math.abs(away) > Math.abs(right) * 1.6, dir = right < 0 ? -1 : 1;
-      thing(s, end ? sledEnd() : sled(dir), end ? 3 : 5, end ? 2 : 4, s.x, s.y, 0, real);
-      const l = Math.hypot(dx, dz) || 1;
-      rope(s.x + dx / l * 4, heightAt(s.x, sy) + 2, sy * DZ + dz / l * 4, e.x, heightAt(e.x, gy) + 5, gy * DZ);
+    if (e.tow || e.sled) sledFor(e,gy);
+    if (e.prop) {
+      const p = e.prop, r = p.s || p.r*.9;
+      // The village draws even a tiny ball seven units ahead. In Walk keep its
+      // near side in reach as it grows. The player's ball has live collisions.
+      if (real || e.pose === 'bend') orb(p,p.x,real ? p.y : standing(p.x,p.y),r*.92,r);
+      else {
+        const a = recs.get(e).angle, reach = 2.5+r;
+        orb(p,e.x+reach*Math.sin(a),gy+reach*Math.cos(a)/DZ,r*.92,r);
+      }
     }
-    if (e.sled) {                                         // and under whoever is on one
-      const s = e.sled, dir = real ? s.dir : (s.dir * camR.x < 0 ? -1 : 1);
-      thing(sub(e, 'sled'), s.end ? sledEnd() : sled(dir), s.end ? 3 : 5, s.end ? 2 : 4, e.x, e.y, s.lift || 0, real, 0.7);
+    if (e.bubble > 0) {
+      const dot = sub(e,'dots');
+      Object.assign(dot, { thing: true, img: dotsImg, ax: 4, ay: 7, x: e.x, y: e.y, z: (e.z || 0)+(e.kid ? 13 : 15), walker: real });
+      placeCard(dot);
     }
-    if (e.prop) { const p = e.prop, r = p.s || p.r * 0.9, py = real ? p.y : standing(p.x, p.y); orb(p, p.x, py, r * 0.92, r); }
-    if (e.bubble > 0) thing(sub(e, 'dots'), dotsImg, 4, 7, e.x, e.y, (e.z || 0) + (e.kid ? 13 : 15), real);
   }
+  const puck = parts().drum(0,0,0,1,1,.52,'#231e2c').geometry();
   // snow in the air: kicked up, shovelled, shaken off a tree. The scene keeps these as points on the picture from above
   // (a height folded into y, and the y they will land at), which is turned back into a place and a height here.
   const NBIT = 600, bitPos = new Float32Array(NBIT * 3), bitGeo = new THREE.BufferGeometry();
@@ -444,9 +595,18 @@ export function makeWorld3D(G, canvas) {
     bitGeo.setDrawRange(0, n);
     bitGeo.attributes.position.needsUpdate = true;
     bitMat.color.copy(scene.fog.color).multiplyScalar(1.12);
-    for (const b of G.balls()) {                          // and snowballs on their way to somebody
-      const x = b.x0 + (b.x1 - b.x0) * b.t, y = b.y0 + 6 + (b.y1 + 4 - b.y0 - 6) * b.t;
-      orb(b, x, y, 5 + Math.sin(b.t * Math.PI) * 9, 0.9);
+    // The map folds a treehouse throw's height into y. Take the release point
+    // once, from the actual mitten, so the ball starts up on the balcony.
+    for (const b of G.balls()) {
+      const m = orbMesh(b,.9), data = m.userData;
+      if (!data.release) {
+        const y = b.y0+6;
+        data.release = recs.get(b.from)?.holder.userData.hand(new THREE.Vector3(),1)
+          || new THREE.Vector3(b.x0,heightAt(b.x0,y)+5,y*DZ);
+        data.end = new THREE.Vector3(b.x1,heightAt(b.x1,b.y1+4)+5,(b.y1+4)*DZ);
+      }
+      m.position.lerpVectors(data.release,data.end,b.t);
+      m.position.y += Math.sin(b.t*Math.PI)*9;
     }
   }
 
@@ -523,7 +683,7 @@ export function makeWorld3D(G, canvas) {
     // round behind them, slowly, while they are going somewhere; a slow drift round them while they stand
     const r = recs.get(e);
     if (r && now - (r.moving || -9) < 0.5) {
-      let dd = Math.atan2(-r.fx, -r.fy * DZ) - yaw;
+      let dd = r.holder.rotation.y + Math.PI - yaw;
       while (dd > Math.PI) dd -= Math.PI * 2;
       while (dd < -Math.PI) dd += Math.PI * 2;
       yaw += dd * Math.min(1, dt * 0.45);
@@ -560,7 +720,6 @@ export function makeWorld3D(G, canvas) {
       camera.position.set(px, py, pz);
       camera.lookAt(target);
     }
-    camF.set(-Math.sin(yaw), -Math.cos(yaw)); camR.set(Math.cos(yaw), -Math.sin(yaw));
   }
   // where the view from above would be, as a camera high over the middle of it
   function above() {
@@ -638,7 +797,7 @@ export function makeWorld3D(G, canvas) {
     ray.setFromCamera(ndc, camera);
     const targets = [ground], owners = new Map();
     for (const [item, r] of recs) {
-      if (item.thing || !r.holder.visible) continue;
+      if (item.thing || r.pickable === false || !r.holder.visible) continue;
       targets.push(r.holder);
       owners.set(r.holder, item);
     }
@@ -796,17 +955,31 @@ export function makeWorld3D(G, canvas) {
     aim(dt);
     const t = G.clock();
     lit = light(t);
+    coats.color.setScalar(1 + lit.L*.85);             // a little snow light on the darker coats at dusk
     paintGround(now, G.groundStamp() !== groundKey);
+    treeSpots.clear();
     for (const it of G.items()) if (!it.away && (!it.flat || hasModel(it.type))) placeItem(it);
     ropeN = 0;
-    for (const v of G.people()) if (!v.hide) { placeMover(v, 'person', now); gear(v); }
-    for (const o of G.dogs()) if (!o.hide) placeMover(o, 'beast', now);
-    for (const o of G.cats()) if (!o.hide) placeMover(o, 'beast', now);
-    for (const o of G.herd()) if (o.lag <= 0) placeMover(o, 'beast', now);
+    for (const it of G.stalls()) placeItem(it);
+    buildSome(on ? 6 : 0);
+    for (const v of G.people()) if (!v.hide) placePerson(v,dt);
+    for (const v of G.people()) if (!v.hide) gear(v);
+    for (const o of G.dogs()) if (!o.hide) animal(o);
+    for (const o of G.cats()) if (!o.hide) animal(o);
+    for (const o of G.herd()) if (o.lag <= 0) animal(o);
     const fox = G.fox();
-    if (fox) placeMover(fox, 'beast', now);
-    for (const o of G.others()) if (o.img) placeMover(o, o.who !== undefined && o.pose ? 'person' : o.dir ? 'beast' : 'thing', now);
-    if (!follow) { placeMover(walker.me, 'person', now); gear(walker.me); }
+    if (fox) animal(fox);
+    for (const o of G.yard()) if (o.hay) placeItem(o); else animal(o);
+    for (const o of G.visitors()) {
+      if (o.it) moving(o,null,o.x,standing(o.x,o.y),o.z,3.4);
+      else animal(o);
+    }
+    for (const b of G.birds()) bird(b);
+    for (const b of G.tits()) bird(b);
+    const rig = G.team();
+    if (rig) team(rig);
+    if (!follow) { placePerson(walker.me,dt); gear(walker.me); }
+    for (const p of G.ponds()) if (p.puck) moving(p.puck,puck,p.puck.x,p.puck.y,.05,0).pickable = false;
     const pl = walker.pile();                             // a snowman as far as it has got
     if (pl) { orb(pl, pl.x, pl.y, 3.1, 3.5); if (pl.n > 1) orb(sub(pl, 'two'), pl.x, pl.y, 6.5, 2.4); }
     loose();
@@ -822,9 +995,9 @@ export function makeWorld3D(G, canvas) {
       else if (r.holder.userData.update) r.holder.userData.update(e, lit);
     }
     placeStrings();
-    buildSome(on ? 6 : 0);
     snow(t);
     if (draw) {
+      handLights();
       detailByDistance();
       paintBoots(target, t);
       lightStrands(G.still ? 0 : t, lit.L, canvas.height, scene.fog);
@@ -860,8 +1033,10 @@ export function makeWorld3D(G, canvas) {
     state: () => walker.state(), face: (x, y) => walker.turn(x, y), driftBy: (x, y, r) => G.driftAt(x, y, r),
     // where somebody's head is on the page (null if it is out of the picture): for the words over it
     project(e, up = 13) {
-      const gy = e.walker ? e.y : standing(e.x, e.y);
-      v3.set(e.x, heightAt(e.x, gy) + (e.z || 0) + up, gy * DZ).project(camera);
+      const m = recs.get(e)?.holder;
+      if (!m) return null;
+      m.localToWorld(v3.set(0,up+1,0));
+      v3.project(camera);
       if (v3.z > 1 || Math.abs(v3.x) > 1.05 || Math.abs(v3.y) > 1.05) return null;
       const b = canvas.getBoundingClientRect();
       return [b.left + (v3.x + 1) / 2 * b.width, b.top + (1 - v3.y) / 2 * b.height];
@@ -873,7 +1048,7 @@ export function makeWorld3D(G, canvas) {
     frame,
     me: walker.me,                                       // (the view from above shows them too, standing where they left off)
     info: () => ({ x: Math.round(walker.x), y: Math.round(walker.y), up: recs.get(walker.me) ? +recs.get(walker.me).holder.position.y.toFixed(1) : null, over: +over.toFixed(2), lift: +lift.toFixed(1), yaw: +yaw.toFixed(2), pitch: +pitch.toFixed(2), dist: Math.round(dist), fps: Math.round(fps),
-      following: follow ? follow.name || '?' : null, shown: recs.size, models: [...recs.values()].filter(r => r.kind === 'model').length, queued: queue.length, doing: walker.doing() }),
+      following: follow ? follow.name || '?' : null, shown: recs.size, models: [...recs.values()].filter(r => r.kind === 'model' || r.kind === 'moving').length, queued: queue.length, doing: walker.doing() }),
     // for scripts: put the camera somewhere, and the walker
     pose(o) { swoop = null; if (o.yaw !== undefined) yaw = o.yaw; if (o.pitch !== undefined) pitch = o.pitch; if (o.dist !== undefined) dist = o.dist; if (o.x !== undefined) walker.put(o.x, o.y); lookedAt = now; },
     walkTo: (x, y) => walker.goTo(x, y, null),

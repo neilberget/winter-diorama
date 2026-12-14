@@ -177,6 +177,7 @@ export function makeSleigh(G) {
 
   return {
     update, poke, who, seat, room,
+    team: () => rig,                                    // Walk needs the hitch and the seats as the team turns
     entities: () => rig ? [rig.cutter, rig.horse] : [],
     // the lantern on the dash, once it is dark enough to want one
     lamp: () => rig && G.dark() > 0.3 ? { x: rig.cutter.x + rig.dir * 10, y: rig.cutter.y - 10 } : null,

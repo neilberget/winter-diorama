@@ -77,10 +77,10 @@ export function makeFolk(W) {
   }
 
   /* ---------- pictures ---------- */
-  function pose(v, name, f) {
+  function pose(v, name, f, sweep) {
     let carry = v.carry;
     if (!carry && !v.kid && v.walking && W.dark() > 0.3) carry = 'lantern';
-    v.held = carry;
+    v.held = carry; v.sweep = sweep;
     v.pose = name; v.frame = f || 0;                     // (the 3D view turns walkers to face the way they go, as it sees them)
     if (v.ski && (name === 'side' || name === 'front' || name === 'back')) { name = 'ski' + name; carry = null; }
     v.img = person(v.who, v.kid, name, f || 0, v.dir, carry, v.trade);
@@ -610,7 +610,7 @@ export function makeFolk(W) {
       v.doing = 'cooling off in the snow';
       while (!toward(v, x, y, 34 * v.dt)) { walkPose(v, x - v.x, y - v.y); yield; }
       W.moment('plunge', v.x, v.y - 10, v.name + ' is out of the sauna and into the snow.', v);
-      for (let t = 0; t < 2.6; t += v.dt) { v.dir = Math.floor(t / 0.45) % 2 ? -1 : 1; pose(v, 'lie', 0); if (rand() < v.dt * 9) W.burst(v.x + (rand() - 0.5) * 8, v.y, 1); yield; }
+      yield* sweepSnow(v,2.6,true);
       W.mark('angel', v.x, v.y);
       yield* rest(v, 1.4, 'front', 2);
     } else {
@@ -1490,7 +1490,7 @@ export function makeFolk(W) {
       } else if (p.climb) {
         while (!toward(v, p.x, p.y, 7.5 * v.dt)) { if (it.dead) return; v.walking = true; walkPose(v, p.x - v.x, 0); yield; }
         v.walking = false;
-      } else if (p.swing) { it.by = v; mine = 'by'; }
+      } else if (p.swing) { it.by = v; mine = 'by'; v.swing = 0; }
       h.there = true; v.doing = p.doing;
       while (!h.found && h.t < 150 && !it.dead && W.storm() < 0.5 && W.hour() < 20.4 && !(p.ladder && it.form !== 'treehouse')) {
         h.t += v.dt;
@@ -1506,7 +1506,7 @@ export function makeFolk(W) {
       if (!you) { W.speak(v, p.reply, 2.6, 0.9); yield* rest(v, 1.5, p.pose[0], p.pose[1]); }
       if (p.ladder) { v.x = p.fx; for (let t = 0; t < 1.2; t += v.dt) { if (it.dead) break; v.z = p.z * (1 - t / 1.2); pose(v, 'upback', 0); yield; } }
       else if (p.climb) { while (!toward(v, p.lx, p.ly - 2, 15 * v.dt)) { if (it.dead) break; v.walking = true; walkPose(v, p.lx - v.x, 1); yield; } v.walking = false; }
-      v.z = 0; h.down = true;
+      v.z = 0; v.swing = null; h.down = true;
       if (mine) { it[mine] = null; mine = null; }
       v.doing = you ? 'running home' : 'going home with ' + h.found.name;
       if (you) {
@@ -1515,7 +1515,7 @@ export function makeFolk(W) {
         yield* walk(v, d.x, d.y);
       } else yield* alongside(v, h.found, h.pact);
       W.earn(1, v.x, v.y - 10);
-    } finally { if (mine && it[mine] === v) it[mine] = null; v.z = 0; v.haste = 0; v.walking = false; h.home = true; }
+    } finally { if (mine && it[mine] === v) it[mine] = null; v.swing = null; v.z = 0; v.haste = 0; v.walking = false; h.home = true; }
   }
   const CALLS = [n => n + '!', n => n + '? Supper!', () => 'Not here either.'];
   // whoever goes looking: round the places in turn, a look about and a call at each, until there they are
@@ -2189,24 +2189,33 @@ export function makeFolk(W) {
     W.earn(1, v.x, v.y - 10);
   }
   function* swingRide(v, o) {
-    if (o.by || o.dead) return;
+    if (!o || o.by || o.dead) return;
     o.by = v;
     try {
       if (!(yield* walk(v, o.x + 5, o.y + 3, o))) return;
       for (let t = 0; t < 9; t += v.dt) {
         if (o.dead) return;
         const a = Math.sin(t * 2.4) * Math.min(1, t / 2) * Math.min(1, (9 - t) / 2);
+        v.swing = a;                                     // the same stroke drives the ropes and rider in Walk
         v.x = o.x + 5 + a * 4; v.y = o.y + 1; v.z = 3 + Math.abs(a) * 2; v.dir = a < 0 ? -1 : 1;
         pose(v, 'sit', 0); yield;
       }
       v.z = 0;
       W.earn(3, v.x, v.y - 12);
-    } finally { o.by = null; v.z = 0; }
+    } finally { o.by = null; v.swing = null; v.z = 0; }
+  }
+  function* sweepSnow(v, secs, plunge = false) {
+    for (let t = 0; t < secs; t += v.dt) {
+      if (plunge) v.dir = Math.floor(t / .45) % 2 ? -1 : 1;
+      pose(v, 'lie', 0, .5-.5*Math.cos(t*Math.PI/.45));
+      if (plunge && rand() < v.dt * 9) W.burst(v.x + (rand() - .5) * 8, v.y, 1);
+      yield;
+    }
   }
   function* angel(v) {
     const d = doorOf(v.c), x = W.fitX(d.x + (rand() - 0.5) * 110), y = W.fitY(d.y + 16 + rand() * 34);
     if (W.onPath(x, y, 8) || W.onIce(x, y) || !(yield* walk(v, x, y))) return;
-    yield* rest(v, 3.6, 'lie', 0);
+    yield* sweepSnow(v,3.6);
     W.mark('angel', v.x, v.y - 3);
     W.moment('angel', v.x, v.y - 10, 'Someone has made a snow angel.', v);
     v.y += 4;
@@ -2252,7 +2261,7 @@ export function makeFolk(W) {
   }
   function toss(a, b, wide = 8) {
     Snd.toss(W.pan(a.x));
-    balls.push({ x0: a.x, y0: a.y - 6, x1: b.x + (rand() - 0.5) * wide, y1: b.y - 4 + (rand() - 0.5) * wide / 2, to: b, t: 0, dur: 0.35 + Math.hypot(b.x - a.x, b.y - a.y) / 90 });
+    balls.push({ from: a, x0: a.x, y0: a.y - 6, x1: b.x + (rand() - 0.5) * wide, y1: b.y - 4 + (rand() - 0.5) * wide / 2, to: b, t: 0, dur: 0.35 + Math.hypot(b.x - a.x, b.y - a.y) / 90 });
   }
 
   /* ---------- dogs: at their person's heels, or asleep by the step ---------- */
@@ -2430,10 +2439,10 @@ export function makeFolk(W) {
       // touched: whatever they were doing waits while they look up and wave (or, being seven, throw something)
       if (v.greet > 0 && !v.hide) {
         v.greet -= dt;
-        if (v.bath || v.ice || v.riding) v.gen.next();
+        if (v.bath || v.ice || v.riding || (v.chat && v.swing != null)) v.gen.next();
         else if (v.lob && v.greet > 1.1) pose(v, 'bend', 0);
         else if (v.lob) {                                  // (at whoever is out walking, if you are down there; else at you, up here)
-          if (!v.thrown) { v.thrown = true; const m = W.walker(); if (m) { lookAt(v, m); toss(v, m, 4); } else W.atYou(v); }
+          if (!v.thrown && (!v.chat || v.greet <= .8)) { v.thrown = true; const m = W.walker(); if (m) { lookAt(v, m); toss(v, m, 4); } else W.atYou(v); }
           pose(v, 'throw', v.greet > 0.8 ? 0 : 1);
         } else if (v.chat && !(v.waves > 0)) {             // a word with somebody: stood facing them
           const dx = v.chat.x - v.x, dy = (v.chat.y - v.y) * 2;
@@ -2478,6 +2487,7 @@ export function makeFolk(W) {
   function send(what) {
     const items = W.items(), of = (t, f) => items.find(i => i.type === t && (!f || f.includes(i.form))), pond = W.ponds().find(p => p.form === 'hockey'), inn = of('inn', ['built']);
     const JOBS = {
+      swing: [1, 'on the swing', v => swingRide(v, of('oak', ['swing','treehouse']))],
       bread: [0, 'off to the bakery', v => errand(v, of('bakery'), 'loaf')], store: [0, 'off to the store', v => errand(v, of('store'), 'parcel')], smith: [1, 'off to watch the smith', v => gawp(v, of('smithy'))],
       open: [0, 'off to open up', v => tend(v, W.works().find(w => SHOPS.includes(w.type) && w.form === 'built' && !w.keeper && W.hour() > HOURS[w.type][0] && W.hour() < HOURS[w.type][1] - 0.6))], market: [0, 'off to the market', v => marketing(v, of('square'))], sit: [0, 'off to sit in the square', v => sitOut(v, of('square'))],
       ski: [0, 'out skiing', v => ski(v)], hill: [1, 'off to the hill', v => sledding(v, of('hill'))], lamps: [0, 'lighting the lamps', v => lampRound(v)],

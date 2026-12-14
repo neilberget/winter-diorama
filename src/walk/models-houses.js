@@ -249,7 +249,7 @@ function chimney(b, F, o) {
   b.box(x0, x1, y0, top, z - d, z, { f: F, r: dk, t: SN }, a);
   b.box(x0 - 1, x1 + 1, top, top + 3, z - d - 1, z + 1, { f: F, t: SN, r: SS, b: SS }, SN);
   b.box(x0 + 1, x1 - 1, top + 3, top + 4, z - d + 1, z - 1, {}, '#f8fbff');
-  return [(x0 + x1) / 2, top + 4, z - d / 2];
+  b.perch = [(x0 + x1) / 2, top + 4, z - d / 2];
 }
 
 /* ---------- what is left by the wall (house() in cabins.js) ---------- */
@@ -634,7 +634,7 @@ function made(it) {
     const pts = [].concat(...s.runs, ...(set ? s.ridge : []));
     lights = strandGeometry(pts.map((p,i) => [...p, cols[i % cols.length]]));
   }
-  L = { mesh, detail: trim(detail), cap: s.cap || null, hub: s.hub || null, glassOf, lights };
+  L = { mesh, perch: b.perch, detail: trim(detail), cap: s.cap || null, hub: s.hub || null, glassOf, lights };
   looks.set(key, L);
   return L;
 }
@@ -647,6 +647,7 @@ function quad(q) {
 
 function cabin(it) {
   const L = made(it), grp = new THREE.Group();
+  grp.userData.perch = L.perch;
   grp.add(new THREE.Mesh(L.mesh.geometry, L.mesh.material));
   grp.add(L.detail.clone());
   if (L.cap) for (const [g, m] of L.cap) grp.add(new THREE.Mesh(g, m));

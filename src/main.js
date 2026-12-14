@@ -584,9 +584,8 @@ function composeGround(g = gndC.getContext('2d'), flat = true) {
   if (!flat && land.on && !plainC) buildSnow(plainC = mk(WW, WH), true);
   g.drawImage(flat || !land.on ? snowC : plainC, 0, 0);
   g.drawImage(pathC, 0, 0);
-  ice.bake();
   if (flat) for (const p of hills) g.drawImage(p.img, p.x - p.ax, p.y - p.ay);
-  g.drawImage(ice.canvas, 0, 0);
+  ice.draw(g, flat);
   for (const p of springs) g.drawImage(p.img, p.x - p.ax, p.y - p.ay);
   for (const w of works) if (w.ground) g.drawImage(w.ground, w.x - (w.ground.width >> 1), w.y - (w.ground.height >> 1));      // the square's cobbles
   for (const it of items) {                             // contact shade where things meet the snow
@@ -1680,8 +1679,8 @@ const marketOn = () => (sky.day % 3 === 2 || sent.market === sky.day) && time > 
 function stalls() {
   const sq = works.find(w => w.type === 'square' && w.form === 'built');
   if (!sq) return [];
-  const thing = (dx, dy, img) => ({ x: sq.x + dx, y: sq.y + dy, z: 0, img, imgF: null, ax: img.width >> 1, ay: img.height, small: true, sh: true, box: null, born: -9 });
-  if (!sq.seats) { sq.seats = BENCHES.map(([dx, dy]) => thing(dx, dy, bench())); sq.stalls = STALLS.map(([dx, dy], k) => thing(dx, dy, stall(k))); }
+  const thing = (dx, dy, img, type) => ({ type, x: sq.x + dx, y: sq.y + dy, z: 0, img, imgF: null, ax: img.width >> 1, ay: img.height, small: true, sh: true, box: null, born: -9 });
+  if (!sq.seats) { sq.seats = BENCHES.map(([dx, dy]) => thing(dx, dy, bench(), 'bench')); sq.stalls = STALLS.map(([dx, dy], k) => thing(dx, dy, stall(k), 'stall')); }
   return marketOn() ? sq.seats.concat(sq.stalls) : sq.seats;      // the benches are always there
 }
 /* ---------- the notice board: what the village would like, and what snowflakes will send for ---------- */
@@ -2072,7 +2071,7 @@ function freePerch(not) {
 }
 const away = b => [b.x + (rand() - 0.5) * 200, b.y - 230];
 function fly(b, to, exit) {
-  b.fx = b.x; b.fy = b.y; b.to = to; b.exit = exit || null; b.at = null; b.p = 0;
+  b.from = b.at; b.fx = b.x; b.fy = b.y; b.to = to; b.exit = exit || null; b.at = null; b.p = 0;
   const tp = exit || perchPos(to);
   b.dur = Math.max(0.8, Math.hypot(tp[0] - b.x, tp[1] - b.y) / 46);
   b.dir = tp[0] >= b.x ? 1 : -1;
@@ -2140,7 +2139,7 @@ function titSpot(f, b, up) {
 }
 function titTo(b, s) {
   const d = Math.hypot(s.x - b.x, s.y - b.y);
-  b.fx = b.x; b.fy = b.y; b.tx = s.x; b.ty = s.y; b.s = s; b.exit = false; b.p = 0;
+  b.from = b.s; b.fx = b.x; b.fy = b.y; b.tx = s.x; b.ty = s.y; b.s = s; b.exit = false; b.p = 0;
   b.dur = Math.max(0.22, d / 78); b.arc = Math.min(7, d * 0.12);
   if (Math.abs(s.x - b.x) > 0.5) b.dir = s.x > b.x ? 1 : -1;
   if (rand() < 0.25) Snd.cheep(pan(b.x));
@@ -2370,7 +2369,7 @@ function gatherLights(t) {
     if (it.form === 'lit') lightsNow.push({ x: it.x, y: it.y - 1, rx: 74 + 2 * Math.sin(t * 8), ry: 37 + Math.sin(t * 8), c: [215 * f, 120 * f, 14 * f], n: 11 });
     else if (it.form === 'embers') lightsNow.push({ x: it.x, y: it.y - 1, rx: 26, ry: 13, c: [120 * f, 44 * f, 8] });
   }
-  for (const v of people) if (!v.hide && (v.held === 'lantern' || v.held === 'pole')) lightsNow.push({ x: v.x + v.dir * 4, y: v.y, rx: 22, ry: 11, c: v.ringed ? [36, 24, 7] : [140, 90, 26] });      // (a crowd of them round the midwinter tree would bleach the snow)
+  for (const v of people) if (!v.hide && (v.held === 'lantern' || v.held === 'pole')) lightsNow.push({ carrier: v, x: v.x + v.dir * 4, y: v.y, rx: 22, ry: 11, c: v.ringed ? [36, 24, 7] : [140, 90, 26] });      // (a crowd of them round the midwinter tree would bleach the snow)
   for (const m of snowmen) if (m.form === 'watchman' && !m.away) lightsNow.push({ x: m.x + 5, y: m.y + 1, rx: 22, ry: 11, c: [128, 86, 26] });      // the lantern he was given
   for (const w of works) if (w.type === 'smithy' && w.form === 'built') { const k = 0.3 + 0.7 * (w.lit || 0); lightsNow.push({ x: w.x - w.ax + FORGE[0], y: w.y + 5, rx: 26, ry: 13, c: [170 * k, 84 * k, 18 * k] }); }      // the forge: banked low, until the smith comes in
   const lamp = sleigh.lamp();
@@ -3677,7 +3676,7 @@ const scene3 = {
   WW, WH, CELL, GW, GH, still, marketOn, stepCost,
   items: () => items, people: () => people, dogs: () => dogs, cats: () => cats, herd: () => herd, fox: () => fox,
   birds: () => birds, tits: () => tits, strings: () => strings, works: () => works, cabins: () => cabins, hills: () => hills, ponds: () => ponds,
-  others: () => [...wonders.entities(), ...sleigh.entities(), ...stock.entities(), ...stalls()],
+  visitors: wonders.entities, yard: stock.entities, team: sleigh.team, stalls,
   ground: { base: gndC, dust: dustC, wear: wearC }, groundStamp: () => groundStamp, sceneStamp: () => sceneStamp,
   groundWithoutHills: g => composeGround(g, false), hillAt, land, spec: t => SPEC[t],
   bake() { bakeTrails(6); bakeDusts(6); },

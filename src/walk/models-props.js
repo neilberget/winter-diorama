@@ -6,7 +6,7 @@
 // Each shape is one mesh of vertex-coloured boxes and balls, made once for its key and shared by every item that looks
 // the same. Only what changes by the hour (a lamp's glass, flames, embers, torches) is a mesh of its own, with a shared
 // material whose colour the update sets.
-import { THREE, DZ, VERTEX, parts, glowing, lambert, tex } from './kit.js';
+import { THREE, DZ, VERTEX, parts, glowing, lambert, tex, pixels } from './kit.js';
 import { flames, hillAt, HH, HILL_TORCH } from '../sprites.js';
 import { rng, hash2 } from '../util.js';
 
@@ -584,6 +584,116 @@ function hill(it) {
   return g;
 }
 
+/* ---------- small things in the square and the yard ---------- */
+function board(it) {
+  return shared(it.img, () => {
+    const b = parts(), pic = pixels(it.img);
+    for (const x of [-5,5]) {
+      b.box(x,0,0,1.35,11.5,1.6,'#795338').box(x,0,0,2.88,.77,2.86,SNOW);
+      for (const y of [5.74,10.36]) b.box(x,y,.81,.36,.34,.14,'#493937');
+    }
+    for (let j=0; j<4; j++) b.box(0,5.08+1.5*j,0,9,1.46,1,j%2 ? '#996841' : '#ab7d54');
+    b.box(0,11,0,12.57,1.15,2.51,'#563d31').box(0,12.14,0,12.83,.91,2.86,SNOW);
+    // Read the three possible pins straight off the board so a new notice
+    // or one taken down shows up with the same sheet in the same place.
+    for (const [x,y] of [[3,3],[6,2],[8,3]]) {
+      const pin = pic.at(x,y) === '#c2483c' ? x : x+1;
+      if (pic.at(pin,y) !== '#c2483c') continue;
+      const h = 10-y;
+      b.box(x-5.5,h,.61,1.95,3,.17,'#efe6da').box(x-5.5,h,.69,1.95,.5,.21,'#cfc4b2');
+      b.box(x-5.5,h+1.25,.72,1.27,.19,.08,'#ac8c75').box(pin-6,h+2.34,.81,.49,.49,.27,'#c2483c');
+    }
+    return b;
+  });
+}
+function bench() {
+  return shared('bench', () => {
+    const b = parts();
+    for (const x of [-5.57,5.57]) {
+      b.box(x,0,1,.9,6.1,.94,'#553d2e').box(x,0,-1.38,.9,2.15,.95,'#553d2e');
+      b.box(x,1.73,-.36,.95,.47,3.6,'#6f5340');
+    }
+    for (const z of [-1.76,-.55,.66]) b.box(0,2.16,z,13,.65,1.13,'#996d4e');
+    for (const y of [3.48,5]) b.box(0,y,1.11,13,1.19,.99,'#96704e');
+    b.box(0,6.17,1.11,13.21,.83,1.33,SNOW);
+    return b;
+  });
+}
+function stall(it) {
+  return shared(it.img, () => {
+    const b = parts(), pic = pixels(it.img);
+    for (const x of [-8,8]) for (const z of [-3,3]) b.box(x,0,z,.97,12.41,1.05,'#634332');
+    for (let i=0; i<10; i++) {
+      const x = i*2-9, c = pic.at(i*2,2);
+      for (const s of [-1,1]) {
+        b.box(x,12.53,s*4.8,2,5.93,.79,c,[-s*.96,0,0]);
+        b.box(x,11.29,s*4.78,1.99,1.36,.6,pic.at(i*2,5));
+      }
+    }
+    b.box(0,15.91,0,20.15,.78,2.09,SNOW);
+    b.box(0,1,1.13,16.1,4.05,3.63,'#805437').box(0,4,1.18,17,.44,3.99,'#52372b');
+    b.box(0,5,1.2,17.54,.86,4.63,'#ad8054');
+    // Five trays, stocked with the colours under this awning.
+    for (let i=0; i<5; i++) {
+      const x = (i-2)*3.18, col = pic.at(3+i*3,10);
+      b.box(x,5.85,1.21,3,.52,3.67,'#744530');
+      for (const z of [.39,1.96]) for (const dx of [-.66,.66]) b.box(x+dx,6.31,z,1.22,1+i%2*.8,1.31,col);
+      if (i%2) b.box(x,8.1,1.14,2,.45,1.63,'#efcf90');
+    }
+    return b;
+  });
+}
+function hay(it) {
+  return shared(it.img, () => {
+    const b = parts(), w = it.img.width;
+    for (let i=0; i<it.img.height; i++) {
+      const r = (w-i*2.25)/2;
+      b.drum(0,i*.78,0,r,r*.75,.82,{s:'#b9953f',t:'#d9b860'},9);
+      for (let j=0; j<8; j++) b.box(Math.sin(j*2.4)*r*.88,.28+i*.78,Math.cos(j*2.4)*r*.67,.38,.91,.96,
+        j%2 ? '#ecd589' : '#d9b860',[0,j,.65]);
+    }
+    return b;
+  });
+}
+
+// The ice and centre line lie in the ground. The bench, goals and flag follow
+// the current bank, including when a painted pond has changed shape.
+function pond(it) {
+  const ice = it.ice;
+  if (!ice || !['rink','hockey','fishing'].includes(it.form)) return null;
+  const g = new THREE.Group();
+  const seat = shared('rinkSeat', () => {
+    const b = parts().box(0,2,0,9,.81,2.6,{s:'#714832',t:'#ab7d54'});
+    for (const x of [-3.63,3.63]) b.box(x,-.41,0,.91,2.49,1.93,'#553d2e');
+    return b;
+  });
+  seat.position.set(ice.bench[0]-it.x,0,(ice.bench[1]+1-it.y)*DZ);
+  g.add(seat);
+  if (it.form === 'hockey' && ice.span) for (const side of [-1,1]) {
+    const goal = shared('goal', () => {
+      const b = parts(), red = '#b8483f', net = '#e4ecf7';
+      for (const z of [-7,7]) {
+        b.box(0,0,z,.69,5,.69,red).box(1.47,0,z,3.32,.36,.46,red);
+        b.box(2.91,0,z,.39,3.8,.43,red);
+        b.box(2.97,3.65,z,.42,3.27,.46,red,[0,0,1.2]);
+      }
+      b.box(0,4.91,0,.71,.66,14.66,red);
+      for (let z=-6; z<=6; z+=2) b.box(2.93,.22,z,.22,3.6,.22,net);
+      for (let y=.31; y<4; y+=1.13) b.box(2.93,y,0,.23,.21,14,net);
+      return b;
+    });
+    goal.rotation.y = side < 0 ? Math.PI : 0;
+    goal.position.set(side*ice.span,0,DZ);
+    g.add(goal);
+  }
+  if (it.form === 'fishing') {
+    const flag = shared('tipUp', () => parts().box(0,0,0,.55,4,.54,'#6f5340').box(.97,2.59,0,1.7,1.29,.33,'#d2483e'));
+    flag.position.set(ice.hole[0]+4-it.x,0,(ice.hole[1]+1-it.y)*DZ);
+    g.add(flag);
+  }
+  return g;
+}
+
 export const MODELS = {
-  rock, lantern, snowman: snowmanModel, well, feeder, woodpile, fire: fireModel, fort, gifts, hill
+  rock, lantern, snowman: snowmanModel, well, feeder, woodpile, fire: fireModel, fort, gifts, hill, pond, board, bench, stall, hay
 };

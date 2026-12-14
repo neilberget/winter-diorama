@@ -11,8 +11,8 @@
 // The numbers: a village can hold 240 pines and 80 oaks, so everything that can be shared is: a crown's geometry and
 // material are made once per sprite (and there are only a few dozen sprites), and a model is a group of meshes that
 // point at them. Lights are points, one Points object per tree, coloured from the set and twinkling after dark.
-import { THREE, tex, lambert, glowing, pixels, voxels } from './kit.js';
-import { look, lightSet, coniferProfile } from '../sprites.js';
+import { THREE, tex, lambert, glowing, pixels, voxels, parts } from './kit.js';
+import { look, lightSet, coniferProfile, BAUBLES } from '../sprites.js';
 import { evergreen } from './needles.js';
 import { strand, strandGeometry } from './lights.js';
 import { hash2, sprite } from '../util.js';
@@ -312,6 +312,7 @@ function conifer(it, img) {
     g.add(tips);
     g.userData.tips = tips;
   }
+  g.userData.tip = C.tipX;
   g.rotation.y = (hash2(it.seed, 5) - 0.5) * 0.6;       // each tree turned a little its own way
   return { g, C };
 }
@@ -539,14 +540,40 @@ const boxes = new Map();
 const boxG = (w, h, d) => { const k = w + ',' + h + ',' + d; let g = boxes.get(k); if (!g) { g = new THREE.BoxGeometry(w, h, d); g.translate(0, h / 2, 0); boxes.set(k, g); } return g; };
 // sprite (x, y) -> model x, height: the oak sheets are 23 x 30 with the trunk at x 11
 const OX = x => x - 11, OY = y => 30 - y;
-function swing(g, img) {
-  const P = pixels(img);
-  let y = 21; while (y > 8 && !P.at(16, y)) y--;
-  const rope = lambert('#bfae93');
-  // two ropes from the bough to a seat, hanging square to the tree, a little in front of it
-  g.add(box(1, OY(y) - OY(26), 1, rope, OX(16) + 0.5, OY(26), 1.5));
-  g.add(box(1, OY(y) - OY(26), 1, rope, OX(16) + 0.5, OY(26), 4.5));
-  g.add(box(3, 1, 5, lambert('#6f5340'), OX(16) + 0.5, OY(27), 3));
+function swing(g, img, loft) {
+  const P = pixels(img), wood = lambert('#6f5340'), rope = lambert('#c3af8b');
+  let y = 14; while (y > 8 && !P.at(16, y)) y--;
+  // Leave room under the bough for a grown-up in a woolly hat. At the
+  // treehouse the swing hangs from the beam under the edge of the deck.
+  const height = loft ? 14 : OY(y), length = height - 3, x = 6, z = 4.4;
+  if (!loft) {
+    g.add(box(7,.95,1.16,wood,3,height,.72));
+    g.add(box(7,.32,1.19,lambert('#eef4fb'),3,height+.95,.72));
+  }
+  g.add(box(1.12,1,8.5,wood,x,height-.48,z-.34));
+  const pivot = new THREE.Group(), seat = new THREE.Group();
+  pivot.position.set(x,height,z);
+  seat.position.y = -length;
+  seat.rotation.y = Math.PI/2;                   // always face out, even on the return stroke
+  g.add(pivot); pivot.add(seat);
+  for (const s of [-1,1]) {
+    const side = s*2.68;
+    pivot.add(box(.32,length,.32,rope,0,-length,side));
+    seat.add(box(.61,.36,.6,wood,side,0,0));
+    seat.add(box(6.05,.66,1.29,lambert(s>0 ? '#9f6746' : '#b78256'),0,-.66,s*.69));
+    g.add(box(1.27,1.15,.54,rope,x,height-.51,z+side));
+  }
+  // A moving plank would leave its shadow behind in the static shadow map.
+  pivot.traverse(m => { if (m.isMesh) m.userData.noShadow = true; });
+  g.userData.occupants = (it, spots) => {
+    // A claim includes the walk over. Only the seated rider drives the ropes.
+    // Use the very same stroke as swingRide, including its wind-up and coast.
+    const v = it.by, aboard = v?.swing != null && !v.hide;
+    seat.userData.stroke = aboard ? v.swing : 0;
+    pivot.rotation.z = Math.asin(4*seat.userData.stroke/length);
+    if (aboard) spots.set(v,seat);
+    if (loft && it.loft && !it.loft.hide) loft(it.loft,spots);
+  };
 }
 function owl(g) {
   const body = lambert('#8a7a6a'), eyes = [];
@@ -564,20 +591,33 @@ function nest(g) {
 }
 function treehouse(g) {
   const plank = lambert('#9a7a58'), dark = lambert('#7d6248'), snow = lambert('#f4f8fd');
-  g.add(box(12, 1, 12, lambert('#8a6a52'), OX(5) + 6, OY(16), 2));            // the floor
-  g.add(box(9, 5, 8, plank, OX(6) + 4.5, OY(15), 2));                          // board walls
-  for (const x of [8, 11]) g.add(box(1, 5, 0.4, dark, OX(x) + 0.5, OY(15), 6.1));
-  g.add(box(11, 1, 10, lambert('#4e3a2e'), OX(5) + 5.5, OY(11), 2));          // the roof, and its snow
-  g.add(box(11, 2, 10, snow, OX(5) + 5.5, OY(10), 2));
-  g.add(box(7, 1, 6, snow, OX(7) + 3.5, OY(8), 2));
-  const win = box(2, 2, 0.4, WIN_OFF, OX(9) + 1, OY(14), 6.1);
+  // The front of the platform is deep enough to stand outside the hut.
+  const floor = OY(15), edge = 10, ladderX = -3.5;
+  g.add(box(13,1,15,lambert('#8a6a52'),0,floor-1,edge-7.5));
+  g.add(box(9, 5, 8, plank, OX(6) + 4.5, floor, -.5));
+  for (const x of [8, 11]) g.add(box(1, 5, 0.4, dark, OX(x) + 0.5, floor, 3.6));
+  g.add(box(11, 1, 10, lambert('#4e3a2e'), OX(5) + 5.5, OY(11), -.5));
+  g.add(box(11, 2, 10, snow, OX(5) + 5.5, OY(10), -.5));
+  g.add(box(7, 1, 6, snow, OX(7) + 3.5, OY(8), -.5));
+  const win = box(2, 2, 0.4, WIN_OFF, OX(9) + 1, OY(14), 3.6);
   g.add(win);
-  // the ladder, leaning in front of the trunk
-  const rail = lambert('#8a6a52'), rung = lambert('#bfae93');
-  g.add(box(1, 13, 1, rail, OX(6) + 0.5, 0, 7)); g.add(box(1, 13, 1, lambert('#6f5340'), OX(8) + 0.5, 0, 7));
-  for (let ly = 18; ly < 30; ly += 3) g.add(box(3, 1, 1, rung, OX(6) + 1.5, OY(ly + 1), 7));
-  // the swing stays where it was
-  return win;
+  g.userData.update = (it, now) => { win.material = now.L > 0.3 ? WIN_ON : WIN_OFF; };
+  for (const s of [-1,1]) g.add(box(.73,floor+1,.84,dark,ladderX+s*1.91,0,edge));
+  for (let h=2;h<=floor;h+=2) g.add(box(4,.52,.72,plank,ladderX,h-.52,edge));
+  const spot = new THREE.Group();
+  g.add(spot);
+  return (v, spots) => {
+    if (!v.z && v.pose !== 'upback') return;             // on the way over
+    // Step up to the ladder, climb, then cross the lip onto the deck.
+    // Coming down runs the same path backwards. The map's loft is at z=17.
+    const u = v.z/17, cross = THREE.MathUtils.smoothstep(u,.77,1);
+    const h = floor*THREE.MathUtils.clamp((u-.15)/.62,0,1);
+    spot.position.set(ladderX+5.2*cross,h,edge+1.89-4.57*cross);
+    spot.rotation.y = Math.PI*(1-cross);
+    spot.userData.approach = 1-THREE.MathUtils.smoothstep(u,0,.15);
+    spot.userData.climb = u < 1 ? h : null;
+    spots.set(v,spot);
+  };
 }
 
 function oak(it) {
@@ -614,14 +654,57 @@ function oak(it) {
 // the later forms of an oak, at the places the 2D sheet has them
 function extras(g, it, base) {
   const form = it.form;
-  if (form === 'swing') swing(g, base);
+  if (form === 'swing' || form === 'treehouse') swing(g, base, form === 'treehouse' && treehouse(g));
   else if (form === 'nest') nest(g);
   else if (form === 'owl') { const eyes = owl(g); g.userData.update = (it, now) => { const m = now.dark > 0.5 ? EYE_ON : EYE_OFF; for (const e of eyes) e.material = m; }; }
-  else if (form === 'treehouse') { swing(g, base); const win = treehouse(g); g.userData.update = (it, now) => { win.material = now.L > 0.3 ? WIN_ON : WIN_OFF; }; }
   else if (form === 'carved') {
     const heart = lambert('#d9b48a');
     for (const [x, y] of [[10, 22], [12, 22], [10, 23], [11, 23], [12, 23], [11, 24]]) g.add(box(1, 1, 0.4, heart, OX(x) + 0.5, OY(y + 1), 1.2));
   }
 }
 
-export const MODELS = { pine, oak };
+// The midwinter fir is dressed a tier at a time from the foot up. Keep the
+// ornaments on the unlit tree too, and light the candle wicks on the night.
+const trimmings = new WeakMap();
+function yule(it) {
+  const base = look('yule','stood',0,0).img, { g, C } = conifer(it,base);
+  let set = trimmings.get(it.img);
+  if (!set) {
+    const b = parts(), lit = it.form === 'lit', lights = [];
+    b.drum(0,0,0,3.67,3.67,3.95,'#875d41').drum(0,3.69,0,3.86,3.86,.57,'#b68d5a');
+    for (const y of [.61,2.78]) b.drum(0,y,0,3.76,3.76,.42,'#4c3c37');
+    const count = it.form === 'stood' ? Math.max(0, Math.min(5, it.uses | 0)) : 6;
+    const tiers = C.parts[0].tiers;
+    for (let i=0; i<count; i++) {
+      const [top,bottom] = tiers[tiers.length-1-i], row = top+(bottom-top)*.55;
+      const r = C.parts[0].surface(row)+.44, n = Math.max(6,Math.round(r*2.4));
+      for (let j=0; j<n; j++) {
+        const a = i+j*2*Math.PI/n, x = Math.cos(a)*r, z = Math.sin(a)*r;
+        const y = base.height-row+.86*Math.sin(a*4);
+        if (j%3 === 0) {
+          b.box(x,y,z,.53,1.53,.53,'#efe6da');
+          if (lit) lights.push([x,y+1.78,z,'#ffe8a1']);
+        } else {
+          const c = BAUBLES[(j+i)%BAUBLES.length];
+          b.box(x,y-.62,z,1.23,1.26,1.23,c,[0,a,0]).box(x,y+.59,z,.53,.3,.53,'#d9b860');
+          if (lit) lights.push([x*1.1,y+.24,z*1.1,c]);
+        }
+      }
+    }
+    if (count === 6) {
+      const y = base.height+.69;
+      if (lit) lights.push([0,y,0,'#ffd98a',true]);
+      else {
+        b.box(0,y-2,0,1,4,1,'#ffd98a');
+        for (const a of [0,Math.PI/2]) b.box(0,y-.5,0,3.69,1,.84,'#efb747',[0,a,0]);
+      }
+    }
+    set = { geo: b.geometry(), lights: lit ? strandGeometry(lights) : null };
+    trimmings.set(it.img,set);
+  }
+  g.add(new THREE.Mesh(set.geo,VERTEXC));
+  if (set.lights) g.add(strand(set.lights));
+  return g;
+}
+
+export const MODELS = { pine, oak, yule };

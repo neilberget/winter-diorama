@@ -237,7 +237,7 @@ export function makeStock(G) {
       }
       return null;
     },
-    fodder(b, x, y) { b.hay = { ...BASE, x, y, n: 1, img: hayPic(2), ax: 5, ay: 4, shade: 4, hay: true }; for (const a of b.stock || []) { a.eats = null; a.goal = null; a.perch = a.up ? a.perch : null; } },
+    fodder(b, x, y) { b.hay = { ...BASE, type: 'hay', x, y, n: 1, img: hayPic(2), ax: 5, ay: 4, shade: 4, hay: true }; for (const a of b.stock || []) { a.eats = null; a.goal = null; a.perch = a.up ? a.perch : null; } },
     greet,
     // the pointer: whoever is under it answers
     poke(x, y) {

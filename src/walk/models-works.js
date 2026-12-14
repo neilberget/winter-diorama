@@ -1,6 +1,6 @@
 // What the village builds for itself, in three dimensions: the bell tower, the hall, the sauna, the barn, the four shops,
-// and the fountain in the middle of the square (its cobbles are in the ground already; its benches and stalls are drawn
-// by main.js). The pictures they are made from are workLook's, in src/works.js.
+// and the fountain in the middle of the square (its cobbles are in the ground already; its benches and stalls are in
+// models-props.js). The pictures they are made from are workLook's, in src/works.js.
 //
 // Each building is a box with a roof on it, and the 2D picture laid back onto it: the picture's front wall is the front
 // wall (and any windows, signs and bulbs in it are in the same places), its roof is the front slope's snow, its eaves are
@@ -10,8 +10,7 @@
 // piece of its own. Depth counts double here (kit.js), so a building whose shadow block is d deep is 2d deep.
 //
 // While a work is going up, the picture of it standing is a card at its front, and its side and back walls rise round it
-// load by load; before that, its plot is pegged out with what has been carried so far. The square shows its card until
-// it is done.
+// load by load; before that, its plot is pegged out with what has been carried so far.
 import { THREE, DZ, tex, lambert, pixels, parts } from './kit.js';
 import { doorway, eave, sash, trim, windowLight } from './joinery.js';
 import { mk, R, hash2 } from '../util.js';
@@ -528,9 +527,17 @@ function setBack(m) {
   out.userData.update = m.userData.update;
   return out;
 }
+function paving(it) {
+  const g = new THREE.Group(), n = Math.min(6, 1+(it.uses >> 1));
+  for (const x of [-13,13]) g.add(box(1,6,1,{ side: W2, py: W1 },x,0,0));
+  for (let i=0; i<n; i++) g.add(box(2.95,2.49,3,{ side: i%2 ? '#7f7f8a' : '#696974', py: '#b7bac6' },
+    -3+i%3*3+(i>2 ? 1 : 0),i>2 ? 2.5 : 0,0));
+  if (it.form === 'rising') g.add(box(3,2,2,'#5f5e68',7,0,0), box(1,9,1,W1,7,2,0));
+  return g;
+}
 function make(it) {
   if (!it.img) return null;
-  if (it.type === 'square') return it.form === 'built' ? BUILT.square(it) : null;
+  if (it.type === 'square') return it.form === 'built' ? BUILT.square(it) : paving(it);
   if (it.form === 'built') return setBack(BUILT[it.type](it));
   if (it.form === 'site') return site(it);
   if (it.form === 'rising') return setBack(rising(it));

@@ -278,13 +278,18 @@ export function makeIce(G) {
       d[o] = col[0]; d[o + 1] = col[1]; d[o + 2] = col[2]; d[o + 3] = 255;
     }
     g.putImageData(im, x0, y0);
-    // and what stands on it: drawn whole for every pond, since a rectangle may have wiped a part of any of them
+  }
+  // Add the furnishings when composing the ground. Walk stands its own models here,
+  // so only the markings and the hole itself belong in both views.
+  function draw(g, flat) {
+    bake();
+    g.drawImage(cv, 0, 0);
     for (const p of G.ponds()) {
       const I = p.ice;
       if (!I || p.dead) continue;
-      if (KEPT[p.form]) { const [bx, by] = I.bench; R(g, bx - 4, by, 9, 1, '#8a6a52'); R(g, bx - 4, by + 1, 1, 2, '#553d2e'); R(g, bx + 4, by + 1, 1, 2, '#553d2e'); }
+      if (flat && KEPT[p.form]) { const [bx, by] = I.bench; R(g, bx - 4, by, 9, 1, '#8a6a52'); R(g, bx - 4, by + 1, 1, 2, '#553d2e'); R(g, bx + 4, by + 1, 1, 2, '#553d2e'); }
       if (p.form === 'hockey' && I.span) {                 // a goal at either end: two posts, a bar and a bit of net, and a line across the middle
-        for (const s of [-1, 1]) {
+        if (flat) for (const s of [-1, 1]) {
           const x = p.x + s * I.span, y = p.y + 1;
           R(g, x, y - 4, 1, 8, '#b8483f'); R(g, x + s, y - 4, 2, 1, '#b8483f'); R(g, x + s, y + 3, 2, 1, '#b8483f');
           for (let j = -3; j < 3; j++) R(g, x + s * (1 + ((j + 4) % 2)), y + j, 1, 1, '#eef4fb');
@@ -293,7 +298,9 @@ export function makeIce(G) {
       }
       if (p.form === 'fishing') {                          // a hole cut through the ice, with a tip-up flag beside it
         const [hx, hy] = I.hole;
-        R(g, hx, hy, 4, 3, '#dbe7f5'); R(g, hx + 1, hy + 1, 2, 1, '#22324f'); R(g, hx + 4, hy - 2, 1, 3, '#6f5340'); R(g, hx + 5, hy - 2, 1, 1, '#d2483e');
+        R(g, hx, hy, 4, 3, '#dbe7f5'); R(g, hx + 1, hy + 1, 2, 1, '#22324f');
+        if (!flat) continue;
+        R(g, hx + 4, hy - 2, 1, 3, '#6f5340'); R(g, hx + 5, hy - 2, 1, 1, '#d2483e');
       }
     }
   }
@@ -321,5 +328,5 @@ export function makeIce(G) {
     mark(0, 0, WW - 1, WH - 1);
   }
 
-  return { F, GW, GH, PC, canvas: cv, cells: () => n, at, pondAt, depth, lean, paint, stamp, clear, sync, bank, gap, touch, bake, keep, restore };
+  return { F, GW, GH, PC, draw, cells: () => n, at, pondAt, depth, lean, paint, stamp, clear, sync, bank, gap, touch, keep, restore };
 }

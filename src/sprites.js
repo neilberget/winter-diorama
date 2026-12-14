@@ -354,19 +354,29 @@ export function person(who, kid, pose, f, dir, carry, trade) {
 }
 
 /* ---------- dogs and deer ---------- */
+// Walk reads the same frame as the view from above, including brief poses like a peck or a step.
+// Keep that information with the cached picture, so neither view has to infer it from the other's pixels.
+const animals = new Map(), frames = new WeakMap();
+export const animalFrame = img => frames.get(img);
+function animal(type, n, pose, dir, draw) {
+  const key = type + ':' + n + ':' + pose, id = key + ':' + dir;
+  if (!animals.has(id)) {
+    const c = draw(), img = dir < 0 ? flip(c) : c;
+    animals.set(id, img);
+    frames.set(img, { key, type, n, pose, dir });
+  }
+  return animals.get(id);
+}
+
 const DOGS = [['#8a6a4a', '#6d5238', '#e9dcc6'], ['#3a3640', '#2a2730', '#e9e4da'], ['#c79a58', '#a67d42', '#f0e2c4'], ['#8d8d96', '#6d6d78', '#eef0f4']];
-const dogCache = new Map();
 export function dog(kind, pose, dir) {
-  const key = kind + pose + dir;
-  if (dogCache.has(key)) return dogCache.get(key);
-  const [d, D, w] = DOGS[kind % DOGS.length], rows = {
-    walk0: ['......D..', 't....ddd.', 'tddddddwk', '.ddddww..', '.d.D.d.D.'], walk1: ['......D..', 't....ddd.', '.tdddddwk', '.ddddww..', '..dD.dD..'],
-    sit: ['....D..', '...ddd.', '...ddwk', 't.dddw.', '.tddw..', '..d.d..'], nap: ['.........', '..dddd...', '.ddddddD.', 'tdddDwwk.']
-  }[pose];
-  let c = sprite(rows, { d, D, w, t: D, k: '#1c1a20' });
-  if (dir < 0) c = flip(c);
-  dogCache.set(key, c);
-  return c;
+  return animal('dog', kind, pose, dir, () => {
+    const [d, D, w] = DOGS[kind % DOGS.length], rows = {
+      walk0: ['......D..', 't....ddd.', 'tddddddwk', '.ddddww..', '.d.D.d.D.'], walk1: ['......D..', 't....ddd.', '.tdddddwk', '.ddddww..', '..dD.dD..'],
+      sit: ['....D..', '...ddd.', '...ddwk', 't.dddw.', '.tddw..', '..d.d..'], nap: ['.........', '..dddd...', '.ddddddD.', 'tdddDwwk.']
+    }[pose];
+    return sprite(rows, { d, D, w, t: D, k: '#1c1a20' });
+  });
 }
 const DEER = { b: '#8f6f54', B: '#5f4838', w: '#e6dccb', l: '#b08e6e', e: '#6f5340', k: '#2a211d', a: '#cdbfa4' };
 const deerRows = {
@@ -374,19 +384,16 @@ const deerRows = {
   step: ['..........e...', '..........bbe.', '..........bbbk', '..........bb..', '..bbbbbbbbbb..', 'wbblbblbbbb...', '.bbbblbbbb....', '.bwwwwwwbb....', '..bb....bb....', '..BB....BB....'],
   graze: ['..............', '..............', '..............', '..............', '..bbbbbbbbb...', 'wbblbblbbbbb..', '.bbbblbbbbbbb.', '.bwwwwwwb.bbe.', '.b.b...b.bbbb.', '.B.B...B.B..k.']
 };
-const deerCache = new Map();
 export function deer(stag, pose, dir) {
-  const key = stag + pose + dir;
-  if (deerCache.has(key)) return deerCache.get(key);
-  const c0 = sprite(deerRows[pose], DEER), c = mk(16, 14), g = c.getContext('2d');
-  g.drawImage(c0, 1, 4);
-  if (stag) {
-    if (pose === 'graze') { R(g, 13, 8, 1, 2, DEER.a); R(g, 14, 9, 1, 1, DEER.a); }
-    else { R(g, 11, 1, 1, 3, DEER.a); R(g, 13, 2, 1, 2, DEER.a); R(g, 10, 1, 1, 1, DEER.a); R(g, 14, 1, 1, 2, DEER.a); R(g, 12, 2, 1, 1, DEER.a); }
-  }
-  const out = dir < 0 ? flip(c) : c;
-  deerCache.set(key, out);
-  return out;
+  return animal('deer', stag, pose, dir, () => {
+    const c0 = sprite(deerRows[pose], DEER), c = mk(16, 14), g = c.getContext('2d');
+    g.drawImage(c0, 1, 4);
+    if (stag) {
+      if (pose === 'graze') { R(g, 13, 8, 1, 2, DEER.a); R(g, 14, 9, 1, 1, DEER.a); }
+      else { R(g, 11, 1, 1, 3, DEER.a); R(g, 13, 2, 1, 2, DEER.a); R(g, 10, 1, 1, 1, DEER.a); R(g, 14, 1, 1, 2, DEER.a); R(g, 12, 2, 1, 1, DEER.a); }
+    }
+    return c;
+  });
 }
 
 /* ---------- cats, a hare, a squirrel, and something larger ---------- */
@@ -398,14 +405,14 @@ export function cat(kind, pose, dir) {
     walk0: ['t.......', 't....c.c', '.t...ccc', '.ccccccc', '.cCcCcc.', '.c..c.c.'], walk1: ['.t......', 't....c.c', 't....ccc', '.ccccccc', '.cCcCcc.', '..cc.c..'],
     sit: ['c.c...', 'ccc...', 'ccc...', '.ccc..', '.cCcc.', '.c.cct'], loaf: ['.....c.c', '.ccccccc', 'ccCcCccc', 'tccccccc']
   }[pose];
-  return oneOf('cat' + kind + pose, dir, () => sprite(rows, { c, C, t: C }));
+  return animal('cat', kind, pose, dir, () => sprite(rows, { c, C, t: C }));
 }
-export const hare = (pose, dir) => oneOf('hare' + pose, dir, () => sprite({
+export const hare = (pose, dir) => animal('hare', 0, pose, dir, () => sprite({
   sit: ['...k.k', '...w.w', '...www', '.wwwwe', 'wwwwww', 'WwwWw.'], run: ['....kk.', '...ww..', 'wwwwwww', 'wwwwwe.', 'W....W.']
 }[pose], { w: '#f3f6fb', W: '#c3d0e4', k: '#4a4650', e: '#3a3038' }));
-export const squirrel = (f, dir) => oneOf('sq' + f, dir, () => sprite(f ? ['rr.....', 'rRr..r.', '.rrrrrk', '..r..r.'] : ['.rr....', 'rRr..r.', '.rrrrrk', '.r..r..'], { r: '#a8623a', R: '#7d4528', k: '#2a1c18' }));
+export const squirrel = (f, dir) => animal('squirrel', 0, f, dir, () => sprite(f ? ['rr.....', 'rRr..r.', '.rrrrrk', '..r..r.'] : ['.rr....', 'rRr..r.', '.rrrrrk', '.r..r..'], { r: '#a8623a', R: '#7d4528', k: '#2a1c18' }));
 const BEAR = { b: '#5f4636', B: '#463226', l: '#77594a', m: '#a98a6c', k: '#1c1512' };
-export const bear = (pose, dir) => oneOf('bear' + pose, dir, () => sprite({
+export const bear = (pose, dir) => animal('bear', 0, pose, dir, () => sprite({
   walk0: ['...............b.b..', '....bbbbbb....bbbbb.', '..bbllllbbbbbbbbkbb.', '.bblllbbbbbbbbbbbbmm', '.bbbbbbbbbbbbbbbbbmk', '.bbbbbbbbbbbbbbbbb..', '.bbbbbbbbbbbbbb.....', '.bBBbbbbbBBbbb......', '.bB.bb...bB.bb......', '.BB.BB...BB.BB......'],
   walk1: ['...............b.b..', '....bbbbbb....bbbbb.', '..bbllllbbbbbbbbkbb.', '.bblllbbbbbbbbbbbbmm', '.bbbbbbbbbbbbbbbbbmk', '.bbbbbbbbbbbbbbbbb..', '.bbbbbbbbbbbbbb.....', '.bbbBBbbbbbBBb......', '..bbBb....bBbb......', '..BBB......BBB......'],
   soak: ['..b..b..', '.bbbbbb.', '.bkbbkb.', '.bbmmbb.', '.bbkkbb.', 'lbbmmbbl', 'wWWWWWWw'],
@@ -446,7 +453,7 @@ const COCK = {
 };
 const FEATHERS = [['#b0602f', '#8a4724', '#2f4a3c'], ['#a9683a', '#845029', '#845029'], ['#efe7d6', '#c9bea6', '#c9bea6']];
 export function stock(kind, n, pose, dir) {
-  return oneOf('stock' + kind + n + pose, dir, () => {
+  return animal(kind, n, pose, dir, () => {
     const body = (S, pal) => sprite(S[pose === 'eat' ? 'down' : 'up'].concat(S[pose]), pal);
     if (kind === 'sheep') { const [w, W, k] = WOOL[n % WOOL.length]; return body(SHEEP, { w, W, k }); }
     if (kind === 'goat') return body(GOAT, { g: '#d2b07a', G: '#a98552', h: '#efe6d2', b: '#efe6d2', t: '#a98552', k: '#33282a' });
@@ -462,8 +469,6 @@ export const hay = k => oneOf('hay' + k, 1, () => sprite([
 ][k], { y: '#d9b860', Y: '#b9953f', l: '#ecd589' }));
 // A sled, seen from the side, and the rope goes on when it is drawn.
 export const sled = dir => oneOf('sled', dir, () => sprite(['.........r', 'bbbbbbbb.r', '.b....b.r.', 'rrrrrrrrr.'], { b: '#b08a68', r: '#a8443f' }));
-// and from one end, as whoever is walking in 3D sees their own when it is going straight away from them
-export const sledEnd = () => oneOf('sledEnd', 1, () => sprite(['bbbbbbb', 'r.....r'], { b: '#b08a68', r: '#a8443f' }));
 // A ball of snow r pixels in radius, lit from the upper left: what somebody out walking rolls up for a snowman.
 export const snowBall = r => oneOf('ball' + r, 1, () => {
   const n = r * 2 + 1, c = mk(n, n), g = c.getContext('2d');
@@ -486,7 +491,7 @@ const HLEGS = {
   trot0: ['...bB......bB......', '..b..B.....b..B....', '.b....B...b....B...', '.k....k...k....k...'],
   trot1: ['...bB......bB......', '....bB.....bB......', '....Bb.....Bb......', '....kk.....kk......']
 };
-export const horse = (coat, pose, dir) => oneOf('horse' + coat + pose, dir, () => {
+export const horse = (coat, pose, dir) => animal('horse', coat, pose, dir, () => {
   const [b, B, m] = COATS[coat % COATS.length];
   return sprite(HORSE.concat(HLEGS[pose]), { b, B, m, t: m, e: B, k: '#1c1a20', n: '#3a2a26', c: '#a8443f', g: '#e0b85a', h: '#3a2f2a' });
 });
@@ -534,6 +539,9 @@ const FOX = sprite([
 ], { o: '#c8703a', O: '#9c5230', w: '#efe6da', W: '#efe6da', k: '#3a2a26' });
 export const FOXI = [FOX, flip(FOX)];                   // facing right, facing left
 
+FOXI.forEach((img, i) => frames.set(img, { type: 'fox', dir: i ? -1 : 1, key: 'fox' }));
+export { DOGS, CATS, DEER, BEAR, WOOL, FEATHERS, COATS };
+
 const BP = { r: '#b8403c', o: '#d9823f' };
 const sit = sprite(['.r.', 'rro', 'rr.'], BP);
 export const BIRD = {
@@ -546,6 +554,11 @@ export const BIRD = {
 const TP = { k: '#262a36', w: '#f1f4f8', y: '#e3c552', b: '#6c84a6' };
 const tsit = sprite(['.kk', 'bwy', 'by.'], TP), tpeck = sprite(['...', 'bb.', 'bykw'], TP);
 export const TIT = { sit: [tsit, flip(tsit)], peck: [tpeck, flip(tpeck)], up: sprite(['b.b', '.y.'], TP), down: sprite(['.k.', 'byb'], TP) };
+for (const [type, set] of [['cardinal', BIRD], ['tit', TIT]]) {
+  for (const [pose, pics] of Object.entries(set)) {
+    for (const img of [pics].flat()) frames.set(img, { type, pose, key: type + pose });
+  }
+}
 
 /* ---------- ponds: an uneven sheet of ice, drawn flat into the ground ---------- */
 export const PRX = 38, PRY = 19, PW = 100, PH = 52;
@@ -798,12 +811,13 @@ function branchLights(img, seed, set) {
 // The midwinter tree: a fir cut for the purpose and stood in a tub. `k` is how much has been hung on it, 0 to 6, from
 // the ground up as far as an arm will reach and then to the top; `lit` is the night itself, with every candle alight
 // and the star on top of it shining.
-const BAUBLES = ['#d8453a', '#f0c04e', '#e8eefc', '#d8453a', '#6fb7ff', '#f0c04e'];
+export const BAUBLES = ['#d8453a', '#f0c04e', '#e8eefc', '#d8453a', '#6fb7ff', '#f0c04e'];
 const dim = c => '#' + [1, 3, 5].map(i => Math.round(parseInt(c.slice(i, i + 2), 16) * 0.62).toString(16).padStart(2, '0')).join('');
 function yuleTree(k, lit) {
   const fir = memo('yulefir', () => makeConifer(431, 40, 5, { greens: FIR, wide: 0.21, snow: -0.22 }));
   const w = fir.width, h = fir.height + 1, img = mk(w, h), g = img.getContext('2d'), cx = w >> 1, glow = [];
   g.drawImage(fir, 0, 0);
+  conifers.set(img, conifers.get(fir));
   R(g, cx - 3, h - 4, 7, 4, '#8a6a52'); R(g, cx - 3, h - 4, 7, 1, '#a58a6c'); R(g, cx + 2, h - 3, 2, 3, '#5e4636'); R(g, cx - 3, h - 2, 7, 1, '#6f5340');      // the tub, hooped
   const d = fir.getContext('2d').getImageData(0, 0, w, fir.height).data, solid = (x, y) => x >= 0 && x < w && y >= 0 && y < fir.height && d[(y * w + x) * 4 + 3] > 0;
   const from = fir.height - 5 - (fir.height - 9) * k / 6;      // everything below this is dressed

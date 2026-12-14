@@ -18,9 +18,9 @@ const TOUCHES = { cabin: 'Knock', hall: 'Knock', sauna: 'Knock', bakery: 'Knock'
 export function makeWalker(G, { DZ, ground }) {
   const me = { who: 5, kid: true, x: 0, y: 0, dir: 1, pose: 'front', frame: 2, img: null, ax: 8, ay: 15, z: 0, held: null, walker: true,
     imgF: null, small: true, sh: true, box: null, born: -9, name: 'You', doing: 'out for a walk', tow: null, sled: null, prop: null };
-  let goal = null, vx = 0, vy = 0, yawNow = 0, now = 0;
+  let goal = null, vx = 0, vy = 0, now = 0;
   const face = { x: 0, y: 1 };                           // the way they are facing, on the 3D ground
-  let ride = null;                                       // on the sled, going down: { hl, vx, vz, air, up, peak, slow, t, end }
+  let ride = null;                                       // on the sled, going down: { hl, vx, vz, air, up, peak, slow, t }
   let ball = null;                                       // a ball of snow being rolled: { x, y, s (its radius), r (as the view from above draws it) }
   let pile = null;                                       // a snowman begun, and how many of its three balls are on
   let busy = null;                                       // a moment in which nothing else can be done: a shovelful, a pat, a cheer, a spill
@@ -32,8 +32,6 @@ export function makeWalker(G, { DZ, ground }) {
   // how high the ground is, and which hill that is
   const high = (x, y) => { let h = 0; for (const p of G.hills()) h = Math.max(h, G.hillAt(x - p.x, y - p.y)); return h; };
   const hillBy = (x, y, r) => G.hills().find(p => Math.hypot((x - p.x) / 36, (y - p.y) / 20) < r) || null;
-  // how something heading (gx, gz) on the ground looks from where the camera is: going away from it, and to its right
-  const seen = (gx, gz) => ({ away: -gx * Math.sin(yawNow) - gz * Math.cos(yawNow), right: gx * Math.cos(yawNow) - gz * Math.sin(yawNow) });
   const ahead = d => [me.x + face.x * d, me.y + face.y * d / DZ];
 
   function step(dx, dy) {
@@ -68,10 +66,10 @@ export function makeWalker(G, { DZ, ground }) {
     }
     nextStep -= d;
     me.frame = foot < 0 ? 1 : 0;
+    me.stride = foot * Math.cos(Math.PI * Math.min(1,nextStep/stride));
   }
   const draw = () => { me.img = G.person(me.who, me.kid, me.pose, me.frame, me.dir, me.held); };
-  // a pose the 3D view is to show as it is given (it turns walkers to face the way they go, but knows nothing of these)
-  function strike(name, f, dir) { me.pose = name; me.frame = f; if (dir) me.dir = dir; me.asIs = true; }
+  function strike(name, f, dir) { me.pose = name; me.frame = f; if (dir) me.dir = dir; }
 
   /* ---------- the sled ---------- */
   // On a hill there is a sled on a rope behind you, as there is behind any child who sets out for one. It stays until
@@ -88,7 +86,7 @@ export function makeWalker(G, { DZ, ground }) {
   }
   function push() {
     const hl = me.tow.hl;
-    ride = { hl, vx: face.x * 15, vz: face.y * 15, air: 0, up: 0, peak: 0, slow: 0, t: 0, end: false, dir: 1 };
+    ride = { hl, vx: face.x * 15, vz: face.y * 15, air: 0, up: 0, peak: 0, slow: 0, t: 0 };
     me.tow = null; goal = null;
     hl.gate = G.clock() + 1.4;                             // (the village's children wait their turn behind you)
     G.Snd.swish(G.pan(me.x));
@@ -120,22 +118,17 @@ export function makeWalker(G, { DZ, ground }) {
       if (r.air <= 0) { r.air = 0; r.up = 0; G.burst(me.x, me.y, 5); G.Snd.plop(G.pan(me.x)); }
     } else if (sp > 18 && Math.random() < dt * 20) G.burst(me.x - r.vx / sp * 3, me.y - r.vz / sp * 1.5, 1);
     if (!onHill && !r.air) G.runners(me, ox, oy);
-    // seen from the side it is the sled the village has; going straight away from you or coming at you, it is seen end on
-    if (sp > 3) {
-      const s = seen(r.vx, r.vz), a = Math.abs(s.away), b = Math.abs(s.right);
-      if (a > b * (r.end ? 0.8 : 1.3)) { r.end = true; r.back = s.away > 0; } else { r.end = false; r.dir = s.right < 0 ? -1 : 1; }
-      face.x = r.vx / sp; face.y = r.vz / sp;
-    }
-    if (r.air > 2) strike('up', 0); else if (r.end && r.back) strike('back', 2); else strike('sit', 0, r.end ? 1 : r.dir);
-    me.z = (r.end ? 1 : 2) + r.air;                        // sat on it: its side is four pixels high, its end two
-    me.sled = { dir: r.dir, end: r.end, lift: r.air, hl: r.hl };      // (`hl`: a child who was waiting at the top goes when you do)
+    if (sp > 3) { face.x = r.vx / sp; face.y = r.vz / sp; }
+    strike(r.air > 2 ? 'up' : 'sit', 0, face.x < 0 ? -1 : 1);
+    me.z = 2 + r.air;
+    me.sled = { dir: me.dir, fx: face.x, fz: face.y, lift: r.air, hl: r.hl };      // a waiting child goes when you do
     api.moving = sp > 1;
     r.slow = sp < 5 && Math.hypot(gx, gz) < 0.12 ? r.slow + dt : 0;
     if (r.slow > 0.3 || r.t > 30) alight();
   }
   function alight(spilt) {
     const r = ride;
-    ride = null; me.sled = null; me.z = 0; me.asIs = false; me.pose = 'front'; me.frame = 2;
+    ride = null; me.sled = null; me.z = 0; me.pose = 'front'; me.frame = 2;
     me.tow = { x: me.x, y: me.y, dir: 1, hl: r.hl };
     if (r.peak > 32 && !r.hl.dead) {
       G.ran(r.hl);
@@ -215,8 +208,7 @@ export function makeWalker(G, { DZ, ground }) {
     const b = busy;
     b.t += dt;
     if (b.kind === 'scoop') {
-      const s = seen(face.x, face.y), dir = s.right < -0.2 ? -1 : 1;
-      strike('scoop', b.done ? 1 : 0, dir);
+      strike('scoop', b.done ? 1 : 0, face.x < 0 ? -1 : 1);
       me.held = null;
       if (!b.done && b.t > 0.5) {
         b.done = true;
@@ -226,10 +218,10 @@ export function makeWalker(G, { DZ, ground }) {
         shovel = now + 6;
         if (n > 0) G.helped(me);
       }
-    } else if (b.kind === 'pat') strike('bend', 0, seen(face.x, face.y).right < 0 ? -1 : 1);
+    } else if (b.kind === 'pat') strike('bend', 0, face.x < 0 ? -1 : 1);
     else if (b.kind === 'cheer') strike('up', 0);
     else if (b.kind === 'spill') strike('lie', 0);
-    if (b.t >= b.len) { busy = null; me.asIs = false; me.pose = 'front'; me.frame = 2; }
+    if (b.t >= b.len) { busy = null; me.pose = 'front'; me.frame = 2; }
   }
 
   // Whoever, or whatever, stands just in front, and where on the picture from above a touch would find it: somebody
@@ -262,7 +254,7 @@ export function makeWalker(G, { DZ, ground }) {
   }
 
   const api = {
-    me,
+    me, face,
     get x() { return me.x; }, get y() { return me.y; },
     moving: false, ahead: null,
     arrive(view) { api.put(view.x, view.y + 20); },
@@ -321,14 +313,14 @@ export function makeWalker(G, { DZ, ground }) {
     leave() {
       if (ride) { ride = null; me.sled = null; }
       if (ball) ball = null;
-      busy = null; goal = null; me.tow = null; me.prop = null; me.z = 0; me.asIs = false; me.held = null;
+      busy = null; goal = null; me.tow = null; me.prop = null; me.z = 0; me.held = null;
       me.pose = 'front'; me.frame = 2; draw();
     },
     update(dt, keys, yaw) {
-      yawNow = yaw; now += dt;
+      now += dt;
       // A snowman can be finished, or a tree grow, where someone stood.
       if (solid(me.x, me.y)) [me.x, me.y] = free(me.x, me.y);
-      me.asIs = false; me.prop = null;
+      me.prop = null; me.stride = null;
       if (pile && G.items().some(it => !it.flat && Math.abs(it.x - pile.x) < 5 && Math.abs(it.y - pile.y) < 3)) { pile.dead = true; pile = null; }      // something has been put where it stood
       // a snowman begun: a child who is about comes over to see (asked for now and then, until one is free to)
       if (pile && !pile.helper && now - hatAsked > 2.5) { hatAsked = now; G.wantHat(pile); }
