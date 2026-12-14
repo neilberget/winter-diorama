@@ -122,4 +122,4 @@ All sound is synthesised in the browser with Web Audio; there are no audio files
 - `docs/village.png`: the picture above
 - `legacy/artifact-v2.html`: the earlier single-file diorama, kept for reference
 
-`CLAUDE.md` has the working notes: how the code fits together, how to check a change, and how to add a new item or form.
+`CLAUDE.md` is the index to the working notes in `docs/dev/`: how the code fits together, how to check a change, and how to add a new item or form.

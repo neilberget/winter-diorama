@@ -2,7 +2,7 @@
 
 Where the diorama could go next. The list was started from a review on 2026-12-09 (the code, the working notes, a fresh `npm run doings` and the four-hour Watch stills; not played by hand) and a second pass the same day was folded into it. The sounds and music were not part of either review: the owner has heard them and they are great as they are.
 
-The first ideas from somebody who had played it came the same day. The owner's niece went walking in a village ("I love it love it") and asked for four things to do down there: a few words with the people she met, helping to shovel, building a snowman, and sledding. They are in 25, and marked as asked for. All four were built the same day (see "Things to do out walking" in `CLAUDE.md`, and `npm run outing`); what is still on this list from them is said under each.
+The first ideas from somebody who had played it came the same day. The owner's niece went walking in a village ("I love it love it") and asked for four things to do down there: a few words with the people she met, helping to shovel, building a snowman, and sledding. They are in 25, and marked as asked for. All four were built the same day (see "Things to do out walking" in `docs/dev/open-questions.md`, and `npm run outing`); what is still on this list from them is said under each.
 
 The owner added three more on 2026-12-10: a more organic Watch, ponds you paint, and ground with a shape. They are 30 to 32, under "Asked for by the owner".
 
@@ -15,17 +15,17 @@ The owner added three more on 2026-12-10: a more organic Watch, ponds you paint,
 
 ## The list
 
-The first half of 13 (the count of days, the tree, the lantern procession, and a show ending on it) was built on 2026-12-09 as well: see "Midwinter" in `CLAUDE.md`, and `npm run midwinter`. Still on this list from it: a tradition of each village's own (the lantern skate, the candles in ice), and carrying a lantern yourself in Walk.
+The first half of 13 (the count of days, the tree, the lantern procession, and a show ending on it) was built on 2026-12-09 as well: see "Midwinter" in `docs/dev/village-builds.md`, and `npm run midwinter`. Still on this list from it: a tradition of each village's own (the lantern skate, the candles in ice), and carrying a lantern yourself in Walk.
 
 4 and 5 were built on 2026-12-10, as one round about the village noticing what you do.
 
-9, and the history line from 8, were built the same day (see "The diary" in `CLAUDE.md`, and `npm run diary`). Still on this list from them is said under each.
+9, and the history line from 8, were built the same day (see "The diary" in `docs/dev/player.md`, and `npm run diary`). Still on this list from them is said under each.
 
-32 was built the same day as well, the last of that day's rounds (see "The lie of the land" in `CLAUDE.md`, `src/land.js`, and `npm run land`). Still on this list from it is said under it.
+32 was built the same day as well, the last of that day's rounds (see "The lie of the land" in `docs/dev/ice-and-land.md`, `src/land.js`, and `npm run land`). Still on this list from it is said under it.
 
-17 and 19 were built the same day too, with what was left of the niece's four in 25: the child who asks you along to the hill, riding down beside another child, and the child who brings the hat (see "Someone is being looked for", "A hard frost" and "Company out walking" in `CLAUDE.md`, `npm run bydark`, and `npm run outing`). Still on this list from them is said under each.
+17 and 19 were built the same day too, with what was left of the niece's four in 25: the child who asks you along to the hill, riding down beside another child, and the child who brings the hat (see "Someone is being looked for", "A hard frost" in `docs/dev/villagers.md`, "Company out walking" in `docs/dev/walk-3d.md`, `npm run bydark`, and `npm run outing`). Still on this list from them is said under each.
 
-Marked **first** are the four chosen to start with. All four were built on 2026-12-09 (see "The notice board", "Callings" and "A show" in `CLAUDE.md`, and `npm run board`). Of them, still on this list: the later sentences of the callings idea (only the baker has a habit so far, and nothing shows on a house), and something moving before the first pine.
+Marked **first** are the four chosen to start with. All four were built on 2026-12-09 (see "The notice board", "Callings" in `docs/dev/village-builds.md` and "A show" in `docs/dev/watch-and-show.md`, and `npm run board`). Of them, still on this list: the later sentences of the callings idea (only the baker has a habit so far, and nothing shows on a house), and something moving before the first pine.
 
 ### A lighter kind of say for the player
 
@@ -35,7 +35,7 @@ Marked **first** are the four chosen to start with. All four were built on 2026-
 4. **They saw the lights.** Hang a string on the hall and a child stops on the way past, looking up. That evening someone says, once, who must have done it. While you are watching, the view can hold on that pause.
 5. **Lend a hand.** A street lamp still dark at dusk can be lit by you, and a bird table that nobody filled can be filled. The lamplighter may come round the corner and find it done. When there is nothing left to spend snowflakes on, the line along the bottom can name the day: "The well is frozen." "The mill has a sack out."
 
-    Both built on 2026-12-10 (see "They saw the lights" and "Lending a hand" in `CLAUDE.md`, and `npm run hand`). Still to do from them: nothing in 4; in 5, the mill's sack, which waits for 10.
+    Both built on 2026-12-10 (see "They saw the lights" and "Lending a hand" in `docs/dev/player.md`, and `npm run hand`). Still to do from them: nothing in 4; in 5, the mill's sack, which waits for 10.
 6. **The name in the letter.** The box holds a letter, and the name on it is nobody who lives here. The next time the sleigh stops, someone asks after that name and rides on. The evening the music box is dug up, the carollers sing its tune, and the night after they are back to the old one.
 
 ### Make the people someone
