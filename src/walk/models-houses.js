@@ -18,12 +18,12 @@
 // wall stands at Z 0, and a point at height Y and depth Z shows in 2D at row 66 + Z / 2 - Y.
 //
 // Made once for each look (design, colourway, form, what stands by the wall, lights) and shared; each house only has
-// its own window glass (its lamps go on and off room by room, as in 2D), its own bulbs (they twinkle) and, on a mill,
-// its own sails.
+// its own window glass (its lamps go on and off room by room, as in 2D) and, on a mill, its own sails.
 import { THREE, lambert, tex, pixels, parts } from './kit.js';
+import { strand, strandGeometry } from './lights.js';
 import { doorway, eave, sash, trim, windowLight } from './joinery.js';
 import { house, STYLES, LIGHT_SETS, bulbs, sails, SAIL_N, SAIL_R, slope, stones, windowAt, panes as glass, AX, AY, HW, HH } from '../cabins.js';
-import { mk, R, hash2 } from '../util.js';
+import { mk, R, hash2, rng } from '../util.js';
 
 const SRGB = THREE.SRGBColorSpace;
 const IW = HW + 14, IH = HH;                               // the sheet every house is drawn on
@@ -134,7 +134,7 @@ function front(D, style, seed, form, which) {
     const g = c.getContext('2d');
     g.drawImage(H.img, 0, 0);
     if (which === 'C' && D.clean) D.clean(g, H.img, tint);
-    if (lived) wreath(g, D.wreath[0], D.wreath[1]);
+    if (lived && STYLES[style] !== 'cottage') wreath(g, D.wreath[0], D.wreath[1]);
     if (form === 'lodge') antlers(g, H.doorAt);
     fronts.set(key, dilate(c));
   }
@@ -177,6 +177,26 @@ function snowPic(w, h, seed) {
   if (!c) { c = mk(w, h); slope(c.getContext('2d'), 0, 0, w, h, seed, w * 3); snows.set(key, c); }
   return c;
 }
+// A finer blanket on the cottage. Both slopes use the same three-texel
+// brush strokes, with short ridges of windblown powder along the gutter.
+function powder(w, h, seed) {
+  const key = 'powder:' + w + 'x' + h + ':' + seed;
+  if (snows.has(key)) return snows.get(key);
+  const W = 3*w, H = 3*h, c = mk(W,H), g = c.getContext('2d'), r = rng(seed);
+  R(g, 0,0,W,H, '#dbe8fa');
+  for (let i = 0; i < w*2.3; i++) {
+    const x = Math.floor(r()*(W+7))-6, y = Math.floor(r()*H);
+    const n = 2+Math.floor(26*r()), rows = 2+Math.floor(4*r());
+    for (let j = 0; j < rows && j < n; j++) R(g, x+j,y+j,n-j,1, i%2 ? '#e9f5ff' : '#c1d7ee');
+  }
+  for (let x = 2; x < W; x += 6) {
+    const n = 4+Math.floor(r()*8), d = 2+Math.floor(r()*6);
+    R(g, x,H-d,n,d, '#c1d7ee');
+    R(g, x+1,H-d+1,n-3,d-1, '#e9f5ff');
+  }
+  snows.set(key,c);
+  return c;
+}
 // The edge of a slab of roof: snow over the wood, top to bottom. Laid on a face so that v runs from its bottom edge (0) to
 // its top edge (1).
 const verges = new Map();
@@ -191,9 +211,10 @@ function vergeMat(wood) {
 // ridge (zr, yr) and down to the back eave (zb, yb). Its front slope and the lip of its front eave take the picture.
 function sideRoof(b, o) {
   const { x0, x1, zf, zr, zb, yf, yr, yb, t } = o, V = [vergeMat(o.wood), null];
-  b.face(o.front, [[x0, yf, zf], [x1, yf, zf], [x1, yr, zr], [x0, yr, zr]], [0, 1, 1]);
+  const bl = Math.hypot(zr - zb, yr - yb), sb = (o.powder ? powder : snowPic)(Math.ceil(x1 - x0), Math.ceil(bl), o.seed);
+  const front = o.powder ? [mapMat(sb, sb), planar([x0, yr, zr], [1, 0, 0], [0, (yf-yr)/bl, (zf-zr)/bl], x1-x0, bl)] : o.front;
+  b.face(front, [[x0, yf, zf], [x1, yf, zf], [x1, yr, zr], [x0, yr, zr]], [0, 1, 1]);
   b.face(o.lip, [[x0, yf - t, zf], [x1, yf - t, zf], [x1, yf, zf], [x0, yf, zf]], [0, 0, 1]);
-  const bl = Math.hypot(zr - zb, yr - yb), sb = snowPic(Math.ceil(x1 - x0), Math.ceil(bl), o.seed);
   b.face([mapMat(sb, sb), planar([x1, yb, zb], [-1, 0, 0], [0, (yr - yb) / bl, (zr - zb) / bl], x1 - x0, bl)], [[x0, yr, zr], [x1, yr, zr], [x1, yb, zb], [x0, yb, zb]], [0, 1, -1]);
   b.face([V[0], p => [0, (p[1] - (yb - t)) / t]], [[x0, yb - t, zb], [x1, yb - t, zb], [x1, yb, zb], [x0, yb, zb]], [0, 0, -1]);
   b.face(spec(o.under), [[x0, yf - t, zf], [x1, yf - t, zf], [x1, yr - t, zr], [x0, yr - t, zr]], [0, -1, 0]);
@@ -344,7 +365,7 @@ const D = {
       for (const x of [24, 25, 38, 39]) copy(g, src, x, 51, 1, 12, 8, 51);
     },
     build(b, k) {
-      const R = { x0: -28, x1: 28, zf: 4, zr: -18, zb: -40, yf: 24, yr: 39, yb: 24, t: 3 };
+      const R = { x0: -28, x1: 28, zf: 4, zr: -18, zb: -40, yf: 24, yr: 39, yb: 24, t: 3, powder: true };
       const s = sideGabled(b, k, { x0: -26, x1: 26, z0: -36, z1: 0, h: 20, r: R });
       // the hood over the door, on two posts, a little in front of the wall (its picture moved down to stay on it)
       const z = 6, sh = z / 2, O = [k.O[0], projUV(-sh)];
@@ -530,8 +551,50 @@ const looks = new Map();
 const SAILS = [];
 const sailMat = k => SAILS[k] || (SAILS[k] = new THREE.MeshLambertMaterial({ map: tex(sails(k)), alphaTest: 0.5, side: THREE.DoubleSide }));
 const sailGeo = new THREE.PlaneGeometry(SAIL_R * 2 + 1, SAIL_R * 2 + 1);
-const bulbMat = new THREE.PointsMaterial({ size: 1, sizeAttenuation: false, vertexColors: true });
 const CAP = new THREE.MeshLambertMaterial({ color: new THREE.Color().setStyle('#eef3fa', SRGB), flatShading: true });
+
+// Raised details share the cottage's trim mesh. The upper window follows the
+// right-hand room, including the gradual fade as people come and go.
+function cottageTrim(b, glassOf, tint, lived) {
+  const cream = '#f4dfb2', brass = '#d28d38', wood = '#844139';
+  const paint = ['#b84736', '#bc8339', '#54766a'][tint];
+  for (const s of [-1, 1]) {
+    for (const u of [10.05, 21.95]) {
+      b.box(u*s, 5.59, .66, 2.17, 8.58, .74, '#306565');
+      for (let j = 0; j < 4; j++) b.box(u*s, 6.1 + j*1.93, 1.08, 1.62, .57, .16, '#70858b');
+    }
+    b.box(s*16, 14.46, .71, 11.8, 1, 1.06, cream);
+    b.box(s*16, 4.5, 1.31, 11.4, .88, .78, wood);
+    b.box(s*16, 5, 1.54, 11.86, .44, .98, SN);
+    b.box(s*25, .1, .65, 2.1, 20, 1.41, cream);
+    b.box(s*7, 0, 6.42, 1.45, 14, .44, '#ffe8cd');
+    for (const y of [1.08, 2.23, 12.44]) b.box(s*7, y, 6.46, 2.04, .57, .61, brass);
+    b.box(0, 24.6, 6.26, 1.37, 14.1, 1.1, cream, [0, 0, s*2.257]);
+    b.box(.15*s, 26.5, 6.48, 1.44, 14.9, .94, SN, [0, 0, s*2.257]);
+  }
+  b.box(0, 0, 5, 11.1, 1, 4.3, wood);
+  b.box(0, .92, 5.2, 11.34, .4, 4.48, SN);
+  for (let i = 0; i < 3; i++) b.box(0, 18.45 + i*.5, 6.52, 3 - i*1.1, .56, .48, brass);
+  if (lived) for (let i = 0; i < 14; i++) {
+    const a = i*Math.PI/7, x = 2.27*Math.sin(a), y = 8.67 + 2.14*Math.cos(a);
+    b.box(x, y, 1.31, 1.16, .96, .67, i%2 ? '#1f5050' : '#326856');
+    if (i%3 === 0) b.box(x, y, 1.81, .59, .6, .32, '#f4613e');
+  }
+  // Dormer on the near pitch. The roof runs from (z=4,y=24) to (-18,39).
+  const x = 12, z = -3.9, y = 24 + (4-z)*15/22 - 1, w = 5.38;
+  b.box(x, y, z-5, 9.8, 6.78, 10.5, wood);
+  b.box(x, y+.18, z+.32, 10.3, 5.94, .86, cream);
+  sash(b, x-3, y+1.35, z+.76, 6, 4, cream);
+  const front = z+.91, bottom = y+1.35, top = bottom+4;
+  const geo = quad([[x-3,top,front], [x+3,top,front], [x+3,bottom,front], [x-3,bottom,front]]);
+  glassOf.push({ geo, map: windowLight(6, 4), i: 1 });
+  for (let i = 0; i < 9; i++) b.box(x, y+6+i*.5, z-3.33, 10*(1-i/9), .55, 8.58, paint);
+  for (const s of [-1, 1]) {
+    const angle = [0, 0, s*(Math.PI/2 + Math.atan2(4.5, w))];
+    b.box(x, y+10.27, z-3.8, 1, 8.23, 11, wood, angle);
+    b.box(x, y+11.28, z-3.7, 1.42, 8.6, 11.6, SN, angle);
+  }
+}
 
 function made(it) {
   const style = STYLES[it.style] ? it.style : 0, name = STYLES[style], d = D[name];
@@ -549,6 +612,7 @@ function made(it) {
   const mesh = b.mesh();
   // Frames stand forward of the front wall. Side and angled panes have their bars painted on.
   const detail = parts(), glassOf = [];
+  if (name === 'cottage') cottageTrim(detail, glassOf, tint, it.form !== 'new');
   if (name !== 'mill') doorway(detail, H, k.frame, name === 'porch' ? -6 : 0);
   for (const row of s.runs) {
     const a = row[0], b = row[row.length-1];
@@ -565,14 +629,12 @@ function made(it) {
     glassOf.push({ geo: quad(q), map: windowLight(w, h, true), i: j });
   });
   // bulbs: along the eaves, and the ridge too when they were put up by hand
-  let bulbPos = null, bulbCol = null;
+  let lights = null;
   if (cols) {
-    const pts = [].concat(...s.runs, ...(set ? s.ridge : [])), c = new THREE.Color();
-    bulbPos = new THREE.Float32BufferAttribute(pts.flat(), 3);
-    bulbCol = new Float32Array(pts.length * 3);
-    pts.forEach((_, i) => { c.setStyle(cols[i % cols.length], SRGB); bulbCol.set([c.r, c.g, c.b], i * 3); });
+    const pts = [].concat(...s.runs, ...(set ? s.ridge : []));
+    lights = strandGeometry(pts.map((p,i) => [...p, cols[i % cols.length]]));
   }
-  L = { mesh, detail: trim(detail), cap: s.cap || null, hub: s.hub || null, glassOf, bulbPos, bulbCol };
+  L = { mesh, detail: trim(detail), cap: s.cap || null, hub: s.hub || null, glassOf, lights };
   looks.set(key, L);
   return L;
 }
@@ -594,17 +656,7 @@ function cabin(it) {
     m.visible = false; m.renderOrder = 1; m.userData.noShadow = true; grp.add(m);
     return { m, i: gl.i };
   });
-  let bulbs = null, base = null;
-  if (L.bulbPos) {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', L.bulbPos);
-    base = L.bulbCol;
-    g.setAttribute('color', new THREE.Float32BufferAttribute(base.slice(), 3));
-    bulbs = g.attributes.color;
-    const pts = new THREE.Points(g, bulbMat);
-    pts.userData.noShadow = true;
-    grp.add(pts);
-  }
+  if (L.lights) grp.add(strand(L.lights));
   let sail = null;
   if (L.hub) {
     sail = new THREE.Mesh(sailGeo, sailMat(0));
@@ -618,13 +670,6 @@ function cabin(it) {
       const w = it.win && it.win[p.i % n], k = (w ? w.k : it.form === 'new' ? 0 : 1) * lamp;
       p.m.visible = k > 0.03;
       p.m.material.opacity = k;
-    }
-    if (bulbs) {
-      for (let i = 0; i < bulbs.count; i++) {
-        const k = 0.55 + 0.45 * now.L * (0.75 + 0.25 * Math.sin(now.t * 3 + i * 1.7));
-        bulbs.setXYZ(i, base[i * 3] * k, base[i * 3 + 1] * k, base[i * 3 + 2] * k);
-      }
-      bulbs.needsUpdate = true;
     }
     if (sail) {
       const k = ((Math.floor(now.t * 0.3 / (Math.PI / 2) * SAIL_N) + it.seed * 5) % SAIL_N + SAIL_N) % SAIL_N;

@@ -1,6 +1,7 @@
 // Trees in three dimensions: every pine and every broadleaf, in every kind and form, made from its own 2D sprite.
 //
-// A crown of needles (a pine, a spruce, a fir, a larch, the Scots pine's pads, a holly) is turned into a solid: the
+// Pines, spruces, firs and larches grow folded sprays of needles (needles.js), in their sprite's colours and
+// proportions. A Scots pine carries the same sprays in pads high on its trunk. For a holly the
 // sprite is read row by row, its tiers are found where the outline steps in, and each tier becomes a skirt (a cone cut
 // off at the top, hanging in points at the hem, with a dark underside) wrapped in the sprite itself, so the snow lies on
 // the tops of the tiers just where it is painted and the greens are the sprite's own, a pixel to a unit. A bare tree
@@ -11,7 +12,9 @@
 // material are made once per sprite (and there are only a few dozen sprites), and a model is a group of meshes that
 // point at them. Lights are points, one Points object per tree, coloured from the set and twinkling after dark.
 import { THREE, tex, lambert, glowing, pixels, voxels } from './kit.js';
-import { look, lightSet } from '../sprites.js';
+import { look, lightSet, coniferProfile } from '../sprites.js';
+import { evergreen } from './needles.js';
+import { strand, strandGeometry } from './lights.js';
 import { hash2, sprite } from '../util.js';
 
 const SRGB = THREE.SRGBColorSpace;
@@ -284,6 +287,12 @@ const crowns = new WeakMap();
 function crownOf(img, ax, ay) {
   let c = crowns.get(img);
   if (c) return c;
+  const profile = coniferProfile(img);
+  if (profile) {
+    c = evergreen(ay, profile);
+    crowns.set(img, c);
+    return c;
+  }
   const s = study(img), seed = img.width * 131 + img.height * 7, bark = barkGeo(img, ax, ay);
   const S = strip(s.w, s.h, s.pieces.map(p => p.dark).concat(bark ? hexesOf(bark) : []));
   fillInto(img, S.g);
@@ -313,41 +322,22 @@ const VERTEXC = new THREE.MeshLambertMaterial({ vertexColors: true });
 const keys = new WeakMap();
 let keyN = 0;
 const keyOf = img => { let k = keys.get(img); if (!k) keys.set(img, k = 's' + keyN++); return k; };
-// Bulbs as points: by day they are spots of colour, after dark they shine and twinkle, each in its own time.
-// (sized in the world, as everything else is: about an art pixel across, near or far)
-const bulbMat = new THREE.PointsMaterial({ size: 1.3 / Math.tan(15 * Math.PI / 180), sizeAttenuation: true, vertexColors: true, fog: true });
 const bulbSets = new Map();
-// list: [x, y, z, '#hex', steady?] (a star is steady; the rest twinkle). Made once per key and shared by every tree with it.
+const cord = new THREE.LineBasicMaterial({ color: '#243339', transparent: true, opacity: .65, depthWrite: false });
 function bulbs(key, make) {
-  let b = bulbSets.get(key);
-  if (!b) {
-    const list = make();
-    const pos = [], col = [], c = new THREE.Color();
-    for (const [x, y, z, hex] of list) { pos.push(x, y, z); c.setStyle(hex, SRGB); col.push(c.r, c.g, c.b); }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    const ca = new THREE.Float32BufferAttribute(col.slice(), 3);
-    geo.setAttribute('color', ca);
-    let at = -1;
-    const twinkle = now => {
-      if (now.t === at) return;
-      at = now.t;
-      for (let i = 0; i < ca.count; i++) {
-        const k = list[i][4] ? 0.75 + 0.25 * now.L : 0.55 + 0.45 * now.L * (0.75 + 0.25 * Math.sin(now.t * 3 + i * 1.7));
-        ca.setXYZ(i, col[i * 3] * k, col[i * 3 + 1] * k, col[i * 3 + 2] * k);
-      }
-      ca.needsUpdate = true;
-    };
-    bulbSets.set(key, b = { geo, twinkle });
+  let set = bulbSets.get(key);
+  if (!set) {
+    const wire = [], lights = strandGeometry(make(wire));
+    const cable = wire.length ? new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(wire, 3)) : null;
+    bulbSets.set(key, set = { lights, cable });
   }
-  const pts = new THREE.Points(b.geo, bulbMat);
-  pts.castShadow = false;
-  pts.userData.twinkle = b.twinkle;
-  return pts;
+  const points = strand(set.lights);
+  if (set.cable) points.add(new THREE.LineSegments(set.cable, cord));
+  return points;
 }
 // Strings wound round each tier of a crown, a little below its middle, and a star on top.
-function windLights(C, img, set) {
-  const ay = img.height, list = [], cols = set;
+function windLights(C, img, set, wire) {
+  const ay = img.height, list = [];
   let k = 0;
   for (const p of C.parts) for (const [t0, t1] of p.tiers) {
     // a tier gets one string; a round crown (a holly, a pad) one every five rows
@@ -356,18 +346,25 @@ function windLights(C, img, set) {
     else for (let y = t0 + 2; y + 4 <= t1; y += 5) turns.push([y - 2, y + 5]);
     for (const [y0, y1] of turns) {
       if (y1 - y0 < 3) continue;
-      // once round, a little below the middle of the tier, slanting down as it goes, just proud of the needles
-      const yy = y0 + (y1 - y0) * 0.45, drop = Math.min(3, (y1 - y0) * 0.4), n = Math.max(4, Math.round(Math.PI * 2 * p.surface(yy + drop / 2) / 2.4));
+      // Loose scallops around the lower boughs, closer together on the tip.
+      const yy = y0 + (y1-y0)*.36, drop = Math.min(2.4, (y1-y0)*.36);
+      const n = Math.max(4, Math.round(Math.PI*2*p.surface(yy + drop/2)/2.8));
+      const loops = Math.max(1, Math.round(n/6)), start = list.length;
       for (let i = 0; i < n; i++) {
-        const a = i / n * Math.PI * 2 + y0, y = yy + (i / n) * drop, r = p.surface(y) + 1;
-        list.push([p.cx + 0.5 + Math.sin(a) * r, ay - y, Math.cos(a) * r, cols[k++ % cols.length]]);
+        const angle = i/n*Math.PI*2, a = angle+y0;
+        const y = yy + drop*(.48 + .46*Math.sin(angle*loops+y0) + .25*Math.cos(angle-y0*.62));
+        const r = p.surface(y) + .56;
+        list.push([p.cx + .5 + Math.sin(a)*r, ay-y, Math.cos(a)*r, set[k++ % set.length]]);
+      }
+      // Close each loop at the sockets. Most of the wire lies among the needles.
+      for (let i = 0; i < n; i++) {
+        const a = list[start+i], b = list[start+(i+1)%n];
+        wire.push(a[0],a[1]+.37,a[2], b[0],b[1]+.37,b[2]);
       }
     }
   }
   return list;
 }
-const STAR = [[0, 1.6, 0, '#fff0b8'], [-1, 0.6, 0, '#ffd98a'], [1, 0.6, 0, '#ffd98a'], [0, 0.6, 0, '#fff6d8'], [0, 0.6, 1, '#ffd98a'], [0, 0.6, -1, '#ffd98a'], [0, -0.4, 0, '#ffd98a']];
-
 function pine(it) {
   const form = it.form;
   if (form === 'stump') return stump();
@@ -379,14 +376,12 @@ function pine(it) {
   const { g, C } = conifer(it, img);
   if (lit) {
     const set = lightSet(it.seed, it.lights), key = keyOf(img) + (festive ? '*' : '') + set.join();
-    const pts = bulbs(key, () => {
-      // the star sits on the tip of the tallest piece
-      let top = 0;
-      for (let y = 0; y < img.height && !top; y++) for (let x = 0; x < img.width; x++) if (study(img).leaf[y * img.width + x]) { top = [x - (img.width >> 1), img.height - y]; break; }
-      return windLights(C, img, set).map(b => [...b, 0]).concat(festive ? STAR.map(([x, y, z, c]) => [x + top[0] + 0.5, y + top[1], z, c, 1]) : []);
+    const pts = bulbs(key, wire => {
+      const list = windLights(C, img, set, wire);
+      if (festive) list.push([C.tipX, img.height+1.08, 0, '#ffd98a', true]);
+      return list;
     });
     g.add(pts);
-    g.userData.update = (it, now) => pts.userData.twinkle(now);
   }
   return g;
 }
@@ -594,10 +589,8 @@ function oak(it) {
     const { g, C } = holly(base, it);
     extras(g, it, base);
     if (it.lights) {
-      const set = lightSet(it.seed, it.lights), pts = bulbs(keyOf(base) + set.join(), () => windLights(C, base, set).map(b => [...b, 0]));
+      const set = lightSet(it.seed, it.lights), pts = bulbs(keyOf(base) + set.join(), wire => windLights(C, base, set, wire));
       g.add(pts);
-      const prev = g.userData.update;
-      g.userData.update = (it, now) => { pts.userData.twinkle(now); if (prev) prev(it, now); };
     }
     return g;
   }
@@ -610,12 +603,10 @@ function oak(it) {
     for (const b of it.glow) {
       if (b.length < 5) continue;
       const a = CROSS[b[4] % 3], x = b[0] + 0.5 - axis, y = base.height - b[1] - 0.5;
-      list.push([Math.cos(a) * x, y, -Math.sin(a) * x, b[2], 0]);
+      list.push([Math.cos(a) * x, y, -Math.sin(a) * x, b[2]]);
     }
     if (list.length) {
       const pts = bulbs(keyOf(base) + ':' + it.seed + ':' + it.lights, () => list); g.add(pts);
-      const prev = g.userData.update;
-      g.userData.update = (it, now) => { pts.userData.twinkle(now); if (prev) prev(it, now); };
     }
   }
   return g;

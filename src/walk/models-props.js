@@ -99,36 +99,23 @@ function lamped(model, heads, dim) {
 function lantern(it) {
   const tall = it.form === 'post', twin = it.form === 'twin', dim = it.form === 'dim';
   if (!tall && !twin && !dim && it.form !== 'new') return null;
-  const heads = twin ? [-3,3] : [0], base = tall ? 10.6 : twin ? 9 : 7.6, h = tall ? 3.8 : 2.75;
+  const heads = twin ? [-3,3] : [0], base = tall ? 11 : twin ? 9 : 8, h = tall ? 3 : 2;
   const m = shared('lantern:' + it.form, () => {
-    const b = parts(), brass = '#b8834a', iron = '#44475b';
-    // Cast iron foot, fluted post, collars and a pair of curved supports.
-    b.box(0,0,0,3.6,.42,3.6,COAL).box(0,.42,0,2.6,.48,2.6,iron);
-    b.drum(0,.9,0,1,1,1.9,COAL,8).drum(0,2.8,0,1.1,1.1,.32,iron,8);
-    b.drum(0,3,0,.54,.54,base-3,COAL,8);
-    for (const y of [3.16,base-2,base-.9]) b.drum(0,y,0,.78,.78,.25,brass,8);
-    if (tall || twin) {
-      const reach = twin ? 3 : 2;
-      b.box(0,base-1.7,0,2*reach+.6,.33,.46,iron);
-      for (const sign of [-1,1]) {
-        b.box(sign*.4,base-3,0,.26,reach,.34,iron,[0,0,-sign*(twin ? 1.08 : .91)]);
-        b.ball(sign*reach,base-1.56,0,.36,brass,null,6);
-      }
-    }
+    const b = parts(), iron = { s: COAL, e: '#383c50', t: '#535972' };
+    b.box(0,0,0,3,1,3,iron).box(0,1,0,1,base-1,1,iron);
+    if (tall) b.box(0,1,0,2,1.5,2,COAL).box(0,9,0,2,1,2,iron);
+    if (twin) b.box(0,8,0,9,1,1,COAL);
     for (const x of heads) {
-      const y = base+h, width = tall ? 1.6 : 1;
-      b.box(x,base-1.4,0,1.42,1,1.42,COAL).box(x,base-.63,0,2.4,.38,2.4,brass);
-      b.box(x,base-.32,0,width+2,.32,width+2,iron);
-      corners(b,x,base,0,width,h);
-      b.box(x,y,0,width+2.5,.38,width+2.5,COAL);
-      b.box(x,y+.38,0,width+1.9,.35,width+1.9,iron);
-      b.box(x,y+.73,0,width+1.5,dim ? 1.05 : .36,width+1.5,SNOW);
-      b.box(x,y+1,0,width+.6,.44,width+.6,SNOWB);
-      b.drum(x,y+1.4,0,.36,.36,.58,COAL,8).ball(x,y+2,0,.42,brass,null,6);
+      const y = base+h, w = tall ? 1.5 : 1, cap = tall ? 5 : 3.5;
+      b.box(x,base-1,0,w+2,1,w+2,iron);
+      corners(b,x,base,0,w,h);
+      b.box(x,y,0,cap,1,cap,COAL);
+      b.box(x,y+1,0,cap-1,dim ? 1.5 : .75,cap-1,{ s: '#c4d4ea', t: SNOWB });
+      if (tall) b.box(x,y+1.75,0,1,1,1,COAL);
     }
     return b;
   });
-  return lamped(group(m), heads.map(x => glass(x,base,0,tall ? 1.6 : 1,h)), dim);
+  return lamped(group(m), heads.map(x => glass(x,base,0,tall ? 1.5 : 1,h)), dim);
 }
 
 /* ---------- rocks ---------- */
@@ -194,66 +181,113 @@ function rock(it) {
 }
 
 /* ---------- snowmen ---------- */
-const SCARVES = [['#a8443f', '#86343a', '#4d7a5a', '#3b6047'], ['#3d7f86', '#2f656b', '#c99a45', '#a47a33'], ['#c99a45', '#a47a33', '#44629c', '#34497a'], ['#4d7a5a', '#3b6047', '#a8443f', '#86343a'], ['#6d5a8c', '#56466f', '#c8703a', '#9c5230']];
-const STICK = '#4a3d38', CARROT = '#d9823f';
-// A snowman of three balls, centred on x, with a face, two buttons, stick arms and a scarf, all toward +Z.
-// s scales him (the little one of a family), lean tips him over to the right (slumped).
-function snowman(b, x, sc, o = {}) {
-  const s = o.s || 1, lean = o.lean || 0, arms = o.arms !== false;
-  const r1 = 3.5 * s, r2 = 2.4 * s, r3 = 1.8 * s, y1 = 3.1 * s, y2 = y1 + 3.4 * s, y3 = y2 + 2.7 * s;
-  const lx = lean * 1.2, hx = lean * 2.2, hy = y3 - lean * 1.6;
-  b.ball(x, y1, 0, r1, SNOWB, lean ? [1.08, 0.78, 1.08] : null);
-  if (o.small) {      // the little one: two balls and a scarf
-    b.ball(x, y1 + 2.6 * s, 0, r3 * 1.15, SNOWB);
-    b.box(x, y1 + 1.2 * s, 0, 3.4 * s, 1, 3.4 * s, { s: sc[2], t: sc[2], e: sc[2] });
-    b.box(x + 0.6, y1 + 2.8 * s, r3 * 1.15 - 0.1, 1, 1, 1.6, CARROT);
-    b.box(x - 0.6, y1 + 3.3 * s, r3 * 1.15 - 0.3, 0.8, 0.8, 0.8, COAL).box(x + 0.7, y1 + 3.3 * s, r3 * 1.15 - 0.3, 0.8, 0.8, 0.8, COAL);
-    return;
+// Scarf, underside, knit highlight, hat and its two matching shades.
+const SCARVES = [
+  ['#a8443f', '#86343a', '#ed7853', '#4d7a5a', '#3b6047', '#74ab74'],
+  ['#3d7f86', '#2f656b', '#65c1bc', '#c99a45', '#a47a33', '#ffc862'],
+  ['#c99a45', '#a47a33', '#ffc862', '#44629c', '#34497a', '#799dd6'],
+  ['#326856', '#1f5050', '#65a981', '#c13937', '#892a37', '#f4613e'],
+  ['#6d5a8c', '#56466f', '#af92ce', '#c8703a', '#9c5230', '#ffa558']
+];
+const TWIG = '#65353b', CHARCOAL = '#241d33';
+function snowman(b, x, sc, { small = false, lean = false } = {}) {
+  const [wool, dark, light, hat] = sc;
+  const s = small ? .68 : 1, hx = x + (lean ? 2.2 : 0);
+  const y = small ? 5.85*s : lean ? 7.56 : 9.16;
+  b.ball(x, 2.94*s, 0, 3.47*s, '#ebf1ff', lean ? [1.08,.78,1.08] : [1,.89,1], 14);
+  b.ball(hx, y, 0, 2.12*s, SNOWB, null, 14);
+  // The little one in a family has just two balls and a short scarf.
+  if (small) {
+    b.drum(x, 4.12*s, 0, 2.56*s, 2.56*s, .83*s, hat);
+  } else {
+    const cx = x + (lean ? 1.2 : 0), sy = lean ? 5.86 : 6.93;
+    b.ball(cx, lean ? 5.04 : 5.84, 0, 2.48, SNOWB, [1,.97,1], 14);
+    if (!lean) for (const [h,z] of [[5.68,2.48], [4.59,2.25], [3.32,3.45]]) {
+      b.box(x, h-.23, z-.03, .53,.54,.38, CHARCOAL);
+      b.box(x-.09, h+.1, z+.18, .16,.1,.05, '#8193bd');
+    }
+    b.drum(cx, sy-.05, 0, 2.51,2.48,.25, dark, 16);
+    b.drum(cx, sy+.14, 0, 2.56,2.51,.72, wool, 16);
+    b.drum(cx, sy+.8, 0, 2.57,2.52,.2, light, 16);
+    for (let i = -6; i <= 6; i++) {
+      const a = i*.226;
+      b.box(cx+Math.sin(a)*2.55, sy+.25, Math.cos(a)*2.52, .17,.42,.16, light, [0,a,0]);
+    }
+    // A curved tail, two yellow stripes and loose threads.
+    for (let i = 0; i < 14; i++) {
+      const u = cx+1.4+.32*Math.sin(i*.2), h = sy-i*.184, z = 2.17-.22*Math.sin(i*.23);
+      b.box(u, h, z, .9,.28,.32, i === 11 || i === 8 ? '#ffdc91' : wool);
+      if (i === 13) for (const j of [-1,0,1]) b.box(u+j*.3, h-.35, z, .17,.39,.26, light);
+    }
+    if (!lean) {
+      for (const d of [-1,1]) b.box(x+d*1.9, 5.68, .05, .32,3.46,.39, '#3c2231', [0,0,d > 0 ? -1.01 : .86]);
+      b.box(x-3.47, 6.98, .08, .26,1.63,.28, TWIG, [0,0,.245]);
+      b.box(x-3.9, 7.36, .05, .24,1.39,.25, TWIG, [0,0,1.1]);
+    }
   }
-  b.ball(x + lx, y2 - lean * 0.8, 0, r2, SNOWB);
-  b.ball(x + hx, hy, 0, r3, SNOWB);
-  // the scarf, round the neck, and its end hanging down the front on the right
-  b.box(x + lx * 1.3, y2 + r2 - 1.2 - lean, 0, 4.2, 1.2, 4.2, sc[0], [0, 0, -lean * 0.4]);
-  b.box(x + lx + 1.1, y2 - 0.6 - lean, r2 - 0.1, 1, 2.2, 1, sc[1]);
-  // face: a carrot, two coals for eyes; two coals down the front
-  b.box(x + hx + 0.5, hy - 0.57, r3 - 0.1, .59, .56, 1.6, CARROT);
-  b.box(x + hx - 0.6, hy + 0.1, r3 - 0.2, .48, .52, .46, COAL).box(x + hx + 0.9, hy + 0.1, r3 - 0.2, .48, .52, .46, COAL);
-  if (!lean) b.box(x, y2 - 1.2, r2 - 0.35, 0.8, 0.8, 0.8, COAL).box(x, y1 + r1 * 0.55, r1 * 0.85, 0.8, 0.8, 0.8, COAL);
-  if (arms) for (const d of [-1, 1]) {
-    b.box(x + lx + d * (r2 - .32), y2 - .5,0,.47,4,.5,STICK,[0,0,-d*.85]);
-    b.box(x + lx + d * (r2 + 1.6),y2 + 1.1,0,.3,1.5,.35,STICK,[0,0,-d*.15]);
+  for (const d of [-1,1]) {
+    const u = hx+d*.72*s;
+    b.ball(u, y+.11*s, 1.99*s, .235*s, CHARCOAL, [1,1.11,1], 7);
+    b.box(u-.065*s, y+.18*s, 2.25*s, .125*s,.14*s,.1*s, SNOWB);
+    b.box(hx+d*1.31*s, y-.4*s, 1.55*s, .46*s,.21*s,.15*s, '#f79c79');
   }
-  return { hx: x + hx, top: hy + r3 - 0.3 };
+  for (let i = 0; i < 7; i++) {
+    const w = (.53-i*.06)*s;
+    b.box(hx-(.065+i*.063)*s, y-(.23-i*.02)*s-w*.5, (1.92+i*.202)*s,
+      w,w,.227*s, { s:'#c64623', e:'#ec742d', t:'#ffaf3f' });
+  }
+  for (let i = -2; i <= 2; i++) {
+    const a = i*.192;
+    b.ball(hx+2.12*Math.sin(a)*s, y-(.84-.061*i*i)*s, 2.03*Math.cos(a)*s, .1*s, CHARCOAL, null, 5);
+  }
+  return { hx, top: y+1.5 };
 }
-// hats, sitting on the top of the head at (x, y)
+
+function knitHat(b, x, top, sc, pom) {
+  const [, , , wool, dark, light] = sc, y = top-.38;
+  b.ball(x, y+.38, -.1, 2.05, wool, [1,.81,1], 14);
+  b.drum(x, y-.24, 0, 2.08,2.1,.59, dark, 16);
+  b.drum(x, y-.12, 0, 2.12,2.12,.42, wool, 16);
+  for (let i = -11; i <= 11; i++) {
+    const a = i*.139;
+    b.box(x+Math.sin(a)*2.12, y-.065, Math.cos(a)*2.12, .105,.28,.1, i%3 ? light : '#ffe4ac', [0,a,0]);
+  }
+  if (pom) b.ball(x-.56, y+1.97, -.02, .63, SNOWB, null, 8);
+}
+
 const HATS = {
-  beanie: (b, x, y, c) => { b.ball(x, y - 0.6, 0, 1.95, c, [1, 0.7, 1]); },
-  bobble: (b, x, y, c) => { b.drum(x,y-.35,0,1.95,1.95,.5,c); b.ball(x,y+.1,0,1.7,c,[1,.74,1]); b.ball(x,y+1.7,0,.58,SNOWB,null,6); },
-  bucket: (b, x, y) => { b.box(x, y - 0.6, 0, 3.2, 2.4, 3.2, { s: '#8a6a52', t: '#6f5340', e: '#8a6a52' }); },
+  bucket: (b, x, y) => { b.box(x, y + 0.1, 0, 3.2, 2.4, 3.2, { s: '#8a6a52', t: '#6f5340', e: '#8a6a52' }); },
   brownTop: (b, x, y) => { b.box(x, y - 0.3, 0, 5, 1, 5, '#6f5340').box(x, y + 0.7, 0, 3, 2, 3, '#8a6a52'); },
   topHat: (b, x, y) => { b.box(x, y - 0.3, 0, 5, 1, 5, COAL).box(x, y + 0.7, 0, 3, 3, 3, COAL); },
   bowler: (b, x, y) => { b.box(x, y - 0.3, 0, 5, 1, 5, COAL).box(x, y + 0.7, 0, 3, 1.5, 3, COAL); }
 };
-const BROOM = (b, x) => { b.box(x, 0, 1, 1, 11, 1, '#8a6a52').box(x, 0, 1, 2, 2, 2, '#bfae93'); };
+function broom(b, x) {
+  const r = rng(194);
+  b.box(x, .4, .16, .36,10.5,.43, TWIG);
+  b.box(x-.08, 2.8, .39, .1,7.95,.074, '#dda065');
+  for (let i = -5; i <= 5; i++) b.box(x+i*.169, .13+r()*.17, .16, .225,2.34+r()*.38,.73, i%2 ? '#d28d38' : '#dda065', [0,0,i*.037]);
+  for (const h of [1.95,2.24]) b.box(x, h, .16, 1.53,.21,.9, '#892a37');
+  b.box(x, 10.84, .16, .46,.26,.53, SNOW);
+}
 function snowmanModel(it) {
   const sc = SCARVES[it.seed % 5], h = it.seed % 4, key = 'sm:' + it.form + ':' + (it.seed % 20);
   switch (it.form) {
     case 'fresh': return shared(key, () => {
       const b = parts(), f = snowman(b, 0, sc);
-      if (h === 1) HATS.beanie(b, f.hx, f.top, sc[2]);
+      if (h === 1) knitHat(b, f.hx, f.top, sc, false);
       if (h === 2) HATS.bucket(b, f.hx, f.top);
       return b;
     });
     case 'dapper': return shared(key, () => {
       const b = parts(), f = snowman(b, 0, sc);
-      [HATS.topHat, (b, x, y) => HATS.bobble(b, x, y, sc[2]), HATS.brownTop, HATS.bowler][h](b, f.hx, f.top);
-      BROOM(b, 4.5);
+      [HATS.topHat, (b, x, y) => knitHat(b, x, y, sc, true), HATS.brownTop, HATS.bowler][h](b, f.hx, f.top);
+      broom(b, 4.68);
       return b;
     });
     case 'family': return shared(key, () => {
       const b = parts(), f = snowman(b, -3, sc);
-      HATS.topHat(b, f.hx, f.top); BROOM(b, 1.5);
-      snowman(b, 5, sc, { s: 0.68, small: true });
+      HATS.topHat(b, f.hx, f.top); broom(b, 1.68);
+      snowman(b, 5, sc, { small: true });
       return b;
     });
     case 'watchman': {
@@ -266,7 +300,7 @@ function snowmanModel(it) {
       });
       return lamped(group(m), [glass(5, 3, 1, 1, 2)]);
     }
-    case 'slumped': return shared('sm:slumped:' + (it.seed % 5), () => { const b = parts(); snowman(b, 0, sc, { lean: 1, arms: false }); return b; });
+    case 'slumped': return shared('sm:slumped:' + (it.seed % 5), () => { const b = parts(); snowman(b, 0, sc, { lean: true }); return b; });
     case 'lump': return shared('sm:lump', () => {
       const b = parts();
       b.ball(0, 1.2, 0, 3.6, SNOWB, [1, 0.62, 1]).ball(0.3, 3, 0, 1.8, SNOWB, [1, 0.8, 1]);

@@ -4,11 +4,16 @@ import { house, LIGHT_SETS } from './cabins.js';
 import { WORKS, workLook } from './works.js';
 
 const GREENS = ['#12272a', '#1a3632', '#2a4f42', '#3a6650'];
+// Keep the variety with its unlit picture so Walk can use the same palette
+// and snow cover even when the seed chose the tree instead of the player.
+const conifers = new WeakMap();
+export const coniferProfile = img => conifers.get(img);
 function makeConifer(seed, H, minHW = 5, { greens = GREENS, snow = 0, wide = 0.23 } = {}) {
   const [G0, G1, G2, G3] = greens;
   const rnd = rng(seed), trunk = 3, crown = H - trunk;
   const maxHW = Math.max(minHW, Math.round(H * wide));
   const w = maxHW * 2 + 3, c = mk(w, H), g = c.getContext('2d'), cx = w >> 1;
+  conifers.set(c, { seed, greens: greens === GREENS ? null : greens, snow, maxHW });
   R(g, cx - 1, H - trunk - 1, 2, trunk + 1, '#3f2f27'); R(g, cx, H - trunk - 1, 1, trunk + 1, '#2e221d');
   R(g, cx, 0, 1, 2, '#f4f8fd');
   let y = 2;
@@ -100,7 +105,10 @@ function makeScots(seed, H) {
   }
   R(g, tx(H - 1) - 2, H - 1, 4, 1, '#463632');
   const stub = Math.round(H * 0.56); R(g, tx(stub) - lean * 3, stub, 3, 1, '#5e4a42'); R(g, tx(stub) - lean * 3, stub - 1, 1, 1, '#eef4fb');      // a dead branch, part way up
+  const pads = [];
+  conifers.set(c, { seed, greens: SCOTS, snow: 0, pads, trunkX: tx(top)-cx });
   const pad = (px, py, rx, ry) => {
+    pads.push({ x: px-cx, y: py, rx, ry });
     for (let y = -ry; y <= ry; y++) {
       const hw = Math.round(rx * Math.sqrt(1 - (y * y) / ((ry + 0.5) * (ry + 0.5))) + (rnd() - 0.5) * 1.2);
       for (let x = -hw; x <= hw; x++) {
@@ -346,7 +354,7 @@ export function person(who, kid, pose, f, dir, carry, trade) {
 }
 
 /* ---------- dogs and deer ---------- */
-export const DOGS = [['#8a6a4a', '#6d5238', '#e9dcc6'], ['#3a3640', '#2a2730', '#e9e4da'], ['#c79a58', '#a67d42', '#f0e2c4'], ['#8d8d96', '#6d6d78', '#eef0f4']];
+const DOGS = [['#8a6a4a', '#6d5238', '#e9dcc6'], ['#3a3640', '#2a2730', '#e9e4da'], ['#c79a58', '#a67d42', '#f0e2c4'], ['#8d8d96', '#6d6d78', '#eef0f4']];
 const dogCache = new Map();
 export function dog(kind, pose, dir) {
   const key = kind + pose + dir;
@@ -382,7 +390,7 @@ export function deer(stag, pose, dir) {
 }
 
 /* ---------- cats, a hare, a squirrel, and something larger ---------- */
-export const CATS = [['#3a3640', '#2a2730'], ['#c8853f', '#9c6230'], ['#8d8d96', '#6d6d78'], ['#e9e4da', '#c4bcae'], ['#5f4a3c', '#48372c']];
+const CATS = [['#3a3640', '#2a2730'], ['#c8853f', '#9c6230'], ['#8d8d96', '#6d6d78'], ['#e9e4da', '#c4bcae'], ['#5f4a3c', '#48372c']];
 const kept = new Map();
 const oneOf = (key, dir, make) => { const k = key + dir; if (!kept.has(k)) kept.set(k, dir < 0 ? flip(make()) : make()); return kept.get(k); };
 export function cat(kind, pose, dir) {

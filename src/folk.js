@@ -111,6 +111,7 @@ export function makeFolk(W) {
         if (target && target.dead) return false;
         if (v.wait > 0) { v.wait -= v.dt; pose(v, 'front', 2); yield; continue; }
         if (!v.route) v.route = W.routeTo(v, x, y);
+        if (!v.route) return false;   // no room between the buildings to reach this spot
         const ox = v.x, oy = v.y;
         let left = W.pace(v.x, v.y) * (v.kid ? 1.12 : 1) * (v.carry === 'log' ? 0.85 : 1) * (v.haste || 1) * v.dt;
         while (left > 0 && v.route.length) {

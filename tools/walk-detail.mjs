@@ -2,6 +2,7 @@
 // node tools/walk-detail.mjs before
 // node tools/walk-detail.mjs before bench          (software WebGL)
 // GPU=1 node tools/walk-detail.mjs before bench    (Chrome's normal graphics settings)
+// GPU=1 node tools/walk-detail.mjs before bench lights    (decorate the village)
 import { open } from './drive.mjs';
 import { doingsSave } from './scene.mjs';
 import { privateBuild, SOFT_GL } from './private.mjs';
@@ -21,6 +22,15 @@ if (bench) {
     if (!save.items.some(a => Math.hypot(a[1] - x, (a[2] - y) * 2) < (a[0] === 'pine' ? 20 : 64)))
       save.items.push(['pine', x, y, 101 + i % 13, 'grown', 0, 0]);
   }
+}
+if (process.argv.includes('lights')) {
+  for (const item of save.items) {
+    const [type, , , seed, form] = item;
+    if (type === 'pine' && form === 'grown') item[4] = 'festive';
+    if (item[4] === 'festive' || type === 'cabin' || type === 'oak' || form === 'ancient')
+      item[7] = { ...item[7], lights: 1 + seed % 6 };
+  }
+  console.log('Decorated', save.items.filter(item => item[7]?.lights).length);
 }
 const own = await privateBuild();
 const g = await open({ base: own.base, width: 1320, height: 840, scale: 1, args: process.env.GPU ? [] : SOFT_GL });

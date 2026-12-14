@@ -8,12 +8,15 @@
 // is a model; everything else, and everyone, is its own 2D picture stood upright and turned to face you, as figures in a
 // paper theatre are. They are lit the way the ground is, so they sit in the same light.
 import * as THREE from 'three';
-import { tex, lambert, DZ } from './kit.js';
+import { tex, lambert, pixels, DZ } from './kit.js';
 import { HRX, HRY, look, sled, sledEnd } from '../sprites.js';
 import { modelFor, hasModel } from './models.js';
 import { figure, pet } from './figures.js';
 import { skyline } from './skyline.js';
-import { finish } from './finish.js';
+import { finish, softShade } from './finish.js';
+import { lightStrands, strand, strandGeometry } from './lights.js';
+import { footprints } from './footprints.js';
+import { bootprints } from './bootprints.js';
 import { makeWalker } from './walker.js';
 
 const SRGB = THREE.SRGBColorSpace;
@@ -38,8 +41,6 @@ export function makeWorld3D(G, canvas) {
   // moving figures have their own contact shadows, so panning needs no shadow pass.
   sun.shadow.mapSize.set(1536, 1536);
   sun.shadow.autoUpdate = false;
-  // A wall cut away for the camera still shades the snow. Layer 1 is seen only by the sun.
-  sun.shadow.camera.layers.enable(1);
   let shadowDirty = true, shadowTime = -1;
   const shadowDir = new THREE.Vector3(), shadowCenter = new THREE.Vector3();
   Object.assign(sun.shadow.camera, { left: -210, right: 210, top: 210, bottom: -210, near: 1, far: 1400 });
@@ -59,6 +60,7 @@ export function makeWorld3D(G, canvas) {
   groundTex.colorSpace = SRGB; groundTex.magFilter = THREE.NearestFilter; groundTex.minFilter = THREE.LinearMipmapLinearFilter;
   groundTex.anisotropy = 4;
   const ground = new THREE.Mesh(undefined, new THREE.MeshLambertMaterial({ map: groundTex }));
+  const paintBoots = bootprints(ground.material, G);
   ground.receiveShadow = true;
   scene.add(ground);
   // past the edge of the world, more snow, under the haze
@@ -109,7 +111,14 @@ export function makeWorld3D(G, canvas) {
     gg.drawImage(G.ground.dust, 0, 0);
     gg.drawImage(G.ground.wear, 0, 0);
     gg.fillStyle = 'rgba(168,188,220,0.7)';
-    for (const p of G.prints()) gg.fillRect(p.x, p.y, p.size || 1, 1);
+    for (const p of G.prints()) {
+      if (p.boot) {
+        // A faint centre for the part of the trail beyond the detailed snow.
+        gg.globalAlpha = .62 * Math.max(0, 1 - p.age / G.printLife);
+        gg.fillRect(p.x - .5, p.y - .5, 1, 1);
+        gg.globalAlpha = 1;
+      } else gg.fillRect(p.x, p.y, p.size || 1, 1);
+    }
     for (const p of G.tracks()) gg.fillRect(p.x, p.y, 1, 1);
     groundTex.needsUpdate = true;
   }
@@ -195,7 +204,11 @@ export function makeWorld3D(G, canvas) {
   const cardMats = new WeakMap();
   const cardMat = img => {
     let m = cardMats.get(img);
-    if (!m) { m = new THREE.MeshLambertMaterial({ map: tex(img), alphaTest: 0.5, side: THREE.FrontSide, shadowSide: THREE.DoubleSide }); cardMats.set(img, m); }
+    if (!m) {
+      m = new THREE.MeshLambertMaterial({ map: tex(img), alphaTest: 0.5, side: THREE.FrontSide, shadowSide: THREE.DoubleSide });
+      softShade(m);
+      cardMats.set(img, m);
+    }
     return m;
   };
   // A short, feathered contact shadow plus a longer one reaching away from the light.
@@ -278,7 +291,16 @@ export function makeWorld3D(G, canvas) {
       const m = modelFor(it);
       if (!m) continue;
       scene.remove(r.holder);
-      m.traverse(o => { if (o.isMesh) { o.castShadow = !o.userData.noShadow; o.receiveShadow = !o.userData.noShadow && !o.userData.noReceive; } });      // (glass and flames say noShadow; a tree's branch cards, noReceive)
+      const foliage = it.type === 'pine' || it.type === 'oak' || it.type === 'yule';
+      m.traverse(o => {
+        if (!o.isMesh) return;
+        o.castShadow = !o.userData.noShadow;
+        o.receiveShadow = o.castShadow && !o.userData.noReceive;
+        if (o.castShadow && !foliage) {
+          if (Array.isArray(o.material)) o.material.forEach(softShade);
+          else softShade(o.material);
+        }
+      });
       const n = { holder: m, kind: 'model', key: it.img, seen: frameNo, item: true };
       m.position.set(it.x, heightAt(it.x, it.y), it.y * DZ);
       footing(it, m);
@@ -322,15 +344,15 @@ export function makeWorld3D(G, canvas) {
       mirror = r.flip !== (e.dir < 0 ? -1 : 1);
     }
     if (kind === 'person' && img.width === 17 && pose && pose !== 'bath') {
-      img = figure(e, pose, dir, img, G.person);
+      img = figure(e, pose, dir, img);
       scale = .25;
     } else if (kind === 'beast') {
-      const pic = pet(e);
-      if (pic) { img = pic; scale = .25; }
+      const detailed = pet(e);
+      if (detailed) { img = detailed; scale = .5; }
     }
     setCard(r, img, ax, ay, mirror, scale);
     // Snow reflected up into faces, keeping eyes and scarf visible in the blue hour.
-    if (scale < 1) {
+    if (kind === 'person' || kind === 'beast') {
       const m = r.mesh.material;
       m.emissiveMap = m.map;
       m.emissive.setScalar(.048 + lit.L * .24);
@@ -341,8 +363,8 @@ export function makeWorld3D(G, canvas) {
     // The walker is absent from the village's light list. Give their hand lantern
     // the last (weakest) slot, on the side the picture shows as the camera turns.
     if (e === walker.me && e.held === 'lantern' && !e.asIs) {
-      const lamp = lamps[LAMPS - 1], side = dir * (pose === 'side' ? 2.1 : 2.9);
-      lamp.position.set(e.x + camR.x * side, h + 4.1, gy * DZ + camR.y * side);
+      const lamp = lamps[LAMPS - 1], side = dir * 3.5;
+      lamp.position.set(e.x + camR.x * side, h + 3.6, gy * DZ + camR.y * side);
       lamp.color.setRGB(.92, .60, .23, SRGB);
       lamp.intensity = Math.PI * 2.65 * lit.L;
       lamp.distance = 18;
@@ -451,52 +473,47 @@ export function makeWorld3D(G, canvas) {
   // Strings of lights hung from one thing to another: a wire with a sag in it and a bulb every few pixels, as in 2D, but
   // hanging in the air between the two. A hook is a point on the picture; its height is how far it is above the thing's foot.
   const wires = new Map(), wireMat = new THREE.LineBasicMaterial({ color: new THREE.Color().setStyle('#454a60', SRGB) });
-  const bulbMat = new THREE.PointsMaterial({ size: 1, sizeAttenuation: false, vertexColors: true, fog: true });
-  function placeStrings(now) {
+  function removeWire(obj) {
+    scene.remove(obj);
+    for (const item of obj.children) item.geometry.dispose();
+  }
+  function placeStrings() {
     const seen = new Set();
     for (const s of G.strings()) {
       const A = G.hook(s.a, s.b.x), B = G.hook(s.b, s.a.x);
       if (!A || !B) continue;
       seen.add(s);
       const key = [A.x, A.y, B.x, B.y, s.set, s.a.y, s.b.y].join();
-      let w = wires.get(s);
-      if (w && w.key === key) { w.update(now); continue; }
-      if (w) scene.remove(w.obj);
+      const w = wires.get(s);
+      if (w && w.key === key) continue;
+      if (w) removeWire(w.obj);
       const a = new THREE.Vector3(A.x, s.a.y - A.y + heightAt(s.a.x, s.a.y), s.a.y * DZ), b = new THREE.Vector3(B.x, s.b.y - B.y + heightAt(s.b.x, s.b.y), s.b.y * DZ);
-      const len = a.distanceTo(b), sag = Math.min(12, 2 + len * 0.07), n = Math.max(8, Math.ceil(len)), pts = [], bulbs = [], cols = [], base = [];
-      const set = G.lightSets[(s.set - 1) % G.lightSets.length], c = new THREE.Color();
+      const len = a.distanceTo(b), sag = Math.min(12, 2 + len * 0.07), n = Math.max(8, Math.ceil(len)), pts = [], bulbs = [];
+      const set = G.lightSets[(s.set - 1) % G.lightSets.length];
       for (let i = 0; i <= n; i++) {
         const t = i / n, p = new THREE.Vector3().lerpVectors(a, b, t);
         p.y -= Math.sin(t * Math.PI) * sag;
         pts.push(p);
-        if (i % 4 === 2 && i > 1 && i < n - 1) { bulbs.push(p.x, p.y - 0.8, p.z); c.setStyle(set[(i >> 2) % set.length], SRGB); base.push(c.r, c.g, c.b); cols.push(c.r, c.g, c.b); }
+        if (i % 4 === 2 && i < n - 1) bulbs.push([p.x, p.y - .38, p.z, set[(i >> 2) % set.length]]);
       }
       const obj = new THREE.Group();
       obj.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), wireMat));
-      const bg = new THREE.BufferGeometry();
-      bg.setAttribute('position', new THREE.Float32BufferAttribute(bulbs, 3));
-      const ca = new THREE.Float32BufferAttribute(cols, 3);
-      bg.setAttribute('color', ca);
-      obj.add(new THREE.Points(bg, bulbMat));
+      obj.add(strand(strandGeometry(bulbs)));
       scene.add(obj);
-      w = { key, obj, update(now) {                       // they twinkle after dark, each in its own time
-        const d = lit.L;
-        for (let i = 0; i < ca.count; i++) { const k = 0.55 + 0.45 * d * (0.75 + 0.25 * Math.sin(now * 3 + i * 1.7)); ca.setXYZ(i, base[i * 3] * k, base[i * 3 + 1] * k, base[i * 3 + 2] * k); }
-        ca.needsUpdate = true;
-      } };
-      wires.set(s, w); w.update(now);
+      wires.set(s, { key, obj });
     }
-    for (const [s, w] of wires) if (!seen.has(s)) { scene.remove(w.obj); wires.delete(s); }
+    for (const [s, w] of wires) if (!seen.has(s)) { removeWire(w.obj); wires.delete(s); }
   }
 
   /* ---------- the walker, and the camera that follows them ---------- */
-  let yaw = 0, pitch = 0.085, dist = 94;                    // the camera: which way it looks, how far down, how far back
+  let yaw = 0, pitch = .18, dist = 106;                    // the camera: which way it looks, how far down, how far back
   let swoop = null;                                       // coming down out of the view from above, or going back up
   // Watch comes down now and then to follow one of the villagers about (src/kiosk.js): then the camera trails them,
   // nobody is steered, and the walker stays wherever they were (if anyone ever went for a walk at all).
   let follow = null, snap = false;
   let over = 0;                                           // how much further down the camera looks, to see over rising ground
-  const walker = makeWalker(G, { DZ });
+  const groundPlan = footprints(G, DZ);
+  const walker = makeWalker(G, { DZ, ground: groundPlan });
   const target = new THREE.Vector3(), v3 = new THREE.Vector3();
   function trail(dt) {
     const e = follow, gy = standing(e.x, e.y), tx = e.x, ty = heightAt(e.x, gy) + 8 + (e.z || 0), tz = gy * DZ;
@@ -514,7 +531,7 @@ export function makeWorld3D(G, canvas) {
   }
   function aim(dt) {
     if (follow) trail(dt);
-    else target.set(walker.x, heightAt(walker.x, walker.y) + 11, walker.y * DZ);
+    else target.set(walker.x, heightAt(walker.x, walker.y) + 9, walker.y * DZ);
     // drifts round behind the walker while they walk, unless you are looking round yourself
     if (!follow && walker.moving && !dragging && walker.ahead !== null && now - lookedAt > 1.2) {
       let want = walker.ahead, dd = want - yaw;
@@ -530,7 +547,8 @@ export function makeWorld3D(G, canvas) {
       over += (more - over) * Math.min(1, dt * (more > over ? 6 : 1.5));
     }
     const ch = Math.cos(pitch + over), sh = Math.sin(pitch + over);
-    const px = target.x + Math.sin(yaw) * dist * ch, pz = target.z + Math.cos(yaw) * dist * ch, py = target.y + dist * sh;
+    const px = target.x + Math.sin(yaw) * dist * ch, pz = target.z + Math.cos(yaw) * dist * ch;
+    const py = target.y + dist * sh + clearance(dt, dist * ch, dist * sh);
     if (swoop) {
       const k = Math.min(1, (now - swoop.t0) / swoop.secs), u = k * k * (3 - 2 * k);
       const from = swoop.down ? swoop.high : { x: px, y: py, z: pz, tx: target.x, ty: target.y, tz: target.z };
@@ -550,34 +568,41 @@ export function makeWorld3D(G, canvas) {
     return { x: v.x, y: h * 0.9, z: (v.y + v.LH * 0.2) * DZ, tx: v.x, ty: 0, tz: v.y * DZ };
   }
 
-  // Cut away a tree or wall directly between the camera and the figure. Test a segment
-  // at chest height against local model bounds, once per model rather than per triangle.
-  const sight = new THREE.Ray(), bound = new THREE.Box3(), crossing = new THREE.Vector3();
-  function uncover() {
-    sight.origin.copy(camera.position);
-    sight.direction.copy(target);
-    sight.direction.y -= follow ? 3 : 6;
-    sight.direction.sub(sight.origin);
-    const length = sight.direction.length();
-    sight.direction.normalize();
+  // Let foreground objects cover the walker normally. Ease the eye up if a roof or
+  // a crown would swallow the camera itself. Measure from the unadjusted boom so the
+  // correction cannot turn itself on and off. Never change yaw or the player's input.
+  let lift = 0;
+  function clearance(dt, reach, rise) {
+    const sx = Math.sin(yaw), sz = Math.cos(yaw);
+    let want = 0;
+    for (const b of groundPlan.tall) {
+      const dx = b.x - target.x, dz = b.z - target.z;
+      const along = dx*sx + dz*sz, across = Math.abs(dx*sz - dz*sx);
+      const tree = !b.w && b.it.type !== 'cabin';
+      const radius = tree ? b.radius + 3 : b.w ? 4 : 16;
+      const side = Math.abs(sz)*b.w + Math.abs(sx)*b.d + radius;
+      const depth = Math.abs(sx)*b.w + Math.abs(sz)*b.d + radius;
+      if (along + depth < reach*.25 || along-depth > reach+24 || across > side+20) continue;
+      // A tree half way down the street may briefly obscure you. A house fills
+      // the whole view, so start rising a little earlier and look over its ridge.
+      const near = THREE.MathUtils.smoothstep((along+depth)/reach, tree ? .55 : .25, tree ? .92 : .69);
+      const edge = 1 - THREE.MathUtils.smoothstep(across-side, 0, 20);
+      const past = 1 - THREE.MathUtils.smoothstep(along-depth-reach, 0, 24);
+      const top = heightAt(b.it.x, b.it.y) + b.height + 4 - target.y;
+      const above = top / Math.max(.48, Math.min(1, along/reach)) - rise;
+      want = Math.max(want, Math.min(above, dist*.8) * near * edge * past);
+    }
+    // Fast in, slower out. Start at the right height while descending from overhead.
+    const change = THREE.MathUtils.damp(lift, want, want > lift ? 10 : 3.5, dt) - lift;
+    lift = swoop ? want : lift + THREE.MathUtils.clamp(change, -dt*dist, dt*dist*1.6);
+    return lift;
+  }
+  function detailByDistance() {
     for (const r of recs.values()) {
       if (r.kind !== 'model') continue;
-      const m = r.holder;
-      const distance2 = m.position.distanceToSquared(camera.position);
-      if (m.userData.tips) m.userData.tips.visible = distance2 < 330 * 330;
-      // Beyond the fog the model would have exactly the colour of the air.
-      m.visible = distance2 < (scene.fog.far + 100) ** 2 || swoop !== null;
-      let hidden = false;
-      if (m.visible && !swoop && distance2 <= (length + 65) ** 2) {
-        if (!r.bounds) r.bounds = new THREE.Box3().setFromObject(m).translate(v3.copy(m.position).negate());
-        bound.copy(r.bounds).translate(m.position);
-        hidden = bound.containsPoint(sight.origin) ||
-          !!sight.intersectBox(bound, crossing) && crossing.distanceTo(sight.origin) < length - 3;
-      }
-      if (!!r.hidden !== hidden) {
-        r.hidden = hidden;
-        m.traverse(o => o.layers.set(hidden ? 1 : 0));
-      }
+      const m = r.holder, d = m.position.distanceToSquared(camera.position);
+      if (m.userData.tips) m.userData.tips.visible = d < 330 * 330;
+      m.visible = d < (scene.fog.far + 100) ** 2 || swoop !== null;
     }
   }
 
@@ -611,17 +636,29 @@ export function makeWorld3D(G, canvas) {
     const b = canvas.getBoundingClientRect();
     ndc.set((cx - b.left) / b.width * 2 - 1, -((cy - b.top) / b.height * 2 - 1));
     ray.setFromCamera(ndc, camera);
-    const hits = ray.intersectObjects([...recs.values()].filter(r => r.holder.visible && !r.hidden).map(r => r.holder), true);
-    for (const h of hits) {
-      if (h.object === ground || h.object === beyond) break;
-      const e = [...recs.entries()].find(([, r]) => { let o = h.object; while (o) { if (o === r.holder) return true; o = o.parent; } return false; });
-      if (e && e[0].thing) continue;
-      if (e && e[0] === walker.me) { walker.touch(); return; }
-      if (e && e[0] !== walker.me) { walker.goTo(e[0].x, e[0].walker === undefined && e[0].pose ? standing(e[0].x, e[0].y) : e[0].y + 2, e[0]); return; }
+    const targets = [ground], owners = new Map();
+    for (const [item, r] of recs) {
+      if (item.thing || !r.holder.visible) continue;
+      targets.push(r.holder);
+      owners.set(r.holder, item);
     }
-    // At low camera angles even small rises change the position under the cursor.
-    const hit = ray.intersectObject(ground, false)[0];
-    if (hit) { walker.goTo(hit.point.x, hit.point.z / DZ, null); return; }
+    const hits = ray.intersectObjects(targets, true);
+    for (const h of hits) {
+      // At low camera angles even small rises can hide a target.
+      if (h.object === ground) { walker.goTo(h.point.x, h.point.z / DZ, null); return; }
+      let holder = h.object;
+      while (holder && holder.visible && !owners.has(holder)) holder = holder.parent;
+      if (!owners.has(holder)) continue;
+      const item = owners.get(holder), r = recs.get(item);
+      if (r.kind === 'card') {
+        // Only the painted pixels count, never the empty space around the walker.
+        const p = pixels(r.img);
+        if (!p.at(Math.floor(h.uv.x*p.w), Math.floor((1-h.uv.y)*p.h))) continue;
+      }
+      if (item === walker.me) walker.touch();
+      else walker.goTo(item.x, item.walker === undefined && item.pose ? standing(item.x, item.y) : item.y + 2, item);
+      return;
+    }
     const t = ray.ray.direction.y < -0.001 ? -ray.ray.origin.y / ray.ray.direction.y : -1;
     if (t > 0) walker.goTo(ray.ray.origin.x + ray.ray.direction.x * t, (ray.ray.origin.z + ray.ray.direction.z * t) / DZ, null);
   }
@@ -754,6 +791,7 @@ export function makeWorld3D(G, canvas) {
       if (slowFrames > 24) pixelBudget = lowBudget;
     }
     fit();
+    groundPlan.refresh();
     if (!follow) walker.update(dt, keys, yaw, dragging);
     aim(dt);
     const t = G.clock();
@@ -783,10 +821,15 @@ export function makeWorld3D(G, canvas) {
       if (r.seen !== frameNo) drop(e);
       else if (r.holder.userData.update) r.holder.userData.update(e, lit);
     }
-    placeStrings(now);
+    placeStrings();
     buildSome(on ? 6 : 0);
     snow(t);
-    if (draw) { uncover(); present(lit.L); }
+    if (draw) {
+      detailByDistance();
+      paintBoots(target, t);
+      lightStrands(G.still ? 0 : t, lit.L, canvas.height, scene.fog);
+      present(lit.L);
+    }
     const real = performance.now();
     if (lastNow) fps = fps * 0.95 + 1000 / Math.max(1, real - lastNow) * 0.05;
     lastNow = real;
@@ -795,21 +838,24 @@ export function makeWorld3D(G, canvas) {
   return {
     // o.follow: somebody to follow about, for Watch, instead of a walker to steer
     enter(o = {}) {
-      on = true; size = '';
+      on = true; size = ''; lift = 0;
+      for (const v of G.people()) v.route = null;
       if (!o.follow) { slowFrames = 0; pixelBudget = fullBudget; }
       follow = o.follow || null; snap = true;
       if (follow) { yaw = 0; pitch = 0.4; dist = 125; trail(0); }
-      else { walker.arrive(G.view2d()); yaw = 0; pitch = 0.085; dist = 94; }
+      else { walker.arrive(G.view2d()); yaw = 0; pitch = .18; dist = 106; }
       paintGround(0, true);
       const high = above();
       swoop = { down: true, t0: now, secs: G.still ? 0.01 : 1.6, high };
     },
     leave() {
       on = false; keys.clear();
+      for (const v of G.people()) v.route = null;
       if (follow) G.lookAt(follow.x, follow.y - 10); else { walker.leave(); G.lookAt(walker.x, walker.y - 10); }
       follow = null;
     },
     // what there is to do where the walker stands (a label for the button), doing it, and a line about it
+    route: (m, x, y) => groundPlan.route(m, x, y, true),
     offer: () => walker.offer(), act: () => walker.touch(), hint: () => walker.hint(), busy: () => walker.busy(), pile: () => walker.pile(),
     state: () => walker.state(), face: (x, y) => walker.turn(x, y), driftBy: (x, y, r) => G.driftAt(x, y, r),
     // where somebody's head is on the page (null if it is out of the picture): for the words over it
@@ -826,7 +872,7 @@ export function makeWorld3D(G, canvas) {
     fps: () => fps,
     frame,
     me: walker.me,                                       // (the view from above shows them too, standing where they left off)
-    info: () => ({ x: Math.round(walker.x), y: Math.round(walker.y), up: recs.get(walker.me) ? +recs.get(walker.me).holder.position.y.toFixed(1) : null, over: +over.toFixed(2), yaw: +yaw.toFixed(2), pitch: +pitch.toFixed(2), dist: Math.round(dist), fps: Math.round(fps),
+    info: () => ({ x: Math.round(walker.x), y: Math.round(walker.y), up: recs.get(walker.me) ? +recs.get(walker.me).holder.position.y.toFixed(1) : null, over: +over.toFixed(2), lift: +lift.toFixed(1), yaw: +yaw.toFixed(2), pitch: +pitch.toFixed(2), dist: Math.round(dist), fps: Math.round(fps),
       following: follow ? follow.name || '?' : null, shown: recs.size, models: [...recs.values()].filter(r => r.kind === 'model').length, queued: queue.length, doing: walker.doing() }),
     // for scripts: put the camera somewhere, and the walker
     pose(o) { swoop = null; if (o.yaw !== undefined) yaw = o.yaw; if (o.pitch !== undefined) pitch = o.pitch; if (o.dist !== undefined) dist = o.dist; if (o.x !== undefined) walker.put(o.x, o.y); lookedAt = now; },

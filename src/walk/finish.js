@@ -4,6 +4,16 @@
 import * as THREE from 'three';
 import { hash2, vnoise } from '../util.js';
 
+// The opaque picture has a spare alpha channel. Mark the materials to shade
+// without another render pass, leaving the sky, terrain and lamplight alone.
+function markSurface(shader) {
+  shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>',
+    '#include <opaque_fragment>\n  gl_FragColor.a = 0.0;');
+}
+export function softShade(material) {
+  if (material.isMeshLambertMaterial && !material.transparent) material.onBeforeCompile = markSurface;
+}
+
 // Flecks of frost and larger wind-swept patches. Sample in world space, so they stay on
 // the ground as you walk. The smaller mip levels average to neutral in the distance.
 function frost() {
@@ -56,7 +66,8 @@ export function finish(renderer, scene, camera) {
         return max(0., c.r - c.b * .81 - .036) * vec3(1.,.47,.13);
       }
       void main() {
-        vec3 c = texelFetch(picture, ivec2(gl_FragCoord.xy), 0).rgb;
+        vec4 sampleAtPixel = texelFetch(picture, ivec2(gl_FragCoord.xy), 0);
+        vec3 c = sampleAtPixel.rgb;
         float z = distanceAt(vec2(0.));
         vec4 delta = vec4(distanceAt(vec2(-1,0)), distanceAt(vec2(1,0)),
                           distanceAt(vec2(0,-1)), distanceAt(vec2(0,1))) - z;
@@ -77,6 +88,20 @@ export function finish(renderer, scene, camera) {
         c *= 1.04 - .49 * dot(r,r);
         // Lift the darkest tones to ink blue so the unlit sides still show their colours.
         c += vec3(.004,.004,.011) * (1. - c);
+        // Eleven soft value steps with cooler shadows. Fade the steps with
+        // distance so distant roofs and moving figures don't sparkle in fog.
+        if (sampleAtPixel.a < .5 && z < 320.) {
+          vec3 s = sqrt(clamp(c, 0., 1.));
+          float value = dot(s, vec3(.26,.62,.12));
+          float dither = mod(gl_FragCoord.x + gl_FragCoord.y, 2.) - .5;
+          float band = floor(value * 11. + .5 + .11 * dither) / 11.;
+          s = mix(vec3(value), s, 1.10) + .74 * (band - value);
+          s += vec3(-.048,.003,.061) * (1. - value);
+          float relief = max(abs(delta.x+delta.y), abs(delta.z+delta.w)) / z;
+          float rim = smoothstep(.012,.047,edge/z) * smoothstep(.006,.022,relief);
+          s = clamp(mix(s, vec3(.11,.105,.21), .26 * rim), .048, 1.);
+          c = mix(s*s, c, smoothstep(140.,320.,z));
+        }
         gl_FragColor = vec4(c, 1.);
         #include <colorspace_fragment>
       }`

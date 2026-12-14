@@ -148,6 +148,7 @@ const LIFE_SPEED = location.hash === '#fast' ? 20 : 1;    // #fast runs every li
 
 let birds = [], fox = null, foxT = 3, birdT = 2;
 let herd = [], herdT = 12, sparks = [], notes = [], splats = [];
+const PRINT_LIFE = 45;
 let puffs = [], plops = [], bits = [], prints = [], trail = [], tracks = [], flakesFx = [], sparkles = [], pops = [];
 let plopT = 3;
 
@@ -1397,7 +1398,10 @@ function tread(m, ox, oy, k = 1) {
   m.walked = 0; m.foot = -m.foot;
   const gi = cellOf(m.x, m.y);
   if (!pathG[gi] || drift[gi] > 0.35) prints.push({ x: Math.round(m.x) + m.foot, y: Math.round(m.y), age: 0 });
-  if (wearAt(m.x, m.y) > 1.25) moment('trail', m.x, m.y - 12, 'A trail is wearing in where people keep walking.');
+  checkTrail(m.x, m.y);
+}
+function checkTrail(x, y) {
+  if (wearAt(x, y) > 1.25) moment('trail', x, y - 12, 'A trail is wearing in where people keep walking.');
 }
 const onPath = (x, y, r) => world.path({ x, y, type: '' }, r);
 // Skis leave a pair of lines, one either side of where the skier went. They last longer than footprints.
@@ -1456,7 +1460,8 @@ const folk = makeFolk({
   gold(x, y) { if (!still) sparks.push({ x, y, vx: (rand() - 0.5) * 4, vy: 10 + rand() * 8, age: 0, life: 0.7 + rand() * 0.5 }); },
   hour: () => time, dark: () => lightNow().L, clock: () => clock, count: t => counts[t], near: (it, kind, r) => world.count(it, kind, r),
   nextPerson: () => housed++, later: fn => setTimeout(fn, 0),
-  routeTo, pace, tread, earn: (n, x, y) => earn(n, x, y, 'people'), say, moment, burst, pan, blocked, onPath, yardSpot, setWood, relook: applyLook,
+  routeTo: (m, x, y) => walking && m.walking ? walk.route(m, x, y) : routeTo(m, x, y),
+  pace, tread, earn: (n, x, y) => earn(n, x, y, 'people'), say, moment, burst, pan, blocked, onPath, yardSpot, setWood, relook: applyLook,
   storm: () => sky.storm, snowing: () => sky.fall, settling: () => sky.settling(), aurora: () => sky.aurora, dogs: () => dogs,
   sleigh: () => sleigh, tonight: () => wonders.tonight('carols') && !(toMid() === 0 && yuleOf()) ? 'carols' : '', earlyBed: () => wonders.earlyBed(), carolled: () => wonders.carolled(),
   notice: () => { const b = boardOf(); return b && b.due ? b : null; }, pin: (b, v) => pin(b, v), sent: k => sent[k] === sky.day, fireworks: () => fw,
@@ -2284,7 +2289,7 @@ function update(dt) {
   for (const p of prints) p.age += dt;
   for (const p of tracks) p.age += dt;
   while (tracks.length && tracks[0].age > 170) tracks.shift();
-  if (prints.length && (prints[0].age > 45 || prints.length > 600)) prints = prints.filter((p, i) => p.age <= 45 && i >= prints.length - 600);
+  if (prints.length && (prints[0].age > PRINT_LIFE || prints.length > 600)) prints = prints.filter((p, i) => p.age <= PRINT_LIFE && i >= prints.length - 600);
   wearT -= dt;
   if (wearT <= 0) {                                      // fresh snow slowly fills trails nobody is using
     wearT = 4;
@@ -2594,7 +2599,7 @@ function render() {
   ctx.globalAlpha = 1;
   for (const p of prints) {
     ctx.fillStyle = 'rgba(168,188,220,' + (p.age < 20 ? 0.85 : p.age < 34 ? 0.5 : 0.25) + ')';
-    ctx.fillRect(p.x, p.y, p.size || 1, 1);
+    ctx.fillRect(Math.floor(p.x), Math.floor(p.y), p.size || 1, 1);
     if (p.size > 1) ctx.fillRect(p.x - 1, p.y + 1, 3, 1);
   }
   let faint = -1;                                        // ski tracks: oldest first, so the colour only changes twice
@@ -3669,14 +3674,14 @@ let walk = null, walking = false, walkLoading = false;
 // view from above shows their walker. walkBroken: 3D will not start here (no WebGL), or is too slow to watch.
 let following = false, walkedByHand = false, walkBroken = false;
 const scene3 = {
-  WW, WH, CELL, GW, GH, still,
+  WW, WH, CELL, GW, GH, still, marketOn, stepCost,
   items: () => items, people: () => people, dogs: () => dogs, cats: () => cats, herd: () => herd, fox: () => fox,
   birds: () => birds, tits: () => tits, strings: () => strings, works: () => works, cabins: () => cabins, hills: () => hills, ponds: () => ponds,
   others: () => [...wonders.entities(), ...sleigh.entities(), ...stock.entities(), ...stalls()],
   ground: { base: gndC, dust: dustC, wear: wearC }, groundStamp: () => groundStamp, sceneStamp: () => sceneStamp,
   groundWithoutHills: g => composeGround(g, false), hillAt, land, spec: t => SPEC[t],
   bake() { bakeTrails(6); bakeDusts(6); },
-  marks: () => marks, prints: () => prints, tracks: () => tracks,
+  marks: () => marks, prints: () => prints, printLife: PRINT_LIFE, tracks: () => tracks,
   light: () => lightNow(), time: () => time, clock: () => clock, sunrise: SUNRISE, sunset: SUNSET, moon: MOON,
   lights(t) { gatherLights(t); return lightsNow; },
   sky,
@@ -3700,7 +3705,7 @@ const scene3 = {
   cell: (x, y) => cellOf(x, y), block: i => blockG[i], soft: i => softG[i], inWall, onHill: (h, x, y) => onHill(h, x, y),
   poke: (x, y, flat = true) => poke(x, y, true, !flat),
   personAt: (x, y) => personAt(x, y), person, hook: (it, tx) => hook(it, tx), lightSets: LIGHT_SETS,
-  tread: (m, ox, oy) => tread(m, ox, oy), route: (m, x, y) => routeTo(m, x, y),
+  route: (m, x, y) => routeTo(m, x, y),
   owned, say: (t, ms) => say(t, ms), Snd,
   // what whoever is out walking can do besides walk and touch (src/walk/walker.js): sled, roll up a snowman, dig out a path
   faceAt: (x, y) => faceAt(x, y), speak, moment, earn, pan,
@@ -3729,6 +3734,14 @@ const scene3 = {
   // open snow: nothing laid, built, frozen or heaped there
   openSnow: (x, y) => { const i = cellOf(x, y); return x > 6 && y > 8 && x < WW - 6 && y < WH - 4 && !blockG[i] && !pathG[i]; },
   pack(x, y, amt) { addWear(x, y, amt); },
+  // Keep the walker's exact footfalls in the same snow as all the other prints.
+  // A hill (4) is snow too, even though it can't wear down into a path.
+  bootprint(x, y, angle, boot) {
+    const i = cellOf(x, y);
+    if ((blockG[i] && blockG[i] !== 4) || ice.at(x, y) || (pathG[i] && drift[i] <= .35)) return;
+    prints.push({ x, y, age: 0, angle, boot });
+    checkTrail(x, y);
+  },
   runners: (m, ox, oy) => skiTrack(m, ox, oy),
   ran(hl) { hl.uses++; hl.idle = 0; dirty = true; },
   // a snowman of your own: '' if one could stand there, or why not
@@ -3838,6 +3851,7 @@ if (import.meta.env.DEV) window.diorama = {
   hold(yes) { heldStill = !!yes; },
   walkStep(secs) { const dt = 1 / 30; for (let t = 0; t < secs; t += dt) { if (playing) passTime(dt); update(dt); walk.frame(dt, dt, t + dt >= secs); passingBy(); } showSays(); showDo(); hud(); setStatus(performance.now() > sayUntil ? hint() : sayText); },
   get walk3d() { return walk; },
+  bootprints: () => prints.filter(p => p.boot),
   // where a world pixel is on the page right now, in CSS pixels
   toPage(x, y) { const r = cv.getBoundingClientRect(); return [r.left + (x - camX + 0.5) * PX, r.top + (y - camY + 0.5) * PX]; },
   zoom: () => ({ PX, base: basePX, lo: zoomLo, hi: zoomHi, to: +zoomTo.toFixed(3) }),

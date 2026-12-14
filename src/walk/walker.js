@@ -15,8 +15,8 @@ const GROW = 0.05;                                       // what a ball gains ac
 const TOUCHES = { cabin: 'Knock', hall: 'Knock', sauna: 'Knock', bakery: 'Knock', store: 'Knock', inn: 'Knock', barn: 'Knock', pine: 'Shake it', oak: 'Shake it', board: 'Read the board', snowman: 'Pat him', yule: 'Shake it', belfry: 'Ring the bell' };
 
 // (everything here is in the map's own coordinates; the 3D view counts depth double, DZ, so steps are worked out there)
-export function makeWalker(G, { DZ }) {
-  const me = { who: 5, kid: true, x: 0, y: 0, dir: 1, pose: 'front', frame: 2, img: null, ax: 8, ay: 15, z: 0, held: null, walked: 0, foot: 1, walker: true,
+export function makeWalker(G, { DZ, ground }) {
+  const me = { who: 5, kid: true, x: 0, y: 0, dir: 1, pose: 'front', frame: 2, img: null, ax: 8, ay: 15, z: 0, held: null, walker: true,
     imgF: null, small: true, sh: true, box: null, born: -9, name: 'You', doing: 'out for a walk', tow: null, sled: null, prop: null };
   let goal = null, vx = 0, vy = 0, yawNow = 0, now = 0;
   const face = { x: 0, y: 1 };                           // the way they are facing, on the 3D ground
@@ -27,19 +27,7 @@ export function makeWalker(G, { DZ }) {
   let shovel = -9, nagged = -9, offer = null, offered = -9, hatAsked = -9;
   me.img = G.person(me.who, me.kid, 'front', 2, 1, null);
 
-  const solid = (x, y) => {
-    if (x < 4 || y < 6 || x > G.WW - 4 || y > G.WH - 3) return true;
-    const i = G.cell(x, y), b = G.block(i);
-    return b === 1 || b === 3 || G.soft(i) === 1 && solidTrunk(x, y);
-  };
-  // trunks and rocks are only soft to the villagers' route-finder; you bump into them, but only near their middle
-  const solidTrunk = (x, y) => {
-    for (const it of G.items()) {
-      if (Math.abs(it.x - x) > 6 || Math.abs(it.y - 1 - y) > 3) continue;
-      if (it.type === 'pine' || it.type === 'oak' || it.type === 'rock' || it.type === 'woodpile') return Math.abs(it.x - x) < (it.type === 'rock' ? 5 : 2.5) && Math.abs(it.y - 1 - y) < 2.5;
-    }
-    return false;
-  };
+  const { solid, free } = ground;
   const onIce = (x, y) => G.block(G.cell(x, y)) === 2;
   // how high the ground is, and which hill that is
   const high = (x, y) => { let h = 0; for (const p of G.hills()) h = Math.max(h, G.hillAt(x - p.x, y - p.y)); return h; };
@@ -48,20 +36,38 @@ export function makeWalker(G, { DZ }) {
   const seen = (gx, gz) => ({ away: -gx * Math.sin(yawNow) - gz * Math.cos(yawNow), right: gx * Math.cos(yawNow) - gz * Math.sin(yawNow) });
   const ahead = d => [me.x + face.x * d, me.y + face.y * d / DZ];
 
-  function free(x, y) {
-    for (let r = 0; r < 200; r += 4) for (let a = 0; a < 16; a++) {
-      const px = x + Math.cos(a / 16 * 6.283) * r, py = y + Math.sin(a / 16 * 6.283) * r;
-      if (!solid(px, py) && !solid(px - 3, py) && !solid(px + 3, py)) return [px, py];
-      if (!r) break;
-    }
-    return [x, y];
-  }
   function step(dx, dy) {
-    const nx = me.x + dx, ny = me.y + dy;
-    if (!solid(nx, ny)) { me.x = nx; me.y = ny; return true; }
-    if (dx && !solid(nx, me.y)) { me.x = nx; return true; }      // slide along whatever is in the way
-    if (dy && !solid(me.x, ny)) { me.y = ny; return true; }
-    return false;
+    // Check the whole stride even at a run on a slow frame. Slide along a wall
+    // without taking the unchecked part of a diagonal step through its corner.
+    const n = Math.ceil(Math.hypot(dx, dy * DZ) / 1.5);
+    let moved = false;
+    for (let i = 0; i < n; i++) {
+      const x = me.x + dx / n, y = me.y + dy / n;
+      if (!solid(x, y)) { me.x = x; me.y = y; }
+      else if (dx && !solid(x, me.y)) me.x = x;
+      else if (dy && !solid(me.x, y)) me.y = y;
+      else break;
+      moved = true;
+    }
+    return moved;
+  }
+  // Measure strides on the ground, after collisions. The planted boot and the
+  // walking frame switch together, even when turning or changing speed.
+  let nextStep = 1, foot = 1;
+  function tread(ox, oy, running) {
+    const dx = me.x - ox, dz = (me.y - oy) * DZ, d = Math.hypot(dx, dz);
+    G.pack(me.x, me.y, Math.hypot(dx, me.y - oy) * .15 * (me.kid ? .6 : 1));
+    const stride = (me.kid ? 4.6 : 5.8) * (running ? 1.28 : 1);
+    while (nextStep <= d) {
+      foot = -foot;
+      const offset = foot * (me.kid ? .92 : 1.04);
+      const x = ox + (dx * nextStep - dz * offset) / d;
+      const y = oy + (dz * nextStep + dx * offset) / (d * DZ);
+      G.bootprint(x, y, Math.atan2(dx, -dz) + foot * .1, foot * (me.kid ? .88 : 1));
+      nextStep += stride;
+    }
+    nextStep -= d;
+    me.frame = foot < 0 ? 1 : 0;
   }
   const draw = () => { me.img = G.person(me.who, me.kid, me.pose, me.frame, me.dir, me.held); };
   // a pose the 3D view is to show as it is given (it turns walkers to face the way they go, but knows nothing of these)
@@ -105,7 +111,7 @@ export function makeWalker(G, { DZ }) {
     const sp = Math.hypot(r.vx, r.vz);
     r.peak = Math.max(r.peak, sp); r.t += dt;
     const nx = me.x + r.vx * dt, ny = me.y + r.vz * dt / DZ;
-    if (solid(nx, ny)) { tumble(); return; }
+    if (!ground.clear(ox, oy, nx, ny)) { tumble(); return; }
     me.x = nx; me.y = ny;
     // a jump has a lip of packed snow at the foot of its near side
     if (!r.air && r.hl.form === 'jump' && sp > 28 && Math.abs(me.x - r.hl.x) < 9 && oy - r.hl.y < 15.5 && me.y - r.hl.y >= 15.5) { r.air = 0.01; r.up = 10 + sp * 0.3; G.Snd.swish(G.pan(me.x)); }
@@ -175,6 +181,7 @@ export function makeWalker(G, { DZ }) {
   function standIt() {
     const x = Math.round(ball.x), y = Math.round(ball.y), why = G.snowmanAt(x, y);
     if (why) { G.Snd.nope(); G.say(why, 3000); return; }
+    goal = null;
     pile = { x, y, z: 0, n: 1, img: snowPile(1), ax: 3, ay: 4, small: true, sh: true, box: null, born: -9, imgF: null, walker: true };
     ball = null;
     G.burst(x, y, 4); G.Snd.plop(G.pan(x));
@@ -183,7 +190,7 @@ export function makeWalker(G, { DZ }) {
   }
   function stack() {
     const p = pile;
-    ball = null;
+    ball = null; goal = null;   // the spot we were heading for now belongs to the snowman
     G.burst(p.x, p.y - 3 * p.n, 4); G.Snd.plop(G.pan(p.x));
     busy = { kind: 'pat', t: 0, len: 0.7 };
     if (p.n < 2) { p.n = 2; p.img = snowPile(2); p.ay = 7; G.say('And one more, for his head.', 3500); return; }
@@ -258,10 +265,14 @@ export function makeWalker(G, { DZ }) {
     me,
     get x() { return me.x; }, get y() { return me.y; },
     moving: false, ahead: null,
-    arrive(view) { [me.x, me.y] = free(view.x, view.y + 20); goal = null; vx = vy = 0; },
-    put(x, y) { [me.x, me.y] = free(x, y); },
+    arrive(view) { api.put(view.x, view.y + 20); },
+    put(x, y) { ground.refresh(); [me.x, me.y] = free(x, y); goal = null; vx = vy = 0; nextStep = 1; },
     // a tap on the snow (or on something: then, once there, touch it)
-    goTo(x, y, what) { if (!busy && !ride) goal = { x, y, what, t: 0 }; },
+    goTo(x, y, what) {
+      if (busy || ride) return;
+      const path = ground.route(me, x, y);
+      goal = path ? { path, what, t: 0 } : null;
+    },
     doing: () => ride ? 'sledding' : busy ? busy.kind : ball ? 'rolling a ball of snow' : goal ? (goal.what ? 'going over to something' : 'walking over there') : api.moving ? 'walking' : 'standing',
     busy: () => !!(busy || ride || ball),
     pile: () => pile,
@@ -315,6 +326,8 @@ export function makeWalker(G, { DZ }) {
     },
     update(dt, keys, yaw) {
       yawNow = yaw; now += dt;
+      // A snowman can be finished, or a tree grow, where someone stood.
+      if (solid(me.x, me.y)) [me.x, me.y] = free(me.x, me.y);
       me.asIs = false; me.prop = null;
       if (pile && G.items().some(it => !it.flat && Math.abs(it.x - pile.x) < 5 && Math.abs(it.y - pile.y) < 3)) { pile.dead = true; pile = null; }      // something has been put where it stood
       // a snowman begun: a child who is about comes over to see (asked for now and then, until one is free to)
@@ -323,17 +336,24 @@ export function makeWalker(G, { DZ }) {
       if (busy) { api.moving = false; vx = vy = 0; during(dt); haul(); draw(); return; }
       // which way the keys say, as the camera sees it
       const fwd = (keys.has('f') ? 1 : 0) - (keys.has('b') ? 1 : 0), side = (keys.has('r') ? 1 : 0) - (keys.has('l') ? 1 : 0);
-      let mx = 0, my = 0;
+      let mx = 0, my = 0, travel = Infinity;
       if (fwd || side) {
         goal = null;
         mx = -Math.sin(yaw) * fwd + Math.cos(yaw) * side; my = -Math.cos(yaw) * fwd - Math.sin(yaw) * side;
       } else if (goal) {
-        const dx = goal.x - me.x, dy = (goal.y - me.y) * DZ, d = Math.hypot(dx, dy);
+        const path = goal.path;
+        while (path.length > 1 && Math.hypot(path[0][0]-me.x, (path[0][1]-me.y)*DZ) < 1.5
+          && ground.clear(me.x, me.y, ...path[1])) path.shift();
+        const [x,y] = path[0], dx = x - me.x, dy = (y - me.y) * DZ, d = Math.hypot(dx, dy);
         goal.t += dt;
-        if (d < (goal.what ? 9 : 2) || goal.t > 20) {
+        if (goal.t > 45 || goal.what?.dead) goal = null;
+        else if (path.length === 1 && d < (goal.what ? 5 : 1.5)) {
           const what = goal.what; goal = null;
-          if (what) { api.turn(what.x - me.x, (what.y - me.y) * DZ); me.dir = what.x < me.x ? -1 : 1; me.pose = 'side'; if (!G.poke(what.x, what.y - 4) && !G.poke(what.x, what.y - 10)) G.poke(what.x, what.y - (what.h || 16) / 2); }
-        } else { mx = dx / d; my = dy / d; }
+          if (what && Math.hypot(what.x-me.x, (what.y-me.y)*DZ) < 18) {
+            api.turn(what.x - me.x, (what.y - me.y) * DZ);
+            if (!G.poke(what.x, what.y - 4) && !G.poke(what.x, what.y - 10)) G.poke(what.x, what.y - (what.h || 16) / 2);
+          }
+        } else if (d) { mx = dx / d; my = dy / d; travel = d; }
       }
       const l = Math.hypot(mx, my), ice = onIce(me.x, me.y);
       // (a ball of snow is slow going, the bigger the slower; and so is a sled, uphill)
@@ -342,18 +362,22 @@ export function makeWalker(G, { DZ }) {
       if (ice) {                                          // on the ice you keep going, and turn slowly
         const k = Math.min(1, dt * 1.6);
         vx += ((l ? mx / l * sp : 0) - vx) * k; vy += ((l ? my / l * sp : 0) - vy) * k;
-      } else { vx = l ? mx / l * sp : 0; vy = l ? my / l * sp : 0; }
+      } else {
+        const speed = dt > 0 ? Math.min(sp, travel/dt) : sp;
+        vx = l ? mx / l * speed : 0; vy = l ? my / l * speed : 0;
+      }
       const moved = (vx || vy) && step(vx * dt, vy * dt / DZ);      // (vx, vy are on the 3D ground)
-      if (!moved) { vx = vy = 0; if (goal && !goal.what) goal = null; }
+      if (!moved) { vx = vy = 0; if (goal && l) goal = null; }
       api.moving = Math.hypot(me.x - ox, (me.y - oy) * DZ) > 0.01;
       if (api.moving) {
         const dx = me.x - ox, dy = me.y - oy;
         if (l) { api.ahead = Math.atan2(-mx, -my); api.turn(mx, my); }
         if (Math.abs(dy) > Math.abs(dx) * 1.1) me.pose = dy < 0 ? 'back' : 'front';
         else { me.pose = 'side'; me.dir = dx < 0 ? -1 : 1; }
-        me.frame = Math.floor(G.clock() * (me.kid ? 6.5 : 5) * (sp > WALK * 1.2 ? 1.5 : 1)) % 2;
-        if (ice && l < 0.1) me.frame = 2;
-        G.tread(me, ox, oy);
+        if (ice) {
+          me.frame = l < .1 ? 2 : Math.floor(G.clock() * (me.kid ? 6.5 : 5) * (sp > WALK * 1.2 ? 1.5 : 1)) % 2;
+          nextStep = 1;
+        } else tread(ox, oy, sp > WALK * 1.2);
       } else me.frame = 2;
       haul();
       if (ball) { roll(dt); me.prop = ball; }
