@@ -19,7 +19,8 @@ import { WORKS, SEATS, STALLS } from './works.js';
 import { SHOPS } from './life.js';
 
 const BASE = { z: 0, imgF: null, small: true, sh: true, box: null, born: -9 };
-const PILE_MAX = 12, FIRE_LOAD = 3;
+const PILE_MAX = 12;
+export const FIRE_LOAD = 3;
 
 export function makeFolk(W) {
   const rand = Math.random;
@@ -707,7 +708,7 @@ export function makeFolk(W) {
   const SPOTS = [[-15, 0, 'sit', 1], [15, 0, 'sit', -1], [-9, 6, 'back', 1], [9, 6, 'back', -1], [-10, -5, 'front', 1], [10, -5, 'front', -1], [0, 8, 'back', 1], [-18, 1, 'side', 1], [18, 1, 'side', -1]];
   function freeSpot(f) {
     const taken = new Set(W.people().filter(o => o.at === f).map(o => o.spot));
-    return SPOTS.findIndex((s, k) => !taken.has(k));
+    return SPOTS.findIndex((s, k) => k !== f.walkSeat && !taken.has(k));
   }
   function* gather(v, f) {
     const k = freeSpot(f);
@@ -841,7 +842,7 @@ export function makeFolk(W) {
           const f = Math.pow(0.3, v.dt); k.vx *= f; k.vy *= f;
           if (Math.abs(k.x - p.x) > span() - 1 && Math.abs(k.y - p.y - 1) < 4) {      // between the posts
             const who = k.by;
-            if (who && Math.sign(k.x - p.x) === (who.who % 2 ? 1 : -1)) { who.scored = 1.4; W.moment('hockey', k.x, k.y - 14, who.name + ' has scored.', who); did(who, 'scored on the pond'); Snd.clack(W.pan(k.x)); W.burst(k.x, k.y, 4); }
+            if (who && Math.sign(k.x - p.x) === (who.who % 2 ? 1 : -1)) { who.scored = 1.4; W.moment('hockey', k.x, k.y - 14, who.walker ? 'You scored!' : who.name + ' has scored.', who); did(who, 'scored on the pond'); Snd.clack(W.pan(k.x)); W.burst(k.x, k.y, 4); }
             k.x = p.x; k.y = p.y + 1; k.vx = k.vy = 0; k.by = null;
           } else if (W.deep(k.x, k.y) < 5 || Math.abs(k.x - p.x) > span()) {    // off the bank, and back toward the middle
             const a = Math.atan2(p.y - k.y, p.x - k.x) + (rand() - 0.5) * 1.2, sp = Math.max(10, Math.hypot(k.vx, k.vy) * 0.6);
@@ -1244,7 +1245,7 @@ export function makeFolk(W) {
     const d = doorOf(v.c);
     if (yield* walk(v, d.x, d.y)) W.earn(3, v.x, v.y - 12);
   }
-  const seatAt = sq => { const taken = new Set(W.people().filter(o => o.at === sq && o.seat).map(o => o.spot)); return SEATS.findIndex((s, k) => !taken.has(k)); };
+  const seatAt = sq => { const taken = new Set(W.people().filter(o => o.at === sq && o.seat).map(o => o.spot)); return SEATS.findIndex((s, k) => k !== sq.walkSeat && !taken.has(k)); };
   function* sitOut(v, sq) {
     const k = seatAt(sq);
     if (k < 0) return;
@@ -2005,7 +2006,11 @@ export function makeFolk(W) {
     const idle = v => v.hide ? !v.guest : v.walking && !v.homeward && !v.carry && !v.at && !v.foe && !v.prop && !v.caroller && !v.riding && v.doing !== 'off for a sleigh ride';
     const free = W.people().filter(v => idle(v) && !v.asked && !asleep(v) && v.rode !== call.visit && dist(v, call.stop) < 240);
     free.sort((a, b) => dist(a, call.stop) - dist(b, call.stop) || b.kid - a.kid);
+    // Leave the last place open until the second call if the walker is at
+    // the stop. Once aboard, everyone else can take the remaining seats.
+    const me = W.walker(), waiting = call.asked === 1 && me && dist(me,call.stop) < 80;
     for (const v of free) {
+      if (waiting && call.seats.filter(Boolean).length >= 2) break;
       const k = W.sleigh().claim(call, v);
       if (k >= 0) v.asked = { now: true, get off() { return call.dead; }, doing: 'off for a sleigh ride', run: () => sleighRide(v, call, k) };
     }
@@ -2261,11 +2266,24 @@ export function makeFolk(W) {
   }
   function toss(a, b, wide = 8) {
     Snd.toss(W.pan(a.x));
+    if (b.walker) b.returnTo = { child: a, until: W.clock()+5 };
     balls.push({ from: a, x0: a.x, y0: a.y - 6, x1: b.x + (rand() - 0.5) * wide, y1: b.y - 4 + (rand() - 0.5) * wide / 2, to: b, t: 0, dur: 0.35 + Math.hypot(b.x - a.x, b.y - a.y) / 90 });
   }
 
   /* ---------- dogs: at their person's heels, or asleep by the step ---------- */
+  // A little stillness under a mitten before the dog bolts away again.
+  function petted(o, dt, sprite) {
+    if (!(o.pet > 0)) return false;
+    o.pet -= dt;
+    const me = W.walker();
+    if (!me || o.hide || dist(me,o) > 18) { o.pet = 0; return false; }
+    o.dir = me.x < o.x ? -1 : 1;
+    o.img = sprite(o.kind, 'sit', o.dir);
+    o.ay = 6;
+    return true;
+  }
   function updateDog(d, dt) {
+    if (petted(d,dt,dogSprite)) return;
     const c = d.c, out = c.vils.filter(v => !v.hide);
     const owner = out.find(v => v === d.owner) || out[0];
     if (d.owner !== owner) { d.owner = owner; }
@@ -2312,6 +2330,7 @@ export function makeFolk(W) {
 
   /* ---------- cats: in the window, on the woodpile, or on business of their own ---------- */
   function updateCat(k, dt) {
+    if (petted(k,dt,catSprite)) return;
     const c = k.c, door = doorOf(c), p = c.pile && !c.pile.dead ? c.pile : null;
     const go = (x, y, sp) => {
       const dx = x - k.x, ox = k.x, oy = k.y, there = toward(k, x, y, sp * dt);
@@ -2506,7 +2525,7 @@ export function makeFolk(W) {
   }
 
   // the evening waits for midwinter, for carol singers, for a dance, and for whoever is out looking for a child
-  return { update, settle, leave, balls, doorOf, asleep, knock, sleighCall, send, words, mayStop, feedTime, danceNight, did, past, rite: () => rite,
+  return { update, settle, leave, balls, toss, doorOf, asleep, knock, sleighCall, send, words, mayStop, feedTime, danceNight, did, past, rite: () => rite,
     lost, foundByYou, lendHat,
     hunt: () => hunt && { kid: hunt.kid.name, place: hunt.place.name, tries: hunt.tries.map(p => p.name), seeker: hunt.seeker ? hunt.seeker.name : null, there: hunt.there, out: hunt.out, found: hunt.found ? hunt.found.name || 'you' : null, down: hunt.down, home: hunt.home, over: hunt.over, t: +hunt.t.toFixed(1), at: [Math.round(hunt.kid.x), Math.round(hunt.kid.y)], ground: [hunt.place.gx, hunt.place.gy] },
     slow: () => rite ? (rite.stage === 'muster' ? 0.02 : 0.011) : hunt && hunt.out && !hunt.over ? 0.02 : carol && W.hour() > 17 ? 0.035 : dancing && W.hour() > 17 ? 0.022 : 0 };

@@ -552,6 +552,7 @@ function swing(g, img, loft) {
   }
   g.add(box(1.12,1,8.5,wood,x,height-.48,z-.34));
   const pivot = new THREE.Group(), seat = new THREE.Group();
+  pivot.userData.part = 'swing';
   pivot.position.set(x,height,z);
   seat.position.y = -length;
   seat.rotation.y = Math.PI/2;                   // always face out, even on the return stroke

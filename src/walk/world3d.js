@@ -345,6 +345,7 @@ export function makeWorld3D(G, canvas) {
     }
     const y = standing(e.x, e.y);
     const r = moving(e, animalGeometry(frame), e.x, y, e.z || 0, e.sh === false ? 0 : e.shade || e.img.width*.34);
+    r.role = frame.type;
     const dir = e.dir || frame.dir, dx = e.x - (r.x ?? e.x), dz = (y - (r.y ?? y))*DZ, d = Math.hypot(dx,dz);
     // A pause keeps the last heading, unless the animal actually turns to look at something.
     if (d > .012 && d < 12) {
@@ -357,6 +358,10 @@ export function makeWorld3D(G, canvas) {
       r.moved = false;
     }
     r.dir = dir; r.x = e.x; r.y = y;
+    if (e.pet > 0 && !follow) {
+      const a = -Math.atan2((walker.y-y)*DZ,walker.x-e.x), prev = r.holder.rotation.y;
+      r.holder.rotation.y += Math.atan2(Math.sin(a-prev),Math.cos(a-prev))*.32;
+    }
     if (frame.type === 'squirrel') r.holder.rotation.z = e.phase === 'up' ? 1.36 : e.phase === 'down' ? -1.36 : 0;
   }
 
@@ -385,7 +390,8 @@ export function makeWorld3D(G, canvas) {
   }
   function bird(b) {
     const r = moving(b, animalGeometry(animalFrame(b.img)), b.x, b.y, 0, 0);
-    r.pickable = false;
+    r.role = 'bird';
+    r.pickable = b.p >= 1 && !!(b.f || b.at);
     const dest = b.f ? b.s : b.at || b.to;
     if (dest && !b.exit) perch(to, dest, b.f ? b.tx : b.x, b.f ? b.ty : b.y);
     else to.set(b.x,heightAt(b.x,b.y)+30,b.y*DZ);
@@ -409,6 +415,7 @@ export function makeWorld3D(G, canvas) {
     const me = e === walker.me, y = me ? e.y : standing(e.x,e.y);
     const spot = treeSpots.get(e);
     const r = moving(e,null,e.x,y,e.z || 0,spot || e.sled || e.riding || e.pose === 'bath' ? 0 : 2.6,figure);
+    r.role = 'person';
     const m = r.holder, dx = e.x-(r.x ?? e.x), dz = (y-(r.y ?? y))*DZ;
     r.x = e.x; r.y = y;
     if (spot) {
@@ -507,7 +514,8 @@ export function makeWorld3D(G, canvas) {
     const x = tow ? s.x : e.x, y = tow ? e.walker ? s.y : standing(x,s.y) : gy;
     const air = tow ? 0 : s.lift ?? Math.max(0,e.z-2);
     const r = moving(sub(e,'sled'), sledGeometry(s.load), x, y, air, 3.86);
-    r.pickable = false;
+    r.pickable = !!(e.walker && tow);
+    r.role = 'sled';
     const m = r.holder;
     let dx = s.fx, dz = s.fz;
     if (puller) {
@@ -539,6 +547,7 @@ export function makeWorld3D(G, canvas) {
     const a = -Math.atan2((hy-sy)*DZ,hx-sx);
     const cart = moving(cutter,cutterGeometry(),sx,sy,0,8).holder;
     const pony = moving(horse,animalGeometry(animalFrame(horse.img)),hx,hy,horse.z,5.6).holder;
+    recs.get(cutter).role = 'sleigh'; recs.get(horse).role = 'horse';
     cart.rotation.y = pony.rotation.y = a;
     // Shafts at either flank, then reins up to the driver's mittens.
     for (const s of [-1,1]) for (const reins of [false,true]) {
@@ -581,20 +590,27 @@ export function makeWorld3D(G, canvas) {
   // (a height folded into y, and the y they will land at), which is turned back into a place and a height here.
   const NBIT = 600, bitPos = new Float32Array(NBIT * 3), bitGeo = new THREE.BufferGeometry();
   bitGeo.setAttribute('position', new THREE.BufferAttribute(bitPos, 3));
-  const bitMat = new THREE.PointsMaterial({ color: 0xffffff, size: 1, sizeAttenuation: false, fog: true });
+  const bitCol = new Float32Array(NBIT * 3), tint = new THREE.Color();
+  bitGeo.setAttribute('color',new THREE.BufferAttribute(bitCol,3));
+  const bitMat = new THREE.PointsMaterial({ vertexColors: true, size: 1.5, sizeAttenuation: false, fog: true });
   const bitPts = new THREE.Points(bitGeo, bitMat);
   bitPts.frustumCulled = false;
   scene.add(bitPts);
   function loose() {
     let n = 0;
-    for (const list of [G.bits(), G.plops()]) for (const p of list) {
-      if (n >= NBIT || p.c) continue;
-      bitPos[n * 3] = p.x; bitPos[n * 3 + 1] = heightAt(p.x, p.end) + Math.max(0, p.end - p.y); bitPos[n * 3 + 2] = p.end * DZ;
+    // Snow and seed land at end. A spark rises from its fixed groundY.
+    for (const list of [G.bits(), G.plops(), G.sparks()]) for (const p of list) {
+      const y = p.groundY ?? p.end;
+      if (y == null || n >= NBIT || G.still) continue;
+      bitPos[n*3] = p.x; bitPos[n*3+1] = heightAt(p.x,y) + Math.max(0,y-p.y); bitPos[n*3+2] = y * DZ;
+      if (p.groundY != null) tint.setRGB(1.4,.9-.7*p.age/p.life,.06);
+      else if (p.c) tint.setRGB(p.c[0]/255,p.c[1]/255,p.c[2]/255,SRGB);
+      else tint.copy(scene.fog.color).multiplyScalar(1.12);
+      tint.toArray(bitCol,n*3);
       n++;
     }
     bitGeo.setDrawRange(0, n);
-    bitGeo.attributes.position.needsUpdate = true;
-    bitMat.color.copy(scene.fog.color).multiplyScalar(1.12);
+    bitGeo.attributes.position.needsUpdate = bitGeo.attributes.color.needsUpdate = true;
     // The map folds a treehouse throw's height into y. Take the release point
     // once, from the actual mitten, so the ball starts up on the balcony.
     for (const b of G.balls()) {
@@ -670,10 +686,10 @@ export function makeWorld3D(G, canvas) {
   let swoop = null;                                       // coming down out of the view from above, or going back up
   // Watch comes down now and then to follow one of the villagers about (src/kiosk.js): then the camera trails them,
   // nobody is steered, and the walker stays wherever they were (if anyone ever went for a walk at all).
-  let follow = null, snap = false;
+  let follow = null, snap = false, atRest = false, settling = 0;
   let over = 0;                                           // how much further down the camera looks, to see over rising ground
   const groundPlan = footprints(G, DZ);
-  const walker = makeWalker(G, { DZ, ground: groundPlan });
+  const walker = makeWalker(G, { DZ, ground: groundPlan, recs });
   const target = new THREE.Vector3(), v3 = new THREE.Vector3();
   function trail(dt) {
     const e = follow, gy = standing(e.x, e.y), tx = e.x, ty = heightAt(e.x, gy) + 8 + (e.z || 0), tz = gy * DZ;
@@ -691,7 +707,15 @@ export function makeWorld3D(G, canvas) {
   }
   function aim(dt) {
     if (follow) trail(dt);
-    else target.set(walker.x, heightAt(walker.x, walker.y) + 9, walker.y * DZ);
+    else {
+      // Ease the change of place when getting on or off a seat. Keep the
+      // usual direct response for footsteps and for steering a sled.
+      v3.set(walker.x, heightAt(walker.x, walker.y) + 9 + (walker.me.sled ? 0 : walker.me.z), walker.y * DZ);
+      if (atRest !== walker.resting()) { atRest = walker.resting(); settling = .36; }
+      settling -= dt;
+      target.lerp(v3, snap || settling <= 0 ? 1 : 1-Math.exp(-14*dt));
+      snap = false;
+    }
     // drifts round behind the walker while they walk, unless you are looking round yourself
     if (!follow && walker.moving && !dragging && walker.ahead !== null && now - lookedAt > 1.2) {
       let want = walker.ahead, dd = want - yaw;
@@ -769,11 +793,16 @@ export function makeWorld3D(G, canvas) {
   let dragging = null, lookedAt = -9, now = 0;
   canvas.addEventListener('pointerdown', ev => {
     if (!on || follow) return;
+    unpoint();
     canvas.setPointerCapture(ev.pointerId);
     dragging = { x: ev.clientX, y: ev.clientY, moved: 0, id: ev.pointerId };
     canvas.style.cursor = 'grabbing';
   });
   canvas.addEventListener('pointermove', ev => {
+    if (!dragging && on && !follow && ev.pointerType === 'mouse' && (ev.movementX || ev.movementY)) {
+      pointAt(ev.clientX,ev.clientY);
+      return;
+    }
     if (!dragging || ev.pointerId !== dragging.id) return;
     const dx = ev.clientX - dragging.x, dy = ev.clientY - dragging.y;
     dragging.x = ev.clientX; dragging.y = ev.clientY; dragging.moved += Math.abs(dx) + Math.abs(dy);
@@ -788,10 +817,14 @@ export function makeWorld3D(G, canvas) {
   };
   canvas.addEventListener('pointerup', letGo);
   canvas.addEventListener('pointercancel', letGo);
-  canvas.addEventListener('wheel', ev => { if (!on || follow) return; ev.preventDefault(); dist = Math.max(40, Math.min(460, dist * Math.exp(ev.deltaY * 0.0012))); }, { passive: false });
+  canvas.addEventListener('wheel', ev => { if (!on || follow) return; unpoint(); ev.preventDefault(); dist = Math.max(40, Math.min(460, dist * Math.exp(ev.deltaY * 0.0012))); }, { passive: false });
   // A tap: on someone or something, go and touch it; on the snow, walk there.
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
-  function tapAt(cx, cy) {
+  function onSnow(x,y) {
+    const item = G.surface(x,y);
+    return { x,y, item: item?.type === 'hill' ? null : item };
+  }
+  function pick(cx, cy) {
     const b = canvas.getBoundingClientRect();
     ndc.set((cx - b.left) / b.width * 2 - 1, -((cy - b.top) / b.height * 2 - 1));
     ray.setFromCamera(ndc, camera);
@@ -804,31 +837,69 @@ export function makeWorld3D(G, canvas) {
     const hits = ray.intersectObjects(targets, true);
     for (const h of hits) {
       // At low camera angles even small rises can hide a target.
-      if (h.object === ground) { walker.goTo(h.point.x, h.point.z / DZ, null); return; }
-      let holder = h.object;
-      while (holder && holder.visible && !owners.has(holder)) holder = holder.parent;
+      if (h.object === ground) return onSnow(h.point.x,h.point.z / DZ);
+      let holder = h.object, part;
+      while (holder && holder.visible && !owners.has(holder)) {
+        if (holder.userData.part) part = holder.userData.part;
+        holder = holder.parent;
+      }
       if (!owners.has(holder)) continue;
-      const item = owners.get(holder), r = recs.get(item);
-      if (r.kind === 'card') {
-        // Only the painted pixels count, never the empty space around the walker.
-        const p = pixels(r.img);
+      const item = owners.get(holder), r = recs.get(item), mat = h.object.material;
+      // See through the empty corners of sprites and cut-out leaves.
+      const img = r.kind === 'card' ? r.img : mat.alphaTest && mat.map?.image;
+      if (img?.getContext && h.uv) {
+        const p = pixels(img);
         if (!p.at(Math.floor(h.uv.x*p.w), Math.floor((1-h.uv.y)*p.h))) continue;
       }
-      if (item === walker.me) walker.touch();
-      else walker.goTo(item.x, item.walker === undefined && item.pose ? standing(item.x, item.y) : item.y + 2, item);
-      return;
+      const x = h.point.x, y = h.point.z/DZ;
+      if (item.type === 'fire' && Math.abs(x-item.x) > 11) part = x < item.x ? 0 : 1;
+      if (r.role === 'sled') return { item: walker.me, part: 'sled', x, y };
+      if (item.type === 'hill' || item.type === 'pond' && !part || item.type === 'square' && h.point.y-heightAt(x,y) < .6) return onSnow(x,y);
+      return { item,part,x,y };
     }
     const t = ray.ray.direction.y < -0.001 ? -ray.ray.origin.y / ray.ray.direction.y : -1;
-    if (t > 0) walker.goTo(ray.ray.origin.x + ray.ray.direction.x * t, (ray.ray.origin.z + ray.ray.direction.z * t) / DZ, null);
+    if (t > 0) return onSnow(ray.ray.origin.x + ray.ray.direction.x * t, (ray.ray.origin.z + ray.ray.direction.z * t) / DZ);
   }
+  function tapAt(x,y) {
+    const hit = pick(x,y);
+    if (!hit) return;
+    if (hit.part === 'sled') walker.takeSled();
+    else if (hit.item === walker.me) walker.touch();
+    else walker.goTo(hit.x,hit.y,hit.item ? hit : null);
+  }
+  // Only cast after the pointer settles. The cost of testing all the tiny
+  // pieces of a tree shouldn't be paid every frame while looking around.
+  const tip = document.createElement('div');
+  tip.className = 'walk-tip'; tip.hidden = true;
+  document.body.appendChild(tip);
+  let hover, pointed;
+  function unpoint() {
+    clearTimeout(hover);
+    tip.hidden = true; pointed = null;
+    if (!dragging) canvas.style.cursor = '';
+  }
+  function pointAt(x,y) {
+    unpoint();
+    hover = setTimeout(() => {
+      const hit = pick(x,y), label = hit?.item && walker.preview(hit);
+      if (!label) return;
+      pointed = { hit, at: recs.get(hit.item)?.holder.position.clone(), eye: camera.position.clone() };
+      canvas.style.cursor = 'pointer';
+      tip.textContent = label; tip.hidden = false;
+      tip.style.left = Math.max(4,Math.min(innerWidth-tip.offsetWidth-4,x+13))+'px';
+      tip.style.top = (y > 40 ? y-32 : y+18)+'px';
+    },85);
+  }
+  canvas.addEventListener('pointerleave',unpoint);
   const keys = new Set();
   const KEYS = { w: 'f', arrowup: 'f', s: 'b', arrowdown: 'b', a: 'l', arrowleft: 'l', d: 'r', arrowright: 'r' };
   window.addEventListener('keydown', ev => {
     if (!on || follow || ev.metaKey || ev.ctrlKey || ev.altKey || ev.target instanceof HTMLInputElement) return;
+    unpoint();
     const k = ev.key.toLowerCase();
     if (KEYS[k]) { keys.add(KEYS[k]); ev.preventDefault(); }
     else if (k === 'shift') keys.add('run');
-    else if (k === 'e' || k === ' ' || k === 'enter') { if (ev.target instanceof HTMLButtonElement) return; walker.touch(); ev.preventDefault(); }
+    else if (k === 'e' || k === ' ' || k === 'enter') { if (ev.repeat || ev.target instanceof HTMLButtonElement) return; walker.touch(); ev.preventDefault(); }
     else if (k === 'c') walker.dress();
     else if (k === 'q') { yaw += 0.35; lookedAt = now; }
     else if (k === 'r') { yaw -= 0.35; lookedAt = now; }
@@ -971,15 +1042,18 @@ export function makeWorld3D(G, canvas) {
     if (fox) animal(fox);
     for (const o of G.yard()) if (o.hay) placeItem(o); else animal(o);
     for (const o of G.visitors()) {
-      if (o.it) moving(o,null,o.x,standing(o.x,o.y),o.z,3.4);
+      if (o.it) {
+        moving(o,null,o.x,standing(o.x,o.y),o.z,3.4);
+        recs.get(o).role = 'visitor';
+      }
       else animal(o);
     }
     for (const b of G.birds()) bird(b);
     for (const b of G.tits()) bird(b);
     const rig = G.team();
-    if (rig) team(rig);
     if (!follow) { placePerson(walker.me,dt); gear(walker.me); }
-    for (const p of G.ponds()) if (p.puck) moving(p.puck,puck,p.puck.x,p.puck.y,.05,0).pickable = false;
+    if (rig) team(rig);
+    for (const p of G.ponds()) if (p.puck) moving(p.puck,puck,p.puck.x,p.puck.y,.05,0).role = 'puck';
     const pl = walker.pile();                             // a snowman as far as it has got
     if (pl) { orb(pl, pl.x, pl.y, 3.1, 3.5); if (pl.n > 1) orb(sub(pl, 'two'), pl.x, pl.y, 6.5, 2.4); }
     loose();
@@ -991,8 +1065,17 @@ export function makeWorld3D(G, canvas) {
       if (b.userData.card) b.rotation.y = yaw;
     }
     for (const [e, r] of recs) {
-      if (r.seen !== frameNo) drop(e);
-      else if (r.holder.userData.update) r.holder.userData.update(e, lit);
+      if (r.seen !== frameNo) { drop(e); continue; }
+      r.holder.userData.update?.(e, lit);
+      if (r.nudge > 0) {
+        r.nudge = Math.max(0,r.nudge-dt);
+        r.holder.rotation.z = Math.sin(r.nudge*42)*r.nudge*.12;
+      }
+    }
+    if (pointed) {
+      const { hit, at, eye } = pointed, pos = recs.get(hit.item)?.holder.position;
+      if (eye.distanceToSquared(camera.position) > 1 || at && (!pos || at.distanceToSquared(pos) > 1)
+          || walker.preview(hit) !== tip.textContent) unpoint();
     }
     placeStrings();
     snow(t);
@@ -1022,7 +1105,7 @@ export function makeWorld3D(G, canvas) {
       swoop = { down: true, t0: now, secs: G.still ? 0.01 : 1.6, high };
     },
     leave() {
-      on = false; keys.clear();
+      on = false; keys.clear(); dragging = null; unpoint();
       for (const v of G.people()) v.route = null;
       if (follow) G.lookAt(follow.x, follow.y - 10); else { walker.leave(); G.lookAt(walker.x, walker.y - 10); }
       follow = null;
@@ -1050,7 +1133,7 @@ export function makeWorld3D(G, canvas) {
     info: () => ({ x: Math.round(walker.x), y: Math.round(walker.y), up: recs.get(walker.me) ? +recs.get(walker.me).holder.position.y.toFixed(1) : null, over: +over.toFixed(2), lift: +lift.toFixed(1), yaw: +yaw.toFixed(2), pitch: +pitch.toFixed(2), dist: Math.round(dist), fps: Math.round(fps),
       following: follow ? follow.name || '?' : null, shown: recs.size, models: [...recs.values()].filter(r => r.kind === 'model' || r.kind === 'moving').length, queued: queue.length, doing: walker.doing() }),
     // for scripts: put the camera somewhere, and the walker
-    pose(o) { swoop = null; if (o.yaw !== undefined) yaw = o.yaw; if (o.pitch !== undefined) pitch = o.pitch; if (o.dist !== undefined) dist = o.dist; if (o.x !== undefined) walker.put(o.x, o.y); lookedAt = now; },
+    pose(o) { swoop = null; if (o.yaw !== undefined) yaw = o.yaw; if (o.pitch !== undefined) pitch = o.pitch; if (o.dist !== undefined) dist = o.dist; if (o.x !== undefined) { walker.put(o.x, o.y); snap = true; } lookedAt = now; },
     walkTo: (x, y) => walker.goTo(x, y, null),
     buildAll() { while (queue.length) buildSome(1000); }
   };

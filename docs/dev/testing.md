@@ -25,6 +25,7 @@ npm run show                # a show (#show) beside a village somebody made: it 
 npm run walk                # walk into a village with a street (doingsSave), from the view above -> tools/out/walk-<light>-*.png (`npm run walk dusk`); on a build of its own
 node tools/walk-sheet.mjs tools/sheets/houses.json [day|night]   # 3D models side by side, from four places round them -> tools/out/sheet-<name>-*.png; on a build of its own
 node tools/walk-animals.mjs # check animal poses and shared geometry, then inspect the village, sleigh and animals in tools/out/walk-animals-*.png (starts its own Vite server)
+node tools/walk-use.mjs     # try the Walk actions, a moving tap target, shared seats and a sleigh ride, then inspect tools/out/walk-use-*.png
 node tools/walk-play.mjs    # follow both ropes and the rider on a swing, climb a treehouse and check the dismounts in tools/out/walk-play-*.png
 node tools/walk-people.mjs  # check outfits, changing clothes, lanterns, walking and picking, then inspect poses and carried things in tools/out/walk-people-*.png
 npm run stroll              # Watch on a village with a street, sent down into 3D to follow somebody, and back up -> tools/out/stroll-*.png; on a build of its own

@@ -301,7 +301,7 @@ export function person(who, kid, pose, f, dir, carry, trade) {
   const T = TRADES[trade], pal = outfit(who, trade), o = pal;
   const base = pose === 'chop' || pose === 'throw' || pose === 'scoop' ? 'side' : pose === 'skate' ? 'front' : pose;
   let rows = ROWS[base].slice();
-  if (pose === 'skate') rows.push(['.N.N.', 'N...N'][f]);
+  if (pose === 'skate') rows.push(['.N.N.', 'N...N', '.N.N.'][f]);
   else if (LEGS[base]) rows.push(LEGS[base][pose === 'chop' || pose === 'throw' || pose === 'scoop' ? 2 : f]);
   if (base === 'bath') rows = kid ? rows.slice(0, 3) : rows;
   else if (kid && rows.length > 6 && base !== 'lie') rows.splice(base.startsWith('up') ? 5 : 4, base === 'bend' ? 1 : 2);

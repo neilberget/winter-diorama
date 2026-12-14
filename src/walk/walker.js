@@ -6,16 +6,15 @@
 // bottom of a snowman, then two more for the rest; and, after snow, dig out a drifted path a shovelful at a time.
 // The village's children join in (src/folk.js): one waits at the top of the hill and goes down when you do, one comes
 // over to a snowman you have begun with a hat for him, and one who has stayed out late can be found by you.
+import { interactions } from './interactions.js';
 import { N_PEOPLE, snowPile } from '../sprites.js';
 
 const WALK = 30, RUN = 58;                               // art pixels a second (villagers walk at about 20)
 const GRAV = 120;                                        // how hard a slope pulls a sled: pixels a second, each second, on a slope of one in one
 const PARTS = [3.5, 2.4, 1.8];                           // a snowman's three balls, bottom first, as the models have them (models-props.js)
 const GROW = 0.05;                                       // what a ball gains across for every pixel it is rolled through open snow
-const TOUCHES = { cabin: 'Knock', hall: 'Knock', sauna: 'Knock', bakery: 'Knock', store: 'Knock', inn: 'Knock', barn: 'Knock', pine: 'Shake it', oak: 'Shake it', board: 'Read the board', snowman: 'Pat him', yule: 'Shake it', belfry: 'Ring the bell' };
-
 // (everything here is in the map's own coordinates; the 3D view counts depth double, DZ, so steps are worked out there)
-export function makeWalker(G, { DZ, ground }) {
+export function makeWalker(G, { DZ, ground, recs }) {
   const me = { who: 5, kid: true, x: 0, y: 0, dir: 1, pose: 'front', frame: 2, img: null, ax: 8, ay: 15, z: 0, held: null, walker: true,
     imgF: null, small: true, sh: true, box: null, born: -9, name: 'You', doing: 'out for a walk', tow: null, sled: null, prop: null };
   let goal = null, vx = 0, vy = 0, now = 0;
@@ -28,6 +27,7 @@ export function makeWalker(G, { DZ, ground }) {
   me.img = G.person(me.who, me.kid, 'front', 2, 1, null);
 
   const { solid, free } = ground;
+  const play = interactions(G, { DZ, ground, recs }, me, face);
   const onIce = (x, y) => G.block(G.cell(x, y)) === 2;
   // how high the ground is, and which hill that is
   const high = (x, y) => { let h = 0; for (const p of G.hills()) h = Math.max(h, G.hillAt(x - p.x, y - p.y)); return h; };
@@ -218,39 +218,82 @@ export function makeWalker(G, { DZ, ground }) {
         shovel = now + 6;
         if (n > 0) G.helped(me);
       }
+    } else if (b.kind === 'return') {
+      me.held = null;
+      if (b.t < .2) strike('bend',0);
+      else strike('throw',b.t < .48 ? 0 : 1);
+      if (b.t >= .48 && !b.done) {
+        b.done = true;
+        if (!b.child.hide) G.toss(me,b.child,4);
+      }
     } else if (b.kind === 'pat') strike('bend', 0, face.x < 0 ? -1 : 1);
     else if (b.kind === 'cheer') strike('up', 0);
     else if (b.kind === 'spill') strike('lie', 0);
     if (b.t >= b.len) { busy = null; me.pose = 'front'; me.frame = 2; }
   }
 
-  // Whoever, or whatever, stands just in front, and where on the picture from above a touch would find it: somebody
-  // first, however near the wall behind them is.
-  function before() {
-    for (const d of [5, 9, 14]) for (const h of [2, 6, 10]) {
-      const [x, y] = ahead(d), o = G.personAt(x, y - h);
-      if (o) return { o, x, y: y - h, who: true };
-    }
-    for (const d of [5, 9, 14, 20]) for (const h of [2, 6, 10, 15, 22, 30]) {
-      const [x, y] = ahead(d), o = G.faceAt(x, y - h);
-      if (o) return { o, x, y: y - h, who: !o.type };
-    }
+  const lostHere = () => { const l = !ball && G.lost(); return l && Math.hypot(l.x - me.x, (l.y - me.y) * DZ) < 20 ? l : null; };
+  // The label and the action are one choice. A tap that names a particular
+  // object takes precedence over other things we happen to pass on the way.
+  function choice() {
+    if (busy || ride) return null;
+    if (play.resting) return play.exit && { label: play.exit, act: play.stop };
+    if (lostHere()) return { label: 'Found you!', act: G.foundThem };
+    if (ball) return !pile && ripe() ? { label: 'Stand it here', act: standIt } : { label: 'Let it go', act: letGo };
+    if (goal?.what) return { label: 'Stop walking', act: () => { goal = null; } };
+    if (shovel > now && deep()) return { label: 'Shovel', act: scoop };
+    if (me.tow && high(me.x, me.y) > 2.5) return { label: 'Sled down', act: push };
+    const child = play.replyTo();
+    if (child) return { label: 'Throw one back', act: () => throwBack(child) };
+    const target = play.nearby();
+    if (target) return { label: target.label, target };
+    if (deep()) return { label: 'Shovel', act: scoop };
+    if (me.tow && !goal && hillBy(me.x,me.y,1.1)) return { label: 'Pull sled uphill', act: api.takeSled };
+    if (mayRoll()) return { label: pile ? (pile.n > 1 ? 'Roll his head' : 'Roll his middle') : 'Roll a snowball', act: begin };
     return null;
   }
-  // a child who is being looked for, if you are standing by wherever they have got to
-  const lostHere = () => { const l = !ball && G.lost(); return l && Math.hypot(l.x - me.x, (l.y - me.y) * DZ) < 20 ? l : null; };
-  // what the one touch would do just now, in a word or two (null: nothing)
-  function offering() {
-    if (busy || ride) return null;
-    if (lostHere()) return { label: 'Found you!' };
-    if (ball) return { label: !pile && ripe() ? 'Stand it here' : 'Let it go' };
-    if (shovel > now && deep()) return { label: 'Shovel' };
-    if (me.tow && high(me.x, me.y) > 2.5) return { label: 'Sled down' };      // (before a hello: the top of a hill is where the village's children stand about)
-    const b = before();
-    if (b) return { label: b.who ? 'Say hello' : (b.o.type && G.hand(b.o)) || (b.o.type === 'lantern' ? (b.o.out ? 'Light it' : 'Put it out') : b.o.form === 'site' || b.o.form === 'rising' ? 'Touch' : TOUCHES[b.o.type] || 'Touch') };
-    if (deep()) return { label: 'Shovel' };
-    if (mayRoll()) return { label: pile ? (pile.n > 1 ? 'Roll his head' : 'Roll his middle') : 'Roll a snowball' };
-    return null;
+  function throwBack(child) {
+    me.returnTo = null;
+    api.turn(child.x-me.x,(child.y-me.y)*DZ);
+    busy = { kind: 'return', t: 0, len: .8, child };
+  }
+  function use(t) {
+    goal = null; offered = -9; vx = vy = 0;
+    if (t.d > .1) api.turn(t.x-me.x,(t.y-me.y)*DZ);
+    if (t.item === lostHere()?.v && G.foundThem()) return;
+    if (t.item === play.replyTo()) { throwBack(t.item); return; }
+    play.use(t);
+    draw();
+  }
+  function approach(t) {
+    const gap = t.role === 'pond' || t.role === 'spring' ? 0 : Math.min(.85,5/(t.d || 1));
+    return ground.route(me, t.x+(me.x-t.x)*gap, t.y+(me.y-t.y)*gap);
+  }
+  function arrived(t) {
+    if (t.item === play.replyTo()) return true;
+    return play.inReach(t,t.role === 'pond' ? 1.5 : ['dog','cat'].includes(t.role) ? 5.5 : 8);
+  }
+  function followPath(dt) {
+    goal.t += dt;
+    if (goal.t > 45) { goal = null; return; }
+    const t = goal.what && play.resolve(goal.what);
+    if (goal.what && !t) { goal = null; return; }
+    if (t && arrived(t)) { use(t); return; }
+    const end = goal.path.at(-1);
+    if (t && goal.t >= goal.check && Math.hypot(t.x-end[0],(t.y-end[1])*DZ) > 8) {
+      goal.check = goal.t+.3;
+      const path = approach(t);
+      if (!path) { goal = null; return; }
+      goal.path = path;
+    }
+    const path = goal.path;
+    while (path.length > 1 && Math.hypot(path[0][0]-me.x,(path[0][1]-me.y)*DZ) < 1.5
+      && ground.clear(me.x,me.y,...path[1])) path.shift();
+    const [x,y] = path[0], dx = x-me.x, dy = (y-me.y)*DZ, d = Math.hypot(dx,dy);
+    if (path.length === 1 && d < 1.45) {
+      if (t && play.inReach(t)) use(t);
+      else { goal = null; vx = vy = 0; if (t) G.say('Out of reach.',1800); }
+    } else if (d) return [dx/d,dy/d,d];
   }
 
   const api = {
@@ -258,18 +301,39 @@ export function makeWalker(G, { DZ, ground }) {
     get x() { return me.x; }, get y() { return me.y; },
     moving: false, ahead: null,
     arrive(view) { api.put(view.x, view.y + 20); },
-    put(x, y) { ground.refresh(); [me.x, me.y] = free(x, y); goal = null; vx = vy = 0; nextStep = 1; },
+    put(x, y) { play.clear(); offered = -9; ground.refresh(); [me.x, me.y] = free(x, y); goal = null; vx = vy = 0; nextStep = 1; },
     // a tap on the snow (or on something: then, once there, touch it)
+    preview(what) {
+      if (busy || ride || ball) return null;
+      if (what.part === 'sled') return high(me.x,me.y) > 2.5 ? 'Sled down' : 'Pull sled uphill';
+      if (what.item === me) return api.offer()?.label;
+      if (play.here(what)) return play.exit;
+      if (what.item?.type === 'pond' && !what.part && play.skating) return null;
+      return play.resolve(what)?.label;
+    },
+    takeSled() {
+      if (!me.tow || busy || ride || ball) return;
+      const hill = me.tow.hl;
+      if (high(me.x,me.y) > 2.5) push();
+      else api.goTo(hill.x,hill.y);
+    },
     goTo(x, y, what) {
       if (busy || ride) return;
-      const path = ground.route(me, x, y);
-      goal = path ? { path, what, t: 0 } : null;
+      offered = -9;
+      if (play.here(what)) { play.stop(); goal = null; return; }
+      if (play.resting) play.stop();
+      const t = what && !ball && !(what.item.type === 'pond' && !what.part && play.skating) && play.resolve(what);
+      if (t && !play.resting && arrived(t)) { use(t); return; }
+      const path = t ? approach(t) : ground.route(me,x,y);
+      goal = path ? { path, what: t ? what : null, t: 0, check: .3 } : null;
+      if (!path) G.say('No path from here.', 1800);
     },
-    doing: () => ride ? 'sledding' : busy ? busy.kind : ball ? 'rolling a ball of snow' : goal ? (goal.what ? 'going over to something' : 'walking over there') : api.moving ? 'walking' : 'standing',
-    busy: () => !!(busy || ride || ball),
+    doing: () => ride ? 'sledding' : busy ? busy.kind : ball ? 'rolling a ball of snow' : play.doing || (goal ? (goal.what ? 'going over to something' : 'walking over there') : api.moving ? 'walking' : 'standing'),
+    resting: () => play.resting,
+    busy: () => !!(busy || ride || ball || play.resting),
     pile: () => pile,
     // (for the test scripts) how things stand
-    state: () => ({ doing: api.doing(), tow: !!me.tow, high: +high(me.x, me.y).toFixed(1), speed: ride ? Math.round(Math.hypot(ride.vx, ride.vz)) : 0, ball: ball ? +ball.s.toFixed(2) : null, pile: pile ? pile.n : 0, offer: (offering() || {}).label || null, z: +me.z.toFixed(1), balls: G.balls().length, face: [+face.x.toFixed(2), +face.y.toFixed(2)] }),
+    state: () => ({ doing: api.doing(), tow: !!me.tow, high: +high(me.x, me.y).toFixed(1), speed: ride ? Math.round(Math.hypot(ride.vx, ride.vz)) : 0, ball: ball ? +ball.s.toFixed(2) : null, pile: pile ? pile.n : 0, offer: (choice() || {}).label || null, z: +me.z.toFixed(1), balls: G.balls().length, face: [+face.x.toFixed(2), +face.y.toFixed(2)] }),
     // face that way (on the 3D ground), as the picture of somebody standing shows it too
     turn(x, y) {
       const l = Math.hypot(x, y) || 1;
@@ -281,36 +345,37 @@ export function makeWalker(G, { DZ, ground }) {
       if (me.who % 3 === 0) me.kid = !me.kid;
       G.Snd.tick();
     },
-    offer() { if (now - offered > 0.12) { offered = now; offer = offering(); } return offer; },
+    offer() {
+      if (now - offered > .1) { offered = now; offer = choice(); }
+      return offer ? { label: offer.label } : null;
+    },
     hint() {
       if (ride) return 'A and D to steer.';
+      if (play.resting) return '';
+      if (play.carry === 'wood') return 'Carry the log to a fire ring.';
       if (ball) return ripe() ? (pile ? 'Big enough. Roll it up to the rest.' : 'Big enough. E to stand it here.') : 'Roll it about in open snow until it is big enough.';
       if (lostHere()) return 'Somebody is out looking for ' + lostHere().v.name + '. E to say so.';
       if (me.tow) return high(me.x, me.y) > 2.5 ? 'E to sled down.' : 'There is a sled on the rope behind you. Pull it up the hill.';
       return '';
     },
-    // The one touch: what is in hand first, then whoever or whatever is just in front (as a click on it would from above),
-    // then what there is to do where you stand.
     touch() {
       if (busy || ride) return false;
+      const o = choice(), recent = now-offered <= .1;
+      if (!o) return false;
       offered = -9;
-      if (lostHere() && G.foundThem()) return true;
-      if (ball) { if (!pile && ripe()) standIt(); else letGo(); return true; }
-      if (shovel > now && deep()) { scoop(); return true; }
-      if (me.tow && high(me.x, me.y) > 2.5) { push(); return true; }
-      const b = before();
-      if (b && G.poke(b.x, b.y, false)) return true;
-      for (const d of [5, 9, 14, 20]) for (const h of [2, 6, 10, 15, 22, 30]) {      // (and whatever else answers a touch: a bird, the fox, the hare)
-        const [x, y] = ahead(d);
-        if (G.poke(x, y - h, false)) return true;
-      }
-      if (deep()) { scoop(); return true; }
-      if (mayRoll()) { begin(); return true; }
-      const [x, y] = ahead(4);
-      return G.poke(x, y);                                 // the ice, the spring, a hill
+      if (o.target) {
+        // A moving target can cross paths with a neighbour between the last
+        // button paint and the keypress. Honour the displayed choice.
+        const picked = recent && offer?.target && play.resolve(offer.target);
+        const t = picked && play.inReach(picked) ? picked : o.target;
+        if (t.d > 7 && ['cat','dog','swing','loft','bench','rinkSeat','fireside'].includes(t.role)) api.goTo(t.x,t.y,t);
+        else use(t);
+      } else { goal = null; o.act(); }
+      return true;
     },
     // back up to the view from above: whatever was in hand is put down
     leave() {
+      play.clear(); offered = shovel = -9;
       if (ride) { ride = null; me.sled = null; }
       if (ball) ball = null;
       busy = null; goal = null; me.tow = null; me.prop = null; me.z = 0; me.held = null;
@@ -318,6 +383,9 @@ export function makeWalker(G, { DZ, ground }) {
     },
     update(dt, keys, yaw) {
       now += dt;
+      const fwd = +keys.has('f') - +keys.has('b'), side = +keys.has('r') - +keys.has('l');
+      play.update(dt, fwd || side || goal, onIce(me.x,me.y));
+      if (play.resting) { api.moving = false; vx = vy = 0; draw(); return; }
       // A snowman can be finished, or a tree grow, where someone stood.
       if (solid(me.x, me.y)) [me.x, me.y] = free(me.x, me.y);
       me.prop = null; me.stride = null;
@@ -327,32 +395,21 @@ export function makeWalker(G, { DZ, ground }) {
       if (ride) { slide(dt, keys); if (ride || busy) { draw(); return; } }
       if (busy) { api.moving = false; vx = vy = 0; during(dt); haul(); draw(); return; }
       // which way the keys say, as the camera sees it
-      const fwd = (keys.has('f') ? 1 : 0) - (keys.has('b') ? 1 : 0), side = (keys.has('r') ? 1 : 0) - (keys.has('l') ? 1 : 0);
       let mx = 0, my = 0, travel = Infinity;
       if (fwd || side) {
         goal = null;
         mx = -Math.sin(yaw) * fwd + Math.cos(yaw) * side; my = -Math.cos(yaw) * fwd - Math.sin(yaw) * side;
       } else if (goal) {
-        const path = goal.path;
-        while (path.length > 1 && Math.hypot(path[0][0]-me.x, (path[0][1]-me.y)*DZ) < 1.5
-          && ground.clear(me.x, me.y, ...path[1])) path.shift();
-        const [x,y] = path[0], dx = x - me.x, dy = (y - me.y) * DZ, d = Math.hypot(dx, dy);
-        goal.t += dt;
-        if (goal.t > 45 || goal.what?.dead) goal = null;
-        else if (path.length === 1 && d < (goal.what ? 5 : 1.5)) {
-          const what = goal.what; goal = null;
-          if (what && Math.hypot(what.x-me.x, (what.y-me.y)*DZ) < 18) {
-            api.turn(what.x - me.x, (what.y - me.y) * DZ);
-            if (!G.poke(what.x, what.y - 4) && !G.poke(what.x, what.y - 10)) G.poke(what.x, what.y - (what.h || 16) / 2);
-          }
-        } else if (d) { mx = dx / d; my = dy / d; travel = d; }
+        const next = followPath(dt);
+        if (next) [mx,my,travel] = next;
+        else if (play.resting) { api.moving = false; draw(); return; }
       }
       const l = Math.hypot(mx, my), ice = onIce(me.x, me.y);
       // (a ball of snow is slow going, the bigger the slower; and so is a sled, uphill)
-      const sp = (keys.has('run') && !ball ? RUN : WALK) * (ice ? 1.15 : 1) * (ball ? 1 - 0.09 * ball.s : me.tow && high(me.x, me.y) > 1 ? 0.8 : 1);
+      const sp = (keys.has('run') && !ball ? RUN : WALK) * (ice ? play.skating ? 1.6 : 1.15 : 1) * (ball ? 1 - 0.09 * ball.s : me.tow && high(me.x, me.y) > 1 ? 0.8 : 1);
       const ox = me.x, oy = me.y;
-      if (ice) {                                          // on the ice you keep going, and turn slowly
-        const k = Math.min(1, dt * 1.6);
+      if (ice && !goal) {                                 // on the ice you keep going, and turn slowly
+        const k = Math.min(1, dt * (play.skating && l ? 3 : 1.6));
         vx += ((l ? mx / l * sp : 0) - vx) * k; vy += ((l ? my / l * sp : 0) - vy) * k;
       } else {
         const speed = dt > 0 ? Math.min(sp, travel/dt) : sp;
@@ -367,13 +424,15 @@ export function makeWalker(G, { DZ, ground }) {
         if (Math.abs(dy) > Math.abs(dx) * 1.1) me.pose = dy < 0 ? 'back' : 'front';
         else { me.pose = 'side'; me.dir = dx < 0 ? -1 : 1; }
         if (ice) {
-          me.frame = l < .1 ? 2 : Math.floor(G.clock() * (me.kid ? 6.5 : 5) * (sp > WALK * 1.2 ? 1.5 : 1)) % 2;
+          me.frame = l < .1 ? 2 : Math.floor(now * (me.kid ? 6.5 : 5) * (sp > WALK * 1.2 ? 1.5 : 1)) % 2;
           nextStep = 1;
         } else tread(ox, oy, sp > WALK * 1.2);
       } else me.frame = 2;
       haul();
       if (ball) { roll(dt); me.prop = ball; }
-      me.held = shovel > now ? 'shovel' : !me.kid && G.light().night > 0.3 ? 'lantern' : null;
+      if (play.skating) me.pose = 'skate';
+      else if (me.pose === 'skate') api.turn(face.x,face.y);
+      me.held = play.carry || (shovel > now ? 'shovel' : !me.kid && G.light().night > 0.3 ? 'lantern' : null);
       draw();
       me.z = 0;
     }

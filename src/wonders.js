@@ -378,8 +378,8 @@ export function makeWonders(G) {
     }
   }
   // touched: is one of ours here, and what does it do about it
-  function poke(x, y) {
-    const at = (e, w, h) => Math.abs(e.x - x) <= w && y >= e.y - h && y <= e.y + 2;
+  function poke(x, y, target) {
+    const at = (e, w, h) => target ? e === target : Math.abs(e.x - x) <= w && y >= e.y - h && y <= e.y + 2;
     if (act && act.kind === 'walk') { const m = act.men.find(m => at(m, 5, 13)); if (m) { act.still = 2.5; m.born = G.clock(); Snd.boop(G.pan(m.x)); return true; } }
     if (act && act.kind === 'bear' && at(act.b, 10, 10)) { if (!(act.b.rear > 0)) { act.b.rear = 2; act.b.sh = true; Snd.huff(G.pan(act.b.x)); } return true; }
     if (hare && at(hare, 4, 7)) { hare.flee = 3; hare.from = { x, y }; return true; }

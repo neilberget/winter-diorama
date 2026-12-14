@@ -5,7 +5,7 @@ import { mk, R, disc, hash2, fbm, bayer, css, mix, clamp, tag, text, textW, blur
 import { FOXI, BIRD, TIT, hillD, onHill, hillAt, hillTorch, HILL_TORCH, pondR, springD, SRX, SRY, ICONS, FLAKE_URL, SIGN, SIGN_ON, FIND_PIC, TREE_KINDS, TRADES, look, person, dog, deer, cat, hare, bear, squirrel, sled, yuleLoad, horse, flames, stock as stockPic } from './sprites.js';
 import { STYLES, STYLE_NAMES, LIGHT_SETS, LIGHT_NAMES, SAIL_N, SAIL_R, sails, panes, openDoor } from './cabins.js';
 import { WORKS, workForm, BELL, BARN_LAMP, STALLS, BENCHES, FORGE, stall, bench } from './works.js';
-import { makeFolk } from './folk.js';
+import { makeFolk, FIRE_LOAD } from './folk.js';
 import { LIFE, MOMENTS, FINDS, FORM_COUNT, SHOPS } from './life.js';
 import { Snd } from './audio.js';
 import { findRoute } from './route.js';
@@ -470,7 +470,9 @@ function setStatus(s) { if (s !== shown) { shown = s; statusEl.textContent = s; 
 let sayText = '';
 function say(text, ms) { if (closing) return; sayUntil = performance.now() + (ms || 4500); sayText = text; setStatus(text); }
 function hint() {
-  if (walking) return (!following && walk.hint()) || 'W A S D to walk, Shift to run, drag to look round, E to touch or do, C to change, Escape to go back up.';
+  if (walking) return (!following && walk.hint()) || (matchMedia('(pointer: coarse)').matches
+    ? 'Tap the snow to walk, tap things to use them. Drag to look around.'
+    : 'W A S D to walk, Shift to run, drag to look around. Click things or press E. C to change, Esc to leave.');
   if (!items.length) return 'Pick the pine below, then tap the snow inside the stakes.';
   if (conifers.length < 3) return counts.pine >= 3 ? 'Saplings take a minute or two to grow. Three grown pines may bring a bird.' : 'Plant three pines. Once they have grown, a bird may find them.';
   const locked = Object.keys(COST).filter(t => !unlocked.has(t));
@@ -1679,8 +1681,8 @@ const marketOn = () => (sky.day % 3 === 2 || sent.market === sky.day) && time > 
 function stalls() {
   const sq = works.find(w => w.type === 'square' && w.form === 'built');
   if (!sq) return [];
-  const thing = (dx, dy, img, type) => ({ type, x: sq.x + dx, y: sq.y + dy, z: 0, img, imgF: null, ax: img.width >> 1, ay: img.height, small: true, sh: true, box: null, born: -9 });
-  if (!sq.seats) { sq.seats = BENCHES.map(([dx, dy]) => thing(dx, dy, bench(), 'bench')); sq.stalls = STALLS.map(([dx, dy], k) => thing(dx, dy, stall(k), 'stall')); }
+  const thing = (dx, dy, img, type, index) => ({ type, sq, index, x: sq.x + dx, y: sq.y + dy, z: 0, img, imgF: null, ax: img.width >> 1, ay: img.height, small: true, sh: true, box: null, born: -9 });
+  if (!sq.seats) { sq.seats = BENCHES.map(([dx, dy], k) => thing(dx, dy, bench(), 'bench', k)); sq.stalls = STALLS.map(([dx, dy], k) => thing(dx, dy, stall(k), 'stall', k)); }
   return marketOn() ? sq.seats.concat(sq.stalls) : sq.seats;      // the benches are always there
 }
 /* ---------- the notice board: what the village would like, and what snowflakes will send for ---------- */
@@ -2271,7 +2273,7 @@ function update(dt) {
   }
   if (falling.length) falling = falling.filter(f => f.fall && !f.dead);
   for (const f of items) if (f.type === 'fire' && f.form === 'lit') {
-    if (rand() < dt * 5 && !still) sparks.push({ x: f.x + (rand() - 0.5) * 5, y: f.y - 8, vx: (rand() - 0.5) * 6, vy: -12 - rand() * 12, age: 0, life: 0.8 + rand() * 1.2 });
+    if (rand() < dt * 5 && !still) sparks.push({ groundY: f.y-2, x: f.x + (rand() - 0.5) * 5, y: f.y - 8, vx: (rand() - 0.5) * 6, vy: -12 - rand() * 12, age: 0, life: 0.8 + rand() * 1.2 });
     if (rand() < dt * 1.3) puffs.push({ x: f.x + 1, y: f.y - 19, age: 1.1, vx: 2 + rand() * 3, ph: rand() * 6 });
     if (f.x > camX && f.x < camX + LW && f.y > camY && f.y < camY + LH) Snd.crackle(pan(f.x), dt);
   }
@@ -2981,65 +2983,93 @@ function solidAt(it, x, y) {
   if (!opaque.has(im)) opaque.set(im, im.getContext('2d').getImageData(0, 0, im.width, im.height).data);
   return opaque.get(im)[(py * im.width + px) * 4 + 3] > 0;
 }
-// (`standing`: only what stands up, for whoever is out walking, who has things of their own to do with a hill or the ice)
-function poke(x, y, any, standing) {
+function hello(v) {
+  // From above, a grown-up waves and says a word, and a child throws something. Down among them it is a few words
+  // each way, a turn at a time (words, in folk.js), and a child only throws now and then.
+  const me = walkerNow(), first = !(v.turn > 0) || clock - (v.spoke ?? -999) > 60;
+  // (still looking up from the last touch: nothing more, unless it is you they are talking to, and they have had their say)
+  if (v.greet > 0 && !(me && v.chat === me && !v.lob && clock - (v.spoke ?? -999) > 0.9)) return true;
+  v.lob = v.kid && (!me || (first && rand() < 0.35));
+  v.chat = me; v.thrown = false; v.bubble = 0;
+  if (v.lob) {
+    v.greet = 1.6;
+    moment('splat', v.x, v.y - 12, v.name + ' has seen you.');
+    if (me) speak(v, 'Catch!', 1.5, 0.45);
+    return true;
+  }
+  const w = folk.words(v);
+  v.greet = me ? 2.3 : 1.3; v.waves = w.turn ? 0 : me ? 0.8 : 9;
+  Snd.murmur(pan(v.x), v.who);
+  const waved = found.has('moment:wave');
+  if (!v.kid) moment('wave', v.x, v.y - 16, v.name + ' waves.');
+  if (me) { walk.face(v.x - me.x, (v.y - me.y) * 2); speak(me, w.ask, 1.5); speak(v, w.say, 2.8, 0.6); if (w.turn === 1) moment('word', v.x, v.y - 16, 'A word with ' + v.name + '.'); else if (!w.turn) say(whoIs(v), 3600); }
+  else { speak(v, w.say, 2.6); if (!w.turn && waved) say(whoIs(v), 3600); }      // (who they are, once the first wave has been noted)
+  return true;
+}
+function patDog(d) { Snd.bark(pan(d.x)); d.zoom = 2.2; d.za = 0; d.zx = d.x - 14; d.zy = d.y; return true; }
+function patCat(k) { k.state = k.state === 'pile' ? 'pile' : 'bolt'; k.dir = -k.dir; Snd.boop(pan(k.x)); return true; }
+function callFox(x, y) { fox.pause = 1.2; fox.img = FOXI[x < fox.x ? 1 : 0]; const a = Math.atan2(fox.y - y, fox.x - x) || 1; fox.route = null; fox.tx = clamp(fox.x + Math.cos(a) * 70, 6, WW - 6); fox.ty = clamp(fox.y + Math.sin(a) * 30, 12, WH - 4); fox.nap = false; return true; }
+function startDeer() { for (const o of herd) { o.run = true; o.route = null; o.wait = 0; o.goal = o.gate; o.stops = 0; } return true; }
+function shoo(b) { const p = freePerch(b.at); fly(b, p, p ? null : away(b)); return true; }
+function shooTit(tit) { if (tit.s.on === tit.f) scatter(tit.f, 4); else titTo(tit, titSpot(tit.f, tit, true) || tit.s); return true; }
+
+// Walk already knows exactly which model was picked. Use the same responses as
+// the map without picking a second time through overlapping overhead sprites.
+function visit(it, role, me) {
+  const P = pan(it.x);
+  switch (role) {
+    case 'person': return hello(it);
+    case 'fort':
+      if (it.form === 'wall' && !it.by) {
+        it.uses++;
+        if (it.uses >= 8) setForm(it, 'fort');
+        else applyLook(it);
+        changed();
+      }
+      touch(it,it.x,it.y);
+      return;
+    case 'dog': it.pet = .75; return patDog(it);
+    case 'cat': it.pet = 2.5; Snd.boop(P); return;
+    case 'fox': return it === fox && callFox(me.x, me.y);
+    case 'deer': return startDeer();
+    case 'bird': return it.f ? it.p >= 1 && shooTit(it) : it.at && shoo(it);
+    case 'horse': return sleigh.poke(it.x, it.y);
+    case 'hare': case 'bear': case 'visitor': return wonders.poke(me.x, me.y, it);
+    case 'squirrel': it.pause = 1.6; it.dir = me.x < it.x ? -1 : 1; Snd.chirp(P); return;
+    case 'hay': it.n = 1; Snd.stack(P); burst(it.x, it.y, 5, [217, 184, 96]); return;
+  }
+  if (it.b && it.kind) stock.greet(it, me.x);
+  else touch(it, it.x, it.y);
+}
+function surface(x, y) {
+  return ice.pondAt(x, y) || springs.find(p => springD(p, x, y) < 1) || hills.find(p => onHill(p, x, y)) || null;
+}
+function poke(x, y, any) {
   if (wonders.poke(x, y)) return true;
   const over = (e, w, h) => !e.hide && Math.abs(e.x - x) <= w && y >= e.y - e.z - h && y <= e.y - e.z + 2;
   const v = personAt(x, y);
-  if (v) {
-    // From above, a grown-up waves and says a word, and a child throws something. Down among them it is a few words
-    // each way, a turn at a time (words, in folk.js), and a child only throws now and then.
-    const me = walkerNow(), first = !(v.turn > 0) || clock - (v.spoke ?? -999) > 60;
-    // (still looking up from the last touch: nothing more, unless it is you they are talking to, and they have had their say)
-    if (v.greet > 0 && !(me && v.chat === me && !v.lob && clock - (v.spoke ?? -999) > 0.9)) return true;
-    v.lob = v.kid && (!me || (first && rand() < 0.35));
-    v.chat = me; v.thrown = false; v.bubble = 0;
-    if (v.lob) {
-      v.greet = 1.6;
-      moment('splat', v.x, v.y - 12, v.name + ' has seen you.');
-      if (me) speak(v, 'Catch!', 1.5, 0.45);
-      return true;
-    }
-    const w = folk.words(v);
-    v.greet = me ? 2.3 : 1.3; v.waves = w.turn ? 0 : me ? 0.8 : 9;
-    Snd.murmur(pan(v.x), v.who);
-    const waved = found.has('moment:wave');
-    if (!v.kid) moment('wave', v.x, v.y - 16, v.name + ' waves.');
-    if (me) { walk.face(v.x - me.x, (v.y - me.y) * 2); speak(me, w.ask, 1.5); speak(v, w.say, 2.8, 0.6); if (w.turn === 1) moment('word', v.x, v.y - 16, 'A word with ' + v.name + '.'); else if (!w.turn) say(whoIs(v), 3600); }
-    else { speak(v, w.say, 2.6); if (!w.turn && waved) say(whoIs(v), 3600); }      // (who they are, once the first wave has been noted)
-    return true;
-  }
+  if (v) return hello(v);
   const d = dogs.find(o => over(o, 6, 8));
-  if (d) { Snd.bark(pan(d.x)); d.zoom = 2.2; d.za = 0; d.zx = d.x - 14; d.zy = d.y; return true; }
+  if (d) return patDog(d);
   const k = cats.find(o => over(o, 5, 8));
-  if (k) { k.state = k.state === 'pile' ? 'pile' : 'bolt'; k.dir = -k.dir; Snd.boop(pan(k.x)); return true; }
+  if (k) return patCat(k);
   if (stock.poke(x, y)) return true;
-  if (fox && over(fox, 6, 7)) { fox.pause = 1.2; fox.img = FOXI[x < fox.x ? 1 : 0]; const a = Math.atan2(fox.y - y, fox.x - x) || 1; fox.route = null; fox.tx = clamp(fox.x + Math.cos(a) * 70, 6, WW - 6); fox.ty = clamp(fox.y + Math.sin(a) * 30, 12, WH - 4); fox.nap = false; return true; }
+  if (fox && over(fox, 6, 7)) return callFox(x, y);
   if (sleigh.poke(x, y)) return true;
   const deerHit = herd.find(o => o.lag <= 0 && over(o, 8, 13));
-  if (deerHit) { for (const o of herd) { o.run = true; o.route = null; o.wait = 0; o.goal = o.gate; o.stops = 0; } return true; }
+  if (deerHit) return startDeer();
   const b = birds.find(o => o.at && Math.abs(o.x - x) < 4 && Math.abs(o.y - 1 - y) < 4);
-  if (b) { const p = freePerch(b.at); fly(b, p, p ? null : away(b)); return true; }
+  if (b) return shoo(b);
   const tit = tits.find(o => o.p >= 1 && Math.abs(o.x - x) < 4 && Math.abs(o.y - 1 - y) < 4);
-  if (tit) { if (tit.s.on === tit.f) scatter(tit.f, 4); else titTo(tit, titSpot(tit.f, tit, true) || tit.s); return true; }
+  if (tit) return shooTit(tit);
   let it = null;
   // (small things are given a pixel either side: a street lamp's post is one pixel wide, and it is there to be touched)
   const on = o => solidAt(o, x, y) || (o.small && (o.type === 'lantern' || o.type === 'feeder') && (solidAt(o, x - 1, y) || solidAt(o, x + 1, y)));
   for (const o of items) if (!o.flat && !o.away && !o.fall && (any || (o.type !== 'pine' && o.type !== 'oak' && o.type !== 'rock')) && on(o) && (!it || o.y > it.y)) it = o;
-  if (!it && any && !standing) it = ice.pondAt(x, y) || springs.find(p => springD(p, x, y) < 1) || hills.find(p => onHill(p, x, y)) || null;
+  if (!it && any) it = surface(x, y);
   if (!it) return false;
   touch(it, x, y);
   return true;
-}
-// What a touch there would land on, without touching it: somebody, a dog or a cat, or a thing that stands.
-function faceAt(x, y) {
-  const v = personAt(x, y);
-  if (v) return v;
-  const o = dogs.find(o => !o.hide && Math.abs(o.x - x) <= 6 && y >= o.y - 8 && y <= o.y + 2) || cats.find(o => !o.hide && Math.abs(o.x - x) <= 5 && y >= o.y - o.z - 8 && y <= o.y - o.z + 2);
-  if (o) return o;
-  let it = null;
-  for (const i of items) if (!i.flat && !i.away && !i.fall && solidAt(i, x, y) && (!it || i.y > it.y)) it = i;
-  return it;
 }
 /* A few words over somebody's head: text on the page, kept over them wherever the view has them. */
 const says = [];
@@ -3088,7 +3118,7 @@ function touch(it, x, y) {
     case 'snowman': it.born = clock; burst(it.x, it.y, 4); Snd.boop(P); break;
     case 'rock': burst(it.x, it.y, 6); Snd.stack(P); break;
     case 'fire':
-      if (it.form === 'lit') { for (let k = 0; k < 16; k++) sparks.push({ x: it.x + (rand() - 0.5) * 8, y: it.y - 8, vx: (rand() - 0.5) * 16, vy: -14 - rand() * 22, age: 0, life: 0.9 + rand() * 1.3 }); Snd.ignite(P); }
+      if (it.form === 'lit') { for (let k = 0; k < 16; k++) sparks.push({ groundY: it.y-2, x: it.x + (rand() - 0.5) * 8, y: it.y - 8, vx: (rand() - 0.5) * 16, vy: -14 - rand() * 22, age: 0, life: 0.9 + rand() * 1.3 }); Snd.ignite(P); }
       else Snd.stack(P);
       break;
     case 'woodpile': Snd.stack(P); it.shake = clock; break;
@@ -3106,7 +3136,7 @@ function touch(it, x, y) {
       if (it.form === 'frozen') {                         // three knocks, and it is open: whoever comes for water next will see
         Snd.ice(P); burst(it.x, it.y - 6, 3, [150, 148, 158]);
         if ((it.knocks = (it.knocks || 0) + 1) >= 3) { it.yours = true; openWell(it); Snd.splash(P); say('The ice gives. The well is open.', 3000); }
-      } else { Snd.drip(P); if (it.form === 'wishing' && !still) for (let k = 0; k < 5; k++) sparks.push({ x: it.x + (rand() - 0.5) * 6, y: it.y - 8, vx: (rand() - 0.5) * 5, vy: -8 - rand() * 8, age: 0, life: 0.8 + rand() * 0.6 }); }
+      } else { Snd.drip(P); if (it.form === 'wishing' && !still) for (let k = 0; k < 5; k++) sparks.push({ groundY: it.y-2, x: it.x + (rand() - 0.5) * 6, y: it.y - 8, vx: (rand() - 0.5) * 5, vy: -8 - rand() * 8, age: 0, life: 0.8 + rand() * 0.6 }); }
       break;
     case 'feeder':
       if (handFor(it)) {                                  // nobody has filled it: seed from you, and it counts as a filling
@@ -3702,13 +3732,28 @@ const scene3 = {
   },
   wantHat: p => !!folk.lendHat(p),
   cell: (x, y) => cellOf(x, y), block: i => blockG[i], soft: i => softG[i], inWall, onHill: (h, x, y) => onHill(h, x, y),
-  poke: (x, y, flat = true) => poke(x, y, true, !flat),
-  personAt: (x, y) => personAt(x, y), person, hook: (it, tx) => hook(it, tx), lightSets: LIGHT_SETS,
+  visit, toss: folk.toss, surface, springs: () => springs, bankOf, sleigh, person, hook: (it, tx) => hook(it, tx), lightSets: LIGHT_SETS,
   route: (m, x, y) => routeTo(m, x, y),
   owned, say: (t, ms) => say(t, ms), Snd,
   // what whoever is out walking can do besides walk and touch (src/walk/walker.js): sled, roll up a snowman, dig out a path
-  faceAt: (x, y) => faceAt(x, y), speak, moment, earn, pan,
-  bits: () => bits, plops: () => plops, balls: () => folk.balls,
+  speak, moment, earn, pan,
+  // A log is only taken from the pile when delivered. Leaving Walk or
+  // changing your mind never loses wood, and villagers can still use the pile.
+  tendFire(f, pile) {
+    if (f.by) { say('Somebody is tending the fire.', 2200); return; }
+    if (f.form === 'ring') {
+      if (!pile || pile.dead || !pile.uses) { say('Bring a log from the woodpile.', 2800); return; }
+      setWood(pile, pile.uses - 1);
+      f.uses++; applyLook(f); Snd.stack(pan(f.x));
+      if (f.uses >= FIRE_LOAD) setForm(f, 'laid');
+      else say(FIRE_LOAD - f.uses === 1 ? 'One more log.' : 'Two more logs.', 2200);
+    } else if (f.form === 'laid') {
+      setForm(f, 'lit'); Snd.ignite(pan(f.x));
+    } else return;
+    changed();
+    return true;
+  },
+  bits: () => bits, sparks: () => sparks, plops: () => plops, balls: () => folk.balls,
   burst: (x, y, n) => burst(x, y, n),
   throwSnow(x, y, dx, dy) { if (!still) for (let i = 0; i < 9; i++) bits.push({ x: x + dx * 3, y, vx: dx * (18 + rand() * 26), vy: dy * (9 + rand() * 13) - 22 - rand() * 20, end: y + 4 + rand() * 4 + dy * 8 }); },
   // how much snow lies on the laid path within r of a spot (none, where no path is)

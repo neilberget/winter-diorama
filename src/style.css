@@ -48,6 +48,14 @@ body.walking .bar.bottom .tray, body.walking .bar.bottom .kinds { display: none;
 /* the one thing to do where the walker stands, and a few words over somebody's head */
 .btn.do { pointer-events: auto; padding: 9px 16px 8px; font-size: 15px; }
 body:not(.walking) .btn.do { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .btn.do::before { content: 'E'; margin-right: 8px; border: 1px solid; padding: 0 4px; font-size: 12px; }
+}
+.walk-tip {
+  position: fixed; z-index: 3; pointer-events: none; padding: 4px 8px;
+  font: 500 14px/1.2 var(--font-display); background: #f4f8fd; color: #2b3148;
+  box-shadow: 0 2px 0 rgba(43, 49, 72, .28);
+}
 .say {
   position: absolute; z-index: 2; margin: 0; padding: 4px 8px 3px;
   max-width: 13em; width: max-content;

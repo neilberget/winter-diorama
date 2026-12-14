@@ -73,16 +73,18 @@ function shapes(it, market, add) {
 
 export function footprints(G, DZ) {
   let stamp = -1, market;
-  const bins = new Map(), tall = [];
+  const bins = new Map(), bodiesByItem = new Map(), tall = [];
   function refresh() {
     if (stamp === G.sceneStamp() && market === G.marketOn()) return;
     stamp = G.sceneStamp(); market = G.marketOn();
-    bins.clear(); tall.length = 0;
+    bins.clear(); bodiesByItem.clear(); tall.length = 0;
     for (const it of G.items()) {
       if (it.away || it.dead) continue;
       shapes(it, market, (dx, dz, w, d, r, height) => {
         const x = it.x + dx, z = it.y * DZ + dz, radius = r + RADIUS;
         const b = { x, z, w, d, radius, height, it };
+        if (!bodiesByItem.has(it)) bodiesByItem.set(it, []);
+        bodiesByItem.get(it).push(b);
         if (height > 12) tall.push(b);
         // Index the expanded footprint once. Most steps only consult an empty cell.
         const min = G.cell(x-w-radius-1, (z-d-radius-1)/DZ);
@@ -97,13 +99,30 @@ export function footprints(G, DZ) {
       });
     }
   }
-  function solid(x, y, pad = 0) {
+  // Reach the nearest wall or rim, not the centre of the building. The
+  // benches and stalls in the square are separate targets from the fountain.
+  function edge(it, x, y) {
+    let best = it, distance = Infinity;
+    for (const b of bodiesByItem.get(it) || []) {
+      const dx = x-b.x, dz = y*DZ-b.z;
+      const u = dx - Math.max(-b.w, Math.min(b.w, dx)), v = dz - Math.max(-b.d, Math.min(b.d, dz));
+      const len = Math.hypot(u,v), d = len - (b.radius - RADIUS);
+      if (len && d < distance) {
+        best = { x: x - u*d/len, y: y - v*d/len/DZ };
+        distance = d;
+      }
+      if (it.type === 'square') break;
+    }
+    return best;
+  }
+  function solid(x, y, pad = 0, ignore) {
     if (x < 4 || y < 6 || x > G.WW-4 || y > G.WH-3) return true;
     const i = G.cell(x, y);
     if (G.block(i) === 3) return true;   // the spring has its own irregular shoreline
     const bodies = bins.get(i);
     if (!bodies) return false;
     for (const b of bodies) {
+      if (b.it === ignore) continue;
       const dx = Math.max(0, Math.abs(x-b.x) - b.w), dz = Math.max(0, Math.abs(y*DZ-b.z) - b.d);
       if (dx*dx + dz*dz < (b.radius+pad)**2) return true;
     }
@@ -119,9 +138,9 @@ export function footprints(G, DZ) {
     }
     return [x,y];
   }
-  function clear(x, y, tx, ty) {
+  function clear(x, y, tx, ty, ignore) {
     const n = Math.ceil(Math.hypot(tx-x, (ty-y)*DZ) / 1.5);
-    for (let k = 1; k <= n; k++) if (solid(x+(tx-x)*k/n, y+(ty-y)*k/n)) return false;
+    for (let k = 1; k <= n; k++) if (solid(x+(tx-x)*k/n, y+(ty-y)*k/n, 0, ignore)) return false;
     return true;
   }
 
@@ -165,5 +184,5 @@ export function footprints(G, DZ) {
     }
     return out;
   }
-  return { refresh, tall, solid, free, clear, route };
+  return { refresh, tall, solid, free, clear, route, edge };
 }

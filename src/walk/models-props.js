@@ -70,6 +70,10 @@ for (let i=0; i<4; i++) {
 }
 const glassLit = new THREE.MeshLambertMaterial({ color: 0x45341e, emissiveMap: tex(pane) });
 const glassDim = glassLit.clone();
+// Turning a lamp on by hand should be visible even in full sun. Only
+// the glass is warm then. Light on the surrounding snow waits for dusk.
+const glassDay = glassLit.clone();
+glassDay.emissive.copy(WARM2).multiplyScalar(.9);
 const glassOut = lambert(GLASS);
 let lampT = -1;
 function lampsFollow(now) {
@@ -90,7 +94,8 @@ function lamped(model, heads, dim) {
   for (const h of heads) model.add(h);
   model.userData.update = (it, now) => {
     lampsFollow(now);
-    const mat = it.out || now.L < 0.02 ? glassOut : dim ? glassDim : glassLit;
+    const mat = it.out ? glassOut : it.type === 'lantern' && it.out === false && now.L < .9 ? glassDay :
+      now.L < .02 ? glassOut : dim ? glassDim : glassLit;
     for (const h of heads) h.material = mat;
   };
   return model;
@@ -667,6 +672,7 @@ function pond(it) {
     for (const x of [-3.63,3.63]) b.box(x,-.41,0,.91,2.49,1.93,'#553d2e');
     return b;
   });
+  seat.userData.part = 'rinkSeat';
   seat.position.set(ice.bench[0]-it.x,0,(ice.bench[1]+1-it.y)*DZ);
   g.add(seat);
   if (it.form === 'hockey' && ice.span) for (const side of [-1,1]) {
