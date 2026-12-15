@@ -8,9 +8,9 @@
 // (oak, birch, rowan, and the willow's withies) is a real trunk with the sprite's branches stood on three crossed cards
 // round it: a branch turned on a lathe is a bowl. Small things (stumps, logs, a felled trunk, a snag) are chunky blocks.
 //
-// The numbers: a village can hold 240 pines and 80 oaks, so everything that can be shared is: a crown's geometry and
-// material are made once per sprite (and there are only a few dozen sprites), and a model is a group of meshes that
-// point at them. Lights are points, one Points object per tree, coloured from the set and twinkling after dark.
+// Hundreds of trees can share a few dozen sprites. A crown's geometry and material are made once per sprite,
+// and a model is a group of meshes that point at them. Lights are points, one Points object per tree,
+// coloured from the set and twinkling after dark.
 import { THREE, tex, lambert, glowing, pixels, voxels, parts } from './kit.js';
 import { look, lightSet, coniferProfile, BAUBLES } from '../sprites.js';
 import { evergreen } from './needles.js';
@@ -282,7 +282,7 @@ function boughs(parts, height, seed) {
   return g;
 }
 
-// A crown, its underside and its bark as one mesh (one draw for each of 240 pines, not three).
+// A crown, its underside and its bark as one mesh for a single draw per pine.
 const crowns = new WeakMap();
 function crownOf(img, ax, ay) {
   let c = crowns.get(img);

@@ -4,6 +4,8 @@ Part of the working notes for this project; `CLAUDE.md` at the top of the reposi
 
 What nobody has yet looked at, heard or played, by feature. When you check one of these, take it off the list; when you build something, add what you could not check.
 
+Check the frame rate on a phone with 27 occupied cabins and dense woods, especially during a walk or when the village gathers for midwinter. The placement and reload checks in `npm run purse -- land` run in desktop Chrome.
+
 Try the Walk action prompts on a real phone, particularly the swing ropes beside the ladder, a bird on a busy feeder and a moving animal in a crowd. Check how it feels to board a sleigh as it fills up, and to skate on a small irregular pond.
 
 The new Walk models have been checked in stills and scripted runs. Try the animal gaits, birds changing perches, the sleigh taking a tight turn and the sled carrying the midwinter tree at normal speed. Watch a villager walk, turn to speak and carry on, and try a run on and off the ice. Check how the mittens, tools and tow rope meet while turning on a slope. Try approaching the swing and ladder on a hillside, interrupting a ride by taking the tree away and finding a child who stayed out on the swing. Check frame rate in a busy village on a real graphics card and look for gaps under the bench on a sloping pond bank.

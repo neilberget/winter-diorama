@@ -33,7 +33,7 @@ import { clamp, fbm, hash2 } from './util.js';
 
 export const PLAN = 1;                                   // the kind of plan a world begun now is built toward
 const C = 8;                                             // the wood is planned on a grid of 8 px cells
-const PINES = 232;                                       // how many pines the whole map is planned for (it holds 240)
+const PINES = 232;                                       // how many pines Watch plans for across the whole map
 
 export function makePlan(world, COLS, ROWS, CW, CH, land, kind) {
   return kind ? winding(world, COLS, ROWS, CW, CH, land) : ladder(world, COLS, ROWS, CW, CH);

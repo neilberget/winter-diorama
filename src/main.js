@@ -39,12 +39,15 @@ const own = (c, r) => c >= 0 && r >= 0 && c < COLS && r < ROWS && claimed[r * CO
 const owned = (x, y) => own(Math.floor(x / CW), Math.floor(y / CH));
 
 /* ---------- what can be placed ---------- */
+// [how many the starting plots hold, further plots for each one more]. Cabins can grow to fill the whole map.
+const LAND = { cabin: [2, 3], pond: [1, 6] };
+const landRoom = (t, plots) => LAND[t][0] + Math.floor(Math.max(0, plots - START.length) / LAND[t][1]);
 // rx, ry: footprint half-size on the ground; cy: footprint centre relative to the anchor; max: how many fit
 const SPEC = {
-  pine:    { rx: 6,  ry: 3,  cy: -1, max: 240, drag: true },
-  oak:     { rx: 5,  ry: 3,  cy: -1, max: 80,  drag: true },
-  rock:    { rx: 6,  ry: 3,  cy: -1, max: 60,  drag: true },
-  cabin:   { rx: 33, ry: 11, cy: -8, max: 12 },
+  pine:    { rx: 6,  ry: 3,  cy: -1, max: 480, drag: true },
+  oak:     { rx: 5,  ry: 3,  cy: -1, max: 160, drag: true },
+  rock:    { rx: 6,  ry: 3,  cy: -1, max: 120, drag: true },
+  cabin:   { rx: 33, ry: 11, cy: -8, max: landRoom('cabin', claimed.length) },
   lantern: { rx: 3,  ry: 2,  cy: -1, max: 16 },
   snowman: { rx: 5,  ry: 3,  cy: -1, max: 16 },
   pond:    { rx: 42, ry: 21, cy: 0,  max: 6 },
@@ -84,10 +87,7 @@ const chosen = t => kindOf[t] >= 0 ? kindOf[t] : undefined;
 // before there were kinds: which is why this is settled at planting and kept, and not worked out from the seed.
 const wild = (t, seed) => { const r = hash2(seed, 97); return t === 'pine' ? (r < 0.07 ? 4 : r < 0.13 ? 5 : undefined) : t === 'oak' ? (r < 0.09 ? 3 : r < 0.17 ? 4 : undefined) : undefined; };
 const landCost = () => 15 + 5 * (nClaimed - START.length);
-// How many of a type the clearing will hold. Cabins and ponds go by how much land is yours, so that more land means
-// more village: [how many the starting plots hold, further plots for each one more], up to the type's `max`.
-const LAND = { cabin: [2, 3], pond: [1, 6] };
-const cap = t => LAND[t] ? Math.min(SPEC[t].max, LAND[t][0] + Math.max(0, Math.floor((nClaimed - START.length) / LAND[t][1]))) : SPEC[t].max;
+const cap = t => LAND[t] ? Math.min(SPEC[t].max, landRoom(t, nClaimed)) : SPEC[t].max;
 // Ice is not counted but measured, since a pond may be painted any size (src/ice.js): the starting plots hold about one
 // and a half of the old round ponds, and every plot after them a quarter of one more. (`cap('pond')` is still how many
 // whole round ponds may be put down by whoever does not paint: Watch, and the scripts in tools/.)
@@ -794,6 +794,7 @@ function sow(it) {
   const a = rand() * 6.283, d = 13 + rand() * 4, x = Math.round(it.x + Math.cos(a) * d), y = Math.round(it.y + Math.sin(a) * d * 0.6);
   if (!canPlace('pine', x, y) || pathG[cellOf(x, y)]) return false;
   makeItem('pine', x, y, seedN++, still ? -9 : clock);
+  counts.pine++;                                         // another seed may fall before changed() recounts at the end of this tick
   if (!seen.seed) { seen.seed = true; say('A seedling has come up on its own, near the old pine.', 6000); }
   return true;
 }
@@ -911,8 +912,13 @@ function tryPlace(x, y, quiet, type = tool, style) {
   x = Math.round(x); y = Math.round(y);
   if (type === 'pond') return stampPond(x, y, quiet);
   if (counts[type] >= cap(type)) {
-    const n = cap(type);
-    if (!quiet) { Snd.nope(); say(n < SPEC[type].max ? 'This much land has room for ' + COUNT[n] + ' ' + NAME[type].toLowerCase() + (n > 1 ? 's' : '') + '. More land, more room.' : 'The clearing has no room for more of those.'); }
+    if (!quiet) {
+      Snd.nope();
+      const n = cap(type), amount = (COUNT[n] || n) + ' ' + NAME[type].toLowerCase() + (n > 1 ? 's' : '');
+      if (n < SPEC[type].max) say('This much land has room for ' + amount + '. More land, more room.');
+      else if (['cabin', 'pine', 'oak', 'rock'].includes(type)) say('The whole village has room for ' + amount + '.');
+      else say('The clearing has no room for more of those.');
+    }
     return false;
   }
   if (!canPlace(type, x, y)) {

@@ -41,6 +41,48 @@ if (which === 'all' || which === 'land') {
     ic = await ice();
     await g.tool('pond'); await g.drag([[700, 350], [770, 350], [770, 365], [700, 365]], 10);
     check('and they hold more ice', ic.cap === 850 + 3 * 142 && (await ice()).cells > ic.cells + 100, (await ice()).cells + ' of ' + ic.cap);
+
+    // A village at the old limit, then one with the whole map. Leave the centre free for two more clicks.
+    const plots = Array.from({ length: 80 }, (_, i) => [i % 10, (1 + Math.floor(i / 10)) % 8]);
+    for (const [land, limit] of [[37, 13], [80, 27]]) {
+      const items = plots.slice(0, limit - 1).map(([c, r], i) => ['cabin', c * 112 + 56, r * 80 + 48, i + 1, 'settled', 0, 0]);
+      await g.start(demoSave({ plots: plots.slice(0, land), items }));
+      await g.lookAt(560, 350);
+      await g.tool('cabin'); await g.click(500, 350);
+      check(land + ' plots allow cabin ' + limit, await n('cabin') === limit);
+      await g.click(620, 350);
+      const message = await status();
+      check('the next cabin is turned away', await n('cabin') === limit && message.includes(limit + ' cabins') && message.includes('More land') === (land < 80), message);
+      await g.ev('window.dispatchEvent(new Event("pagehide"))');
+      await g.start(await g.savedGame());
+      check('all ' + limit + ' cabins survive a reload', await n('cabin') === limit);
+    }
+
+    // Load the old maxima together, then a village one short of each new maximum.
+    for (const full of [false, true]) {
+      const items = [], types = [['pine', full ? 480 : 241, 490], ['oak', full ? 160 : 81, 560], ['rock', full ? 120 : 61, 630]];
+      for (const [type, count] of types) {
+        for (let i = 1; i < count; i++) {
+          const k = items.length, row = Math.floor(k / 40);
+          // Leave a strip of open snow through the middle for the player.
+          items.push([type, 14 + k % 40 * 28, 20 + row * 28 + (row >= 10 ? 90 : 0), k + 1, type === 'rock' ? 'rock' : 'grown', 0, 0]);
+        }
+      }
+      await g.start({ ...demoSave({ plots, items }), seedN: items.length + 1 });
+      await g.lookAt(560, 320);
+      for (const [type, count, x] of types) {
+        await g.tool(type); await g.click(x, 320);
+        check('can place ' + type + ' number ' + count, await n(type) === count);
+        if (full) {
+          await g.click(x + 24, 320);
+          const message = await status();
+          check(type + ' stops at ' + count, await n(type) === count && message.includes(count + ' ' + type + 's'), message);
+        }
+      }
+      await g.ev('window.dispatchEvent(new Event("pagehide"))');
+      await g.start(await g.savedGame());
+      for (const [type, count] of types) check(type + ' count survives a reload', await n(type) === count);
+    }
     check('no page errors', !g.errors.length, g.errors.join('; '));
   } finally { await g.close(); }
 }
