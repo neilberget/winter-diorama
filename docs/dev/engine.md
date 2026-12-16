@@ -44,6 +44,8 @@ Snowflakes come from life in the scene (`earn`, which takes a source name for th
 
 ## Saving
 
+The optional `memory` field stores up to ten pine pitches and a bounded record for each kind of outing. Each record holds the first and most recent day and person number, the count and a timing correction in seconds. An active outing, the camera and the Web Audio clock belong to the session. The composition is deterministic from the pitches and world number. Old worlds have no saved view at planting time, so their first pitches come from pine positions across the width of the starting plots.
+
 `save()` writes one JSON object to `localStorage` under `Worlds.key`, about every 2 seconds when something changed, and returns whether it worked. `load()` must keep reading old saves: items without a form come back as the type's `legacy` form, and the old coarse `paths` list is converted to `paths2`. If the format changes, extend `load()` the same way so existing scenes are not lost. Two things in a save say what kind of world it is, and a save without them is one from before: `land` (the shape of its ground) and `plan` (what Watch builds it toward).
 
 ## Worlds

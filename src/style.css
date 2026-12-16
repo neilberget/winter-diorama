@@ -227,6 +227,24 @@ body:not(.walking) .btn.do { display: none; }
 #diary-body b { flex: none; width: 4.6em; color: var(--ink-dim); font: 600 13px/1.45 var(--font-display); letter-spacing: .04em; font-variant-numeric: tabular-nums; }
 #diary-body .today b { color: var(--accent); }
 #diary-body .diary-none { color: var(--ink-dim); border: 0; }
+#keepsake { padding: 10px 14px; border-top: 2px solid var(--hud-line); background: var(--tile); overflow-y: auto; flex: none; max-height: 45%; }
+#waltz:not([hidden]) { display: flex; align-items: center; gap: 12px; }
+#waltz-name { flex: 1; color: var(--accent); font: 600 16px/1.1 var(--font-display); overflow-wrap: anywhere; }
+#play-waltz { min-width: 104px; }
+#play-waltz:disabled { background: var(--hud); color: var(--ink-dim); cursor: default; }
+#grove { position: relative; display: flex; align-items: end; gap: 4px; height: 32px; }
+#grove i { position: relative; width: 6px; height: 4px; background: var(--accent); }
+#grove i::before { content: ''; position: absolute; bottom: 3px; right: 0; height: 10px; width: 2px; background: inherit; }
+#grove i.lit { background: white; box-shadow: 0 0 8px 3px var(--accent); }
+#memory-line { font: 500 14px/1.35 var(--font-display); margin: 0; color: var(--ink); }
+#waltz:not([hidden]) + #memory-line { margin-top: 6px; }
+@media (max-width: 450px) {
+  #notes .notes-head { gap: 6px; padding-inline: 8px; }
+  #notes .notes-head h2 { font-size: 16px; }
+  #notes .notes-head .btn { padding-inline: 6px; }
+  #keepsake { padding: 8px; }
+  #waltz:not([hidden]) { gap: 8px; }
+}
 
 /* Worlds: the New panel asks for a name, the Open panel lists every world with a small picture of it. */
 .worlds { width: min(460px, calc(100% - 24px)); }

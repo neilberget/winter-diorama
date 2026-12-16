@@ -1,0 +1,94 @@
+// The diary has room for two lines a day. Keep a few quieter threads separately,
+// including the time each errand takes. Only finished outings go into a save.
+import { clamp } from './util.js';
+import { PENTA, note, motif, compose } from './waltz.js';
+
+const verbs = {
+  lamps: 'lit a street lamp', water: 'drew water from the well', hill: 'rode down the hill',
+  smith: 'became the smith', hat: 'brought a hat for your snowman', sledpair: 'rode down the hill with you'
+};
+// Estimated time after the approach, including the climb and ride in the case of a hill.
+const work = { lamps: 1, water: 3.2, hill: 7 };
+
+export function makeMemory({ clock, day, world, name, changed }) {
+  let pines = [], score = null;
+  const past = {}, active = new Map();
+
+  function plant(x) {
+    if (score) return;
+    pines.push(note(x));
+    const phrase = motif(pines, world());
+    if (phrase) score = compose(phrase, world());
+    changed(true);
+  }
+  function remember(kind, v) {
+    const entry = [day(), v.who];
+    const h = past[kind] ??= { first: entry, count: 0, delay: 0 };
+    const fresh = !h.last || h.last[0] !== entry[0] || h.last[1] !== entry[1];
+    h.last = entry;
+    h.count++;
+    changed(fresh);
+  }
+  function begin(kind, v, place, x, y) {
+    // Learn the residual over a straight walk at a typical pace. Paths, drifts,
+    // a queue at the top and the shape of the village all affect the estimate.
+    const seconds = Math.hypot(x - v.x, y - v.y) / (v.kid ? 10 : 9) + work[kind];
+    const start = clock(), due = start + Math.max(1, seconds + (past[kind]?.delay || 0));
+    active.set(v, { kind, v, place, start, seconds, due });
+  }
+  function finish(v) {
+    const a = active.get(v);
+    if (!a) return;
+    active.delete(v);
+    if (a.place.dead) return;
+    a.end = clock();
+    remember(a.kind, v);
+    const h = past[a.kind];
+    // A single blizzard or a long wait for the player shouldn't spoil tomorrow's shot.
+    const error = clamp(a.end - a.start - a.seconds, -5, 8);
+    h.delay += (error - h.delay) / Math.min(h.count + 1, 6);
+  }
+  function story(kind) {
+    const h = past[kind];
+    if (!h) return '';
+    const [then, first] = h.first, [now, last] = h.last;
+    // A person can turn up in more than one thread, even if neither detail
+    // won a line in the diary. Tie the two together by identity, never by name.
+    for (const other of ['hat', 'sledpair', 'smith', 'hill', 'lamps', 'water']) {
+      if (other === kind || !past[other]) continue;
+      const [before, who] = past[other].first;
+      if (who === last && before < now)
+        return name(last) + ', who ' + verbs[other] + ' on day ' + (before + 1) + ', ' + verbs[kind] + ' on day ' + (now + 1) + '.';
+    }
+    if (now === then && last !== first) return 'On day ' + (then + 1) + ', ' + name(first) + ' ' + verbs[kind] + '. So did ' + name(last) + '.';
+    let text = 'On day ' + (then + 1) + ', ' + name(first) + ' ' + verbs[kind] + '.';
+    if (now > then) text += ' On day ' + (now + 1) + ', ' + (last === first ? name(last) + ' did it again.' : 'it was ' + name(last) + '’s turn.');
+    return text;
+  }
+  function recall() {
+    const keys = Object.keys(past);
+    // Give memories involving the walker a turn before the everyday ones.
+    const recent = keys.filter(k => (k === 'hat' || k === 'sledpair') && day() - past[k].last[0] <= 1)
+      .sort((a, b) => past[b].last[0] - past[a].last[0])[0];
+    return keys.length ? story(recent || keys[day() % keys.length]) : '';
+  }
+  function restore(data, trees) {
+    if (Array.isArray(data?.pines)) {
+      pines = data.pines.filter(n => PENTA.includes(n)).slice(0, 10);
+    } else {
+      // Old worlds never saved the view at planting. Read the trees still standing
+      // from left to right in pitch, in the order they are in the save.
+      pines = trees.slice(0, 10).map(x => note(x));
+    }
+    const phrase = motif(pines, world());
+    if (phrase) score = compose(phrase, world());
+    const valid = a => Array.isArray(a) && a.length === 2 && a.every(n => Number.isSafeInteger(n) && n >= 0);
+    for (const kind of Object.keys(data?.past || {})) {
+      const h = data.past[kind];
+      if (Object.hasOwn(verbs, kind) && valid(h?.first) && valid(h.last) && Number.isSafeInteger(h.count) && h.count > 0)
+        past[kind] = { first: h.first, last: h.last, count: h.count, delay: Number.isFinite(h.delay) ? clamp(h.delay, -5, 8) : 0 };
+    }
+  }
+  return { plant, remember, begin, finish, cancel: v => active.delete(v), active, story, recall, past,
+    get score() { return score; }, keep: () => ({ pines, past }), restore };
+}

@@ -29,6 +29,7 @@
     "outing": "node tools/outing.mjs",
     "hand": "node tools/hand.mjs",
     "diary": "node tools/diary.mjs",
+    "waltz": "node tools/waltz.mjs",
     "bydark": "node tools/bydark.mjs",
     "ponds": "node tools/ponds.mjs",
     "land": "node tools/land.mjs"

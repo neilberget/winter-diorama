@@ -707,13 +707,59 @@ export function makeKiosk(G) {
     let r = rand() * sum;
     take(list.find(s => (r -= s.w) <= 0) || list[0]);
   }
+  // Get there before the bucket comes up or the sled sets off. Only take an outing
+  // if there is time to get the destination into frame at our usual speed.
+  let scout = 0, lastOuting = '';
+  function upcoming() {
+    // While the 3D view loads the overhead view still has a job to do.
+    if (now < scout || lead || cue || (shot && (shot.age < HOLD || (shot.s >= 7 && shot.age < 16)))) return;
+    scout = now + 0.5;
+    if (!G.memory.active.size || G.rite() || G.fireworks() || G.sleigh() || G.night()) return;
+    let best = null, high = -Infinity;
+    for (const a of G.memory.active.values()) {
+      if (a.v.hide || a.place.dead) continue;
+      const travel = seenFrom(cam, a.place, 48) ? 0 : 2 + Math.hypot(cam.x - a.place.x, cam.y - a.place.y) / 45;
+      const spare = a.due - G.clock() - travel;
+      if (spare < 1.5 || spare > 12) continue;
+      const weight = (a.kind === 'water' ? 0 : 2) - Math.abs(spare - 5) / 4 - (a.kind === lastOuting ? 4 : 0);
+      if (weight > high) { high = weight; best = a; }
+    }
+    if (!best) return;
+    take({ s: 7, what: 'outing', o: best.place, up: 0, outing: best, since: now });
+    shot.len = 40;
+    lastOuting = best.kind;
+    scout = now + 55;
+  }
+  function followOuting() {
+    const a = shot.outing, next = G.memory.active.get(a.v);
+    if (a.place.dead || G.rite() || G.fireworks()?.on || G.night() || now - shot.since > 40) return false;
+    if (a.end !== undefined) {
+      // Keep going along the street while the same person is lighting it.
+      if (a.kind === 'lamps' && next?.kind === 'lamps' && next.due - G.clock() < 15 && now - shot.since < 25) {
+        shot.outing = next; shot.o = next.place;
+      } else return G.clock() - a.end < 3;
+    } else if (a.v.hide || next !== a || G.clock() > a.due + 10) return false;
+    // Frame the approach, then let the last few steps play out in a still shot.
+    const { v, place, kind } = shot.outing;
+    const dx = v.x - place.x, dy = v.y - place.y;
+    const share = clamp((Math.hypot(dx, dy) - 24) / 160, 0, 0.36);
+    aim = frameOn(place.x + dx * share, place.y + dy * share - (kind === 'hill' ? 0 : 10));
+    top = 60;
+    return true;
+  }
+  function outingCaption(a) {
+    if (a.end !== undefined) return G.memory.story(a.kind);
+    const earlier = G.memory.past[a.kind];
+    if (earlier && earlier.first[0] < G.day() && shot.age > 4) return G.memory.story(a.kind);
+    return G.about(a.v);
+  }
   // Down into 3D to follow somebody about, and back up. True while down there (the view from above is not being drawn,
   // so the director leaves it alone). While three.js is still loading, the view from above goes on as before.
   let stroll = null, strollAt = 0, noStroll = false;
   function strollStep() {
     const st = G.strolling();
     if (!stroll) {
-      if (noStroll || now < strollAt || lead || G.still || !G.canStroll()) return false;
+      if (noStroll || now < strollAt || lead || shot?.outing || G.still || !G.canStroll()) return false;
       const v = strollee();
       if (!v) { strollAt = now + 20; return false; }
       stroll = { v, t: 0, len: span(STROLL_LEN[0], STROLL_LEN[1]), down: false, lost: 0 };
@@ -772,6 +818,11 @@ export function makeKiosk(G) {
       if (shot && !shot.met && !(shot.met = seenFrom(cam, shot.o, 50)) && (shot.late += dt) > 14) shot = null;
       if (shot && shot.met) shot.age += dt;
       if (shot && (shot.age > shot.len || gone(shot))) { if (shot.what === 'spot') cue = null; shot = null; }      // one note at a time: after it, a look round
+      upcoming();
+      if (shot?.outing) {
+        if (followOuting()) { glide(aim.x, aim.y, 2, top); return; }
+        shot = null;
+      }
       if (cue && Math.hypot(cue.x - cam.x, cue.y - cam.y) > 280) cue = null;      // too far off to get to in time
       if (cue && (!shot || (shot.age > HOLD && cue.s > shot.s))) { take({ s: cue.s, what: 'spot', o: { x: cue.x, y: cue.y }, up: 0 }); shot.len = 10; cue = null; }
       // now and then, a look at whether something much better has come along
@@ -798,6 +849,7 @@ export function makeKiosk(G) {
       if (on) return;
       const v = G.view();
       on = true; gen = builder();
+      scout = now; lastOuting = '';
       cam.x = v.x + v.w / 2; cam.y = v.y + v.h / 2; cam.vx = cam.vy = 0;
       shot = cue = lead = led = hand = aim = null; linger = 1.5; seen = []; stuck = {}; dead = new Set(); epoch++; woodN = -1;
       stroll = null; strollAt = now + span(STROLL_FIRST[0], STROLL_FIRST[1]); sendAt = now + 240;
@@ -818,7 +870,14 @@ export function makeKiosk(G) {
     hand: () => hand,
     // who the view is on, and what they are up to, in the words used when you point at someone (with the latest thing
     // they are remembered for, while that is news)
-    caption: () => on && stroll && stroll.down ? (stroll.v.doing ? G.about(stroll.v) : '') : on && shot && shot.what === 'person' && shot.age > 2.5 && !shot.o.hide && shot.o.doing ? G.about(shot.o) : '',
+    caption() {
+      if (!on) return '';
+      if (stroll?.down) return stroll.v.doing ? G.about(stroll.v) : '';
+      if (!shot || shot.age < 2.5) return '';
+      if (shot.outing) return outingCaption(shot.outing);
+      return shot.what === 'person' && !shot.o.hide && shot.o.doing ? G.about(shot.o) : '';
+    },
+    outing: () => shot?.outing && { kind: shot.outing.kind, who: shot.outing.v.name, inFrame: seenFrom(cam, shot.o, 48), complete: shot.outing.end !== undefined },
     // for the test drivers
     info: () => ({ on, doing, stroll: stroll ? stroll.v.name + (stroll.down ? '' : ' (going down)') : '', did: { ...did }, short: on && mine.length ? Object.fromEntries(['pine', 'oak', 'rock', 'snowman', 'lantern', 'cabin', 'pond', 'well', 'feeder', 'hill'].map(t => [t, (held(t) ? '~' : '') + Math.max(0, Math.min(want(t), G.cap(t)) - G.count(t))]).filter(e => e[1] !== '0')) : {}, shot: shot ? shot.what + (shot.o.name ? ' ' + shot.o.name : shot.o.type ? ' ' + shot.o.type + ':' + shot.o.form : '') : lead ? 'builder' : '', at: [Math.round(cam.x), Math.round(cam.y)], speed: +Math.hypot(cam.vx, cam.vy).toFixed(1) })
   };

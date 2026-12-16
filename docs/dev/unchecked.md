@@ -4,6 +4,8 @@ Part of the working notes for this project; `CLAUDE.md` at the top of the reposi
 
 What nobody has yet looked at, heard or played, by feature. When you check one of these, take it off the list; when you build something, add what you could not check.
 
+The village waltz and Watch timing have had scripted checks in Chrome. Listen to the transitions between waltzes, the balance with the carollers and the final snowfall on a real TV. Check the camera pacing over a long session, especially on a phone and where a lamplighter has a long way between posts.
+
 Check the frame rate on a phone with 27 occupied cabins and dense woods, especially during a walk or when the village gathers for midwinter. The placement and reload checks in `npm run purse -- land` run in desktop Chrome.
 
 Try the Walk action prompts on a real phone, particularly the swing ropes beside the ladder, a bird on a busy feeder and a moving animal in a crowd. Check how it feels to board a sleigh as it fills up, and to skate on a small irregular pond.

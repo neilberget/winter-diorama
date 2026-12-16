@@ -2,12 +2,13 @@
 // Things you place bring the scene to life (a cabin brings a villager, pines bring birds, enough trees bring a fox),
 // that life earns snowflakes, and snowflakes buy new kinds of things and more land.
 import { mk, R, disc, hash2, fbm, bayer, css, mix, clamp, tag, text, textW, blurOf } from './util.js';
-import { FOXI, BIRD, TIT, hillD, onHill, hillAt, hillTorch, HILL_TORCH, pondR, springD, SRX, SRY, ICONS, FLAKE_URL, SIGN, SIGN_ON, FIND_PIC, TREE_KINDS, TRADES, look, person, dog, deer, cat, hare, bear, squirrel, sled, yuleLoad, horse, flames, stock as stockPic } from './sprites.js';
+import { FOXI, BIRD, TIT, hillD, onHill, hillAt, hillTorch, HILL_TORCH, pondR, springD, SRX, SRY, ICONS, FLAKE_URL, SIGN, SIGN_ON, FIND_PIC, TREE_KINDS, TRADES, NAMES, look, person, dog, deer, cat, hare, bear, squirrel, sled, yuleLoad, horse, flames, stock as stockPic } from './sprites.js';
 import { STYLES, STYLE_NAMES, LIGHT_SETS, LIGHT_NAMES, SAIL_N, SAIL_R, sails, panes, openDoor } from './cabins.js';
 import { WORKS, workForm, BELL, BARN_LAMP, STALLS, BENCHES, FORGE, stall, bench } from './works.js';
 import { makeFolk, FIRE_LOAD } from './folk.js';
 import { LIFE, MOMENTS, FINDS, FORM_COUNT, SHOPS } from './life.js';
 import { Snd } from './audio.js';
+import { makeMemory } from './memory.js';
 import { findRoute } from './route.js';
 import { makeSky, WEATHERS } from './sky.js';
 import { makeWonders } from './wonders.js';
@@ -766,6 +767,7 @@ function discover(it, quiet) {
 // (`who` is whoever did it, or the two of them, for the diary: see `tell`)
 const firstOn = {};
 function moment(key, x, y, words, who) {
+  if ((key === 'hat' || key === 'sledpair') && who?.me) memory.remember(key, who);
   const M = MOMENTS[key] || {};
   if (found.has('moment:' + key)) { if (M.again && firstOn[key] !== sky.day) tell(M.aw, M.again, who); return; }      // (not "again" on the day it first happened)
   found.add('moment:' + key); dirty = true; notesStale = true; firstOn[key] = sky.day;
@@ -933,6 +935,13 @@ function tryPlace(x, y, quiet, type = tool, style) {
   putDown(type);
   burst(x, y, it.flat ? 0 : it.type === 'cabin' ? 14 : 6);
   Snd.place(it.type, pan(x));
+  if (type === 'pine' && !memory.score) {
+    memory.plant(pan(x));
+    if (memory.score) {
+      Snd.waltz();
+      say('The pines have a tune of their own. It’s in the diary.', 6500);
+    }
+  }
   // a snowflake each for the first few things, to get a new clearing going; after that it is the life they bring that pays.
   // Counted against the clearing's fullest so far, so digging up and replanting earns nothing.
   if (items.length > best) { best = items.length; if (best <= FIRST_PAID) earn(1, x, y - (it.flat ? 6 : it.ay + 4), 'placing'); }
@@ -1317,6 +1326,7 @@ function save() {
   if (closing) return false;                               // a show starting over: its scene is gone, and must stay gone
   try {
     localStorage.setItem(Worlds.key, JSON.stringify({
+      memory: memory.keep(),
       v: 1, flakes, best, seedN, housed, time, seen, world: worldN, land: landKind || undefined, plan: planKind || undefined, shown: Math.round(showFor) || undefined, sky: sky.keep(), wonders: wonders.keep(), sleigh: sleigh.keep(), unlocked: [...unlocked], claimed: [...claimed], posted, granted: [...granted], sent, diary, put: put.d === sky.day ? put : undefined, mid: { day: mid.day, done: mid.done, last: mid.last || undefined, spent: mid.spent || undefined },
       // (a cabin adds which design it is and who lives there; a tree its kind, if one was chosen; anything, the lights strung on it, and when, while they are news)
       items: items.map(i => [i.type, i.x, i.y, i.seed, i.form, Math.round(i.age), i.uses, ...(i.type === 'cabin' ? [{ style: i.style, folk: i.folk, toys: i.toys, lights: i.lights || undefined, hung: i.hung }] : i.style !== undefined || i.lights ? [{ style: i.style, lights: i.lights || undefined, hung: i.hung }] : [])]), found: [...found],
@@ -1363,6 +1373,7 @@ function load() {
       pathF[r * PGW + c] = pathF[r * PGW + c + 1] = pathF[(r + 1) * PGW + c] = pathF[(r + 1) * PGW + c + 1] = 1;
     }
     if (d.world) worldN = d.world;
+    memory.restore(d.memory, items.filter(it => it.type === 'pine').map(it => (it.x - 4 * CW) / (2 * CW)));
     landKind = d.land | 0;                                 // (a scene from before the land had a shape is flat, as it was)
     planKind = d.plan | 0;                                 // (and one from before ways wound is built toward the ladder it was begun under)
     land.shape(worldN, landKind);                          // (before anything that asks where the ground is level: what is buried, for one)
@@ -1453,6 +1464,11 @@ const sky = makeSky({
     if (kind === 'mist') moment('mist', camX + LW / 2, camY + LH / 2, 'Mist has come down over the snow.');
   }
 });
+const memory = makeMemory({
+  day: () => sky.day, clock: () => clock, world: () => worldN, name: who => NAMES[who % NAMES.length],
+  changed(fresh) { dirty = true; if (fresh) diaryStale = true; }
+});
+Snd.listen(memory);
 // the nearest bit of a pond's (or the spring's) edge
 function bankOf(p, x, y, out) {
   if (p.type !== 'spring') return ice.bank(p, x, y, out);
@@ -1461,6 +1477,7 @@ function bankOf(p, x, y, out) {
 }
 function addMark(kind, x, y) { marks.push({ kind, x: Math.round(x), y: Math.round(y), age: 0 }); if (marks.length > 24) marks.shift(); }
 const folk = makeFolk({
+  memory,
   items: () => items, people: () => people, cabins: () => cabins, ponds: () => ponds, trees: () => trees, snowmen: () => snowmen, lanterns: () => lanterns,
   works: () => works, day: () => sky.day, world: () => worldN, pathSpot, street: () => pathN > 0 && lanterns.some(l => onPath(l.x, l.y, 13)), market: () => marketOn(), tables: () => feeders.filter(tableOpen), bounds: () => bb,
   skiTrack, scatter: f => scatter(f, 4), tits: f => tits.filter(b => b.f === f && !b.exit).length,
@@ -1646,7 +1663,7 @@ const sleigh = makeSleigh({
 });
 // The scene building and showing itself (the Watch button): everything it may see and do. It plays by your rules.
 const kiosk = makeKiosk({
-  COLS, ROWS, CW, CH, still, land,
+  COLS, ROWS, CW, CH, still, land, memory, clock: () => clock, day: () => sky.day,
   world: () => worldN, planKind: () => planKind, hour: () => time, dark: () => lightNow().L, storm: () => sky.storm,
   items: () => items, cabins: () => cabins, ponds: () => ponds, works: () => works, lanterns: () => lanterns, snowmen: () => snowmen, people: () => people, feeders: () => feeders,
   market: () => marketOn(), herd: () => herd, fox: () => fox, visitors: () => wonders.entities(), night: () => wonders.act() === 'walk' || wonders.act() === 'bear', sleigh: () => sleigh.entities()[0] || null,
@@ -3400,7 +3417,33 @@ const MOMENT_PIC = {
 };
 // The panel has two pages: the notes themselves, and the village's diary (see "the diary", above).
 const diaryEl = $('diary-body'), notesPage = $('notes-page'), notesTitle = $('notes-title');
+const keepsake = $('keepsake'), replay = $('play-waltz'), grove = $('grove');
 let onDiary = false;
+function waltzButton() {
+  const off = btnMusic.getAttribute('aria-pressed') !== 'true';
+  const label = off ? 'Music off' : Snd.queued() ? 'Starting…' : Snd.playing() ? 'Play again' : 'Play waltz';
+  if (replay.textContent !== label) replay.textContent = label;
+  if (replay.disabled !== off) replay.disabled = off;
+  if (!still) {
+    const lit = Snd.sounding();
+    for (let k = 0; k < grove.children.length; k++) grove.children[k].classList.toggle('lit', k === lit);
+  }
+}
+replay.addEventListener('click', () => { Snd.waltz(); waltzButton(); });
+function showMemory() {
+  const song = memory.score, line = memory.recall();
+  keepsake.hidden = !song && !line;
+  $('waltz').hidden = !song;
+  $('memory-line').textContent = line || (song ? 'The opening notes came from the pines.' : '');
+  if (!song) return;
+  $('waltz-name').textContent = Worlds.name() + ' Waltz';
+  grove.replaceChildren(...song.pine.map(m => {
+    const n = document.createElement('i');
+    n.style.bottom = Math.round((m - 62) * 0.8) + 'px';
+    return n;
+  }));
+  waltzButton();
+}
 function notesHead() {
   notesTitle.textContent = onDiary ? 'Village diary' : 'Field notes';
   notesCount.textContent = onDiary ? 'Day ' + (sky.day + 1) : found.size + ' of ' + FORM_COUNT + ' found';
@@ -3409,6 +3452,7 @@ function notesHead() {
 function buildDiary() {
   diaryStale = false;
   notesHead();
+  showMemory();
   diaryEl.textContent = '';
   for (const e of diary) {
     const li = document.createElement('li'), day = document.createElement('b'), words = document.createElement('span');
@@ -3421,6 +3465,7 @@ function buildDiary() {
 }
 function turnPage(to) {
   onDiary = to;
+  keepsake.hidden = true;
   notesBody.hidden = to; diaryEl.hidden = !to;
   if (to) buildDiary(); else { if (notesStale) buildNotes(); notesHead(); }
 }
@@ -3684,7 +3729,7 @@ function showOn(dt) {
   if (left < Math.min(END_SNOW, all / 3)) {
     if (sky.kind !== 'snow' && sky.kind !== 'blizzard') sky.set('snow');
     sky.left = Math.max(sky.left, left + 30);            // and it does not let up
-    if (!endSaid) { endSaid = true; say('The snow is coming down thicker.', 6000); }
+    if (!endSaid) { endSaid = true; Snd.waltz(); say('The snow is coming down thicker.', 6000); }
   }
   if (left > 0) return;
   try { localStorage.removeItem(Worlds.key); } catch (e) { /* storage is switched off: there was nothing kept */ }
@@ -3893,6 +3938,8 @@ if (Worlds.many()) say(Worlds.name() + '.', 4000);
 
 // A small handle for the test drivers in tools/. Only there under `npm run dev`; the built game does not have it.
 if (import.meta.env.DEV) window.diorama = {
+  memory: () => ({ ...memory.keep(), score: memory.score, line: memory.recall(), playing: Snd.playing(),
+    shot: kiosk.outing(), outings: [...memory.active.values()].map(a => ({ kind: a.kind, who: a.v.name, left: a.due - clock, x: a.place.x, y: a.place.y })) }),
   // walk in 3D (true), come back up (false); with no answer, where the walker is and what the 3D view is doing
   walk: async yes => { if (yes !== undefined) await walkOn(!!yes); return walk && walking ? walk.info() : null; },
   stroll: () => kiosk.strollSoon(),                     // while watching: go down and follow somebody at the next chance
@@ -4004,6 +4051,7 @@ function frame(now) {
   else if (sayText) setStatus(sayText);
   if (notesStale && !notesEl.hidden) buildNotes();
   if (diaryStale && !notesEl.hidden && onDiary) buildDiary();
+  if (!notesEl.hidden && onDiary && memory.score) waltzButton();
   if (!boardEl.hidden) refreshBoard();
   if (dirty && now - lastSave > 2000) { lastSave = now; save(); }
   requestAnimationFrame(frame);

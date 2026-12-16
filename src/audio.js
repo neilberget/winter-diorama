@@ -1,53 +1,17 @@
 // Sound: a music-box waltz in D that loops with variations, a little wind, and short synthesised effects.
 // Everything is generated with Web Audio; there are no audio files. Nothing plays until start() runs from a user gesture.
 
+import { BEAT, CH, BARS1, BARS2, TUNE1, TUNE2, PENTA, note } from './waltz.js';
+
 const AC = window.AudioContext || window.webkitAudioContext;
 let ac = null, master, musicG, musicWet, sfxG, sfxWet, noiseBuf, windG, windF;
 let musicOn = true, sfxOn = true, night = false;
 let doorBell = false, tunes = 1, gale = 0;
 let barN = 0, nextT = 0, windT = 0, lastChirp = -1, lastCoin = -1;
+let memory, requested = false, villageAt = -Infinity, local = null, intro = -1;
+const strikes = [];
 
 const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
-
-/* ---------- the tune ---------- */
-const BPM = 92, BEAT = 60 / BPM;
-// root (bass) and three chord notes around middle C
-const CH = {
-  D: [50, [62, 66, 69]], G: [43, [62, 67, 71]], Bm: [47, [62, 66, 71]],
-  A: [45, [61, 64, 69]], Fs: [42, [61, 66, 69]], Em: [40, [59, 64, 67]]
-};
-const BARS1 = ['D', 'D', 'G', 'D', 'Bm', 'G', 'A', 'A', 'D', 'Fs', 'G', 'D', 'Em', 'A', 'D', 'D'];
-// melody, one entry per bar: [beat, midi note]
-const TUNE1 = [
-  [[0, 69], [1, 74], [2, 78]],
-  [[0, 81], [2, 78]],
-  [[0, 79], [2, 76]],
-  [[0, 78]],
-  [[0, 74], [1, 78], [2, 83]],
-  [[0, 83], [2, 79]],
-  [[0, 76], [1, 81], [2, 79]],
-  [[0, 76]],
-  [[0, 69], [1, 74], [2, 78]],
-  [[0, 81], [2, 85]],
-  [[0, 83], [1.5, 81], [2, 79]],
-  [[0, 78], [2, 74]],
-  [[0, 76], [1, 79], [2, 83]],
-  [[0, 81], [1, 79], [2, 76]],
-  [[0, 74]],
-  [[2, 69]]
-];
-// The tune in the buried music box: slower to make up its mind, and in the minor.
-const BARS2 = ['Bm', 'Bm', 'Fs', 'Bm', 'Em', 'Bm', 'A', 'Fs', 'G', 'D', 'Em', 'Bm', 'G', 'Fs', 'Bm', 'Bm'];
-const TUNE2 = [
-  [[0, 78]], [[0, 74], [1, 76], [2, 78]], [[0, 73], [2, 78]], [[0, 71]],
-  [[0, 79], [2, 76]], [[0, 78], [2, 74]], [[0, 76], [1, 73], [2, 76]], [[0, 73]],
-  [[0, 83]], [[0, 81], [1, 78], [2, 74]], [[0, 79], [2, 76]], [[0, 78], [2, 74]],
-  [[0, 74], [1, 76], [2, 79]], [[0, 78], [2, 73]], [[0, 71]], [[2, 74]]
-];
-const BARS = BARS1, TUNE = TUNE1;                        // what carol singers know
-// D major pentatonic: placing things plays one of these, low on the left of the field and high on the right
-const PENTA = [62, 64, 66, 69, 71, 74, 76, 78, 81, 83];
-const note = x => PENTA[Math.max(0, Math.min(9, Math.floor(x * 10)))];
 
 /* ---------- voices ---------- */
 function env(g, t, a, peak, dec) {
@@ -91,16 +55,52 @@ function noise(t, a, dur, peak, type, f1, f2, q, dest, pan) {
 }
 
 /* ---------- music ---------- */
+// Remember only the next few note times. The diary follows the audio clock, including
+// when the tab is asleep or the simulation has been paused.
+function markPhrase(k, t) {
+  for (const [j, [b]] of memory.score.tune[k].entries()) strikes.push({ at: t + b * BEAT, i: k * 3 + j });
+  if (strikes.length > 10) strikes.splice(0, strikes.length - 10);
+}
+
+// Echoes of the village belong to the music bus, even when the effects are off.
+function colours(k, t, ch, low) {
+  const { smith, lamps, water, hill } = memory.past;
+  const soft = low ? 0.6 : 1;
+  if (doorBell && [2, 3, 10, 11].includes(k)) sleighBell(t, soft * 0.68, -0.35, musicG, musicWet);
+  if (smith && [5, 6, 11].includes(k)) {
+    for (const b of [1, 1.5, 2]) hammer(t + b * BEAT, b === 1, 0.32, musicG, musicWet, soft * 0.5);
+  }
+  if (lamps && (k === 8 || k === 9)) {
+    for (const [b, m] of memory.score.tune[k]) bell(m + 12, t + b * BEAT + 0.05, 0.16 * soft, musicG, musicWet, -0.38);
+  }
+  if (water && k === 4) for (const b of [1, 2]) bell(ch[1][b] + 12, t + b * BEAT, 0.24 * soft, musicG, musicWet, 0.28);
+  if (hill && k === 12) ch[1].forEach((m, j) => tone('triangle', mtof(m), t + (2 - j) * BEAT / 2, 0.004, 0.05 * soft, 0.25, musicG, musicWet, -0.2));
+}
+
 function bar(i, t0) {
-  // once the music box has been found, its tune takes every other turn round
-  const k = i % 16, pass = Math.floor(i / 16) % 3, two = tunes > 1 && Math.floor(i / 48) % 2 === 1, BARS = two ? BARS2 : BARS1, TUNE = two ? TUNE2 : TUNE1, ch = CH[BARS[k]];
+  // The original waltzes keep alternating. A village's own tune takes the second pass.
+  const k = i % 16, pass = Math.floor(i / 16) % 3, two = tunes > 1 && Math.floor(i / 48) % 2 === 1;
+  if (!k) {
+    local = pass === 1 ? memory?.score : null;
+    if (local) villageAt = t0;
+  }
+  if (pass === 2 && k < 2 && memory?.score) {
+    // The grove on its own again, an octave lower, before the waltz rests.
+    markPhrase(k, t0);
+    for (const [b, m] of memory.score.tune[k]) bell(m - 12, t0 + b * BEAT, 0.53, musicG, musicWet);
+    return;
+  }
+  const chords = local ? local.chords : two ? BARS2 : BARS1, tune = local ? local.tune : two ? TUNE2 : TUNE1;
+  const ch = CH[chords[k]];
+  if (local && k % 8 < 2) markPhrase(k % 8, t0);
   const hum = () => (Math.random() - 0.5) * 0.014;
   tone('triangle', mtof(ch[0]), t0, 0.02, 0.13, 1.5, musicG);
   for (const b of [1, 2]) ch[1].forEach((m, j) => tone('sine', mtof(m), t0 + b * BEAT + j * 0.012 + hum() + 0.01, 0.006, 0.034, 0.5, musicG, musicWet));
   if (pass < 2) {
-    // first time through as written, second time an octave down; at night it always sits low and soft
-    const low = pass === 1 || night;
-    for (const [b, m] of TUNE[k]) bell(m - (low ? 12 : 0), t0 + b * BEAT + hum() + 0.01, low ? 0.7 : 0.85, musicG, musicWet);
+    // Before there is a local tune, the second pass plays an octave down.
+    const low = (pass === 1 && !local) || night;
+    for (const [b, m] of tune[k]) bell(m - (low ? 12 : 0), t0 + b * BEAT + hum() + 0.01, low ? 0.7 : 0.85, musicG, musicWet);
+    if (local) colours(k, t0, ch, low);
   } else if (Math.random() < 0.6) {
     // third time the tune rests and a few high notes answer the chords
     const m = ch[1][Math.floor(Math.random() * 3)] + 24;
@@ -117,7 +117,23 @@ function pump() {
   }
   if (!musicOn) { nextT = 0; return; }
   if (nextT < now) nextT = now + 0.08;
-  while (nextT < now + 0.4) { bar(barN++, nextT); nextT += BEAT * 3; }
+  while (nextT < now + 0.4) {
+    if (requested) {
+      barN = Math.floor(barN / 48) * 48 + 16;
+      intro = 0; villageAt = nextT; requested = false;
+    }
+    if (intro >= 0) {
+      // The sound of planting, on its own for two bars before the same notes come back as bells.
+      markPhrase(intro, nextT);
+      for (const [b, n] of memory.score.tune[intro]) {
+        const t = nextT + b * BEAT;
+        tone('triangle', mtof(n), t, 0.004, 0.17, 0.4, musicG, musicWet, -0.12);
+        tone('sine', mtof(n), t + 0.01, 0.01, 0.034, 1.4, musicG, musicWet, -0.12);
+      }
+      if (++intro === 2) intro = -1;
+    } else bar(barN++, nextT);
+    nextT += BEAT * 3;
+  }
 }
 
 function start() {
@@ -171,9 +187,35 @@ function setBus(g, w, on, wetAmt) {
 const live = () => ac && sfxOn;
 const pos = x => (x - 0.5) * 1.3;                       // 0..1 across the field -> stereo position
 
+function sleighBell(t, v, pan, dest, wet) {
+  for (let i = 0; i < 4; i++) tone('sine', 3100 + i * 430 + Math.random() * 90, t + i * 0.012, 0.002, 0.022 * v, 0.16, dest, wet, pan);
+}
+function hammer(t, first, pan, dest, wet, v) {
+  const f = (first ? 1560 : 1480) + Math.random() * 60;
+  tone('sine', f, t, 0.001, (first ? 0.07 : 0.05) * v, 0.22, dest, wet, pan);
+  tone('sine', f * 2.76, t, 0.001, 0.025 * v, 0.09, dest, wet, pan);
+  tone('triangle', 260, t, 0.001, 0.05 * v, 0.03, dest, null, pan, 140);
+}
+
 export const Snd = {
   start,
-  setMusic(on) { musicOn = on; if (ac) setBus(musicG, musicWet, on, 0.3); },
+  listen(m) { memory = m; },
+  waltz() { if (musicOn && memory?.score) requested = true; },
+  queued() { return requested || (ac && ac.currentTime < villageAt); },
+  playing() { return !!ac && musicOn && ac.currentTime >= villageAt && ac.currentTime - villageAt < 54 * BEAT; },
+  sounding() {
+    if (!ac || !musicOn) return -1;
+    const t = ac.currentTime;
+    return strikes.find(s => s.at <= t && t - s.at < 0.42)?.i ?? -1;
+  },
+  setMusic(on) {
+    musicOn = on;
+    if (!on) {
+      requested = false; intro = -1; villageAt = -Infinity; strikes.length = 0;
+      if (local) barN = Math.floor(barN / 48) * 48 + 16;
+    }
+    if (ac) setBus(musicG, musicWet, on, 0.3);
+  },
   setSfx(on) { sfxOn = on; if (ac) setBus(sfxG, sfxWet, on, 0.22); },
   setNight(n) { night = n; },
 
@@ -338,20 +380,22 @@ export const Snd = {
   // One bar of the waltz, sung: the tune on soft vowels, and the chord under it for as many as are singing.
   sing(i, x, n) {
     if (!live()) return;
-    const k = i % 16, t = ac.currentTime + 0.03, pan = pos(x), ch = CH[BARS[k]];
+    const k = i % 16, t = ac.currentTime + 0.03, pan = pos(x), ch = CH[(memory?.score?.chords || BARS1)[k]];
+    const tune = memory?.score?.tune || TUNE1;
     const voice = (m, at, len, v, d) => {
       const f = mtof(m) * (1 + d);
       tone('triangle', f, t + at, 0.09, v, len, sfxG, sfxWet, pan + d * 20); tone('sine', f * 2, t + at, 0.12, v * 0.32, len * 0.8, sfxG, null, pan);
     };
-    TUNE[k].forEach(([b, m], j) => { const end = TUNE[k][j + 1] ? TUNE[k][j + 1][0] : 3, len = (end - b) * BEAT * 0.92; voice(m - 12, b * BEAT, len, 0.06, 0.002); if (n > 2) voice(m - 12, b * BEAT + 0.015, len, 0.04, -0.004); });
+    tune[k].forEach(([b, m], j) => { const end = tune[k][j + 1] ? tune[k][j + 1][0] : 3, len = (end - b) * BEAT * 0.92; voice(m - 12, b * BEAT, len, 0.06, 0.002); if (n > 2) voice(m - 12, b * BEAT + 0.015, len, 0.04, -0.004); });
     ch[1].slice(0, Math.min(3, n - 1)).forEach((m, j) => voice(m - 12, j * 0.03, BEAT * 2.7, 0.026, 0.003 * (j - 1)));
   },
   // One bar of the waltz as the hall plays it: a fiddle, and feet on the boards.
   reel(i, x) {
     if (!live()) return;
     const k = i % 16, t = ac.currentTime + 0.03, pan = pos(x);
-    TUNE1[k].forEach(([b, m], j) => {
-      const end = TUNE1[k][j + 1] ? TUNE1[k][j + 1][0] : 3, len = (end - b) * BEAT * 0.9, f = mtof(m - 12);
+    const tune = memory?.score?.tune || TUNE1;
+    tune[k].forEach(([b, m], j) => {
+      const end = tune[k][j + 1] ? tune[k][j + 1][0] : 3, len = (end - b) * BEAT * 0.9, f = mtof(m - 12);
       tone('sawtooth', f, t + b * BEAT, 0.05, 0.022, len, sfxG, sfxWet, pan); tone('triangle', f * 1.005, t + b * BEAT, 0.06, 0.03, len, sfxG, null, pan);
     });
     for (const b of [0, 1, 2]) noise(t + b * BEAT, 0.004, 0.07, b ? 0.02 : 0.045, 'lowpass', 280, 120, 0.8, sfxG, pan);
@@ -364,8 +408,7 @@ export const Snd = {
   },
   sleigh(x, v) {
     if (!live()) return;
-    const t = ac.currentTime + 0.01, pan = pos(x);
-    for (let i = 0; i < 4; i++) tone('sine', 3100 + i * 430 + Math.random() * 90, t + i * 0.012, 0.002, 0.022 * v, 0.16, sfxG, sfxWet, pan);
+    sleighBell(ac.currentTime + 0.01, v, pos(x), sfxG, sfxWet);
   },
   trot(x, v) {                                            // harness bells on the beat of the hooves, and the hooves, muffled by snow
     if (!live()) return;
@@ -459,8 +502,7 @@ export const Snd = {
   },
   anvil(x, first) {                                       // a hammer on iron: bright, short, and a little different every time
     if (!live()) return;
-    const t = ac.currentTime + 0.01, pan = pos(x), f = (first ? 1560 : 1480) + Math.random() * 60;
-    tone('sine', f, t, 0.001, first ? 0.07 : 0.05, 0.22, sfxG, sfxWet, pan); tone('sine', f * 2.76, t, 0.001, 0.025, 0.09, sfxG, null, pan); tone('triangle', 260, t, 0.001, 0.05, 0.03, sfxG, null, pan, 140);
+    hammer(ac.currentTime + 0.01, first, pos(x), sfxG, sfxWet, 1);
   },
   rocket(x) {                                             // a rocket going up: a thin rising whistle, and the hiss of its fuse
     if (!live()) return;

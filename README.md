@@ -59,6 +59,7 @@ Nothing you place stays as you placed it. Every item has a form and an age, and 
 
 - The Notes button opens the field notes: every form found so far, and a one-line clue for each one still hidden. Finding a new form is worth 3 snowflakes.
 - The second page of the notes is the village's diary: a line for each day that had something in it ("Day 12. The bell tower was finished. Nils laid the last stone."), kept with the world. As the village goes to bed the day's line is said along the bottom.
+- At the foot of the diary the village remembers smaller things, like who went sledding with you or brought the snowman's hat. Watch learns how long the walk to the well, a street lamp or the sledding hill usually takes here. Sometimes it gets there ahead of someone and waits for the bucket to come up, the light to take or the sled to stop.
 - All of it is data in `src/life.js` (forms, timings, conditions, names, clues). The matching sprites are in `look()` in `src/sprites.js`.
 - Add `#fast` to the address to run every lifecycle twenty times quicker while exploring or tuning.
 
@@ -99,6 +100,10 @@ You cannot place these. Once three households have settled, the village paces ou
 
 All sound is synthesised in the browser with Web Audio; there are no audio files. Browsers only allow sound after a click or key press, so it starts on the first one. Placing something plays a note that is lower on the left of the field and higher on the right.
 
+Try planting pines across the clearing. Once you have played five notes, the village plays them back as the opening of its own waltz. A run of the same note counts once. If the tune is still short after ten pines, the village finishes the phrase. Watch can plant the tune too. Older villages start with the pines still standing.
+
+Listen for a little hammer once someone becomes the smith, or the sleigh bell you dug out of the snow. The carollers and the fiddler learn the tune, and the village plays it again when the last snow of a show comes down. You can hear it any time under **Notes → Diary → Play waltz** with Music on.
+
 ## Layout
 
 - `index.html`, `src/style.css`: the page and the controls
@@ -118,6 +123,7 @@ All sound is synthesised in the browser with Web Audio; there are no audio files
 - `src/stock.js`: the animals that come to live in the barn
 - `src/sprites.js`: the rest of the pixel art, drawn in code
 - `src/audio.js`: the music and sound effects
+- `src/waltz.js` and `src/memory.js` compose the village tune and keep its notes, memories and timing with the world
 - `src/util.js`: drawing and noise helpers
 - `tools/`: scripts that drive the game in headless Chrome and take screenshots (`npm run snap`, `npm run village`, `npm run worlds`, `npm run purse`, `npm run works`, `npm run sleigh`, `npm run barn`, `npm run kiosk`, `npm run show`, `npm run doings`, `npm run festive`, `npm run board` and `npm run picture`, with the dev server running)
 - `docs/village.png`: the picture above

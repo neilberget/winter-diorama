@@ -949,6 +949,7 @@ export function makeFolk(W) {
         const l = W.lanterns().filter(o => o.form === 'post' && (o.out || o.yours) && !o.by && !o.dead).sort((a, b) => dist(a, v) - dist(b, v))[0];
         if (!l || asleep(v) || W.storm() > 0.5) break;
         l.by = v;
+        W.memory.begin('lamps', v, l, l.x - 5, l.y + 1);
         try {
           if (!(yield* walk(v, l.x - 5, l.y + 1, l))) { l.yours = false; continue; }
           v.dir = 1;
@@ -964,10 +965,11 @@ export function makeFolk(W) {
           yield* rest(v, 1, 'side', 2);
           if (l.dead) continue;
           l.out = false; l.yours = false; W.relit(); Snd.place('lantern', W.pan(l.x));
+          W.memory.finish(v);
           if (++lit === 2) W.moment('lamps', l.x, l.y - 22, v.name + ' is going round lighting the lamps.', v);
           W.earn(1, l.x, l.y - 22);
           yield* rest(v, 0.5, 'side', 2);
-        } finally { l.by = null; }
+        } finally { W.memory.cancel(v); l.by = null; }
       }
       if (done > 1 && !lit) W.done(v, 'lamps', v);         // the whole round, and nothing left to do on it
       if (lit > 1) did(v, 'lit the lamps');
@@ -979,6 +981,7 @@ export function makeFolk(W) {
   function* fetchWater(v, w) {
     if (w.by || w.dead) return;
     w.by = v; v.carry = 'pail';
+    W.memory.begin('water', v, w, w.x - 12, w.y);
     try {
       if (!(yield* walk(v, w.x - 12, w.y, w))) return;
       v.dir = 1;
@@ -1006,9 +1009,10 @@ export function makeFolk(W) {
       if (w.dead) return;
       w.uses++; w.idle = 0; v.c.drew = drawTime();
       Snd.splash(W.pan(w.x)); W.burst(w.x - 5, w.y - 6, 3, [150, 180, 215]);
+      W.memory.finish(v);
       W.moment('water', w.x, w.y - 24, v.name + ' is drawing water.', v);
       v.carry = 'pail'; v.doing = 'carrying water home';
-    } finally { w.by = null; }
+    } finally { W.memory.cancel(v); w.by = null; }
     const d = doorOf(v.c);
     if (yield* walk(v, d.x, d.y)) W.earn(2, v.x, v.y - 12);
   }
@@ -1202,6 +1206,7 @@ export function makeFolk(W) {
     n[what] = (n[what] || 0) + 1;
     if (n[what] < CALLED) return;
     v.trade = v.me[2] = t; v.me[3] = null;
+    if (t === 'smith') W.memory.remember('smith', v);
     const words = v.name + ' is ' + TRADES[t].name + ' now.';
     W.tell(8, '% became ' + TRADES[t].name + '.', v);
     if (W.seen('trade')) W.say(words, 7000); else W.moment('trade', v.x, v.y - 16, words);
@@ -1305,6 +1310,7 @@ export function makeFolk(W) {
         const side = rand() < 0.5 ? -1 : 1, tx = hl.x + side * 2, ty = hl.y - HILL_H + 2;
         const drag = () => { const s = v.tow, l = Math.hypot(s.x - v.x, s.y - v.y); if (l > 7) { s.x += (v.x - s.x) * (l - 7) / l; s.y += (v.y - s.y) * (l - 7) / l; if (Math.abs(v.x - s.x) > 2) s.dir = v.x > s.x ? 1 : -1; } };
         v.doing = asked && !n ? 'racing you to the hill' : 'off to the hill';
+        W.memory.begin('hill', v, hl, hl.x + side * 34, hl.y + 7);
         v.tow = v.tow || { x: v.x, y: v.y, dir: 1 };      // the sled comes too, on its rope
         const there = walk(v, hl.x + side * 34, hl.y + 7, hl);
         let step;
@@ -1350,6 +1356,7 @@ export function makeFolk(W) {
         }
         v.sled = null; v.z = 0;
         hl.uses++; hl.idle = 0;
+        W.memory.finish(v);
         if (pal) {                                         // side by side: and who was first to the flat?
           const m = W.walker(), won = !m || m.y < v.y - 2;
           W.speak(v, won ? pick(['I won!', 'First!']) : pick(['You won!', 'You are fast!']), 2.4, 0.3);
@@ -1369,7 +1376,7 @@ export function makeFolk(W) {
         v.tow = { x: v.x, y: v.y, dir };
       }
       W.earn(3, v.x, v.y - 10);
-    } finally { v.at = null; v.sled = null; v.tow = null; v.z = 0; v.walking = false; }
+    } finally { W.memory.cancel(v); v.at = null; v.sled = null; v.tow = null; v.z = 0; v.walking = false; }
   }
   // "Race you to the hill!": a child you were talking to, off at a run, and waiting for you at the top
   function* hillWith(v, hl) {
