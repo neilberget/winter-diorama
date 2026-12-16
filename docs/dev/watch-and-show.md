@@ -4,7 +4,7 @@ Part of the working notes for this project; `CLAUDE.md` at the top of the reposi
 
 ## Watching
 
-For the well, the lamps, the hill and skating lessons, `folk.js` opens an outing with `memory.begin` as the villager sets out, calls `finish` on success, and cancels any unfinished one in the job's `finally`. The forecast starts with the distance to walk and time at the destination. After each success the village adjusts the estimate for that kind of outing, giving recent errors more weight and limiting how much one long delay can change it.
+For the well, the lamps, the hill, skating lessons and paper stars, `folk.js` opens an outing with `memory.begin` as the villager sets out, calls `finish` on success, and cancels any unfinished one in the job's `finally`. The forecast starts with the distance to walk and time at the destination. After each success the village adjusts the estimate for that kind of outing, giving recent errors more weight and limiting how much one long delay can change it.
 
 `upcoming` in `kiosk.js` compares this forecast with the time it would take the camera to get there. When there are a few seconds to spare, `followOuting` frames the approach and lets the person walk into the shot. It holds for three seconds after the finish and can follow the same lamplighter to the next post. It lets go for a cancelled outing, a missing prop or a big occasion. For a lesson it estimates the slower of two walks, frames the bank where the pair will meet, then follows the midpoint between the skaters. The usual still view for reduced motion stays still.
 

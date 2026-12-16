@@ -17,7 +17,7 @@ import { pleasures, readTastes, inclination, favourite, example, experience, fei
 import { person, dog as dogSprite, cat as catSprite, NAMES, TRADES, treeLights, HH as HILL_H } from './sprites.js';
 import { Snd } from './audio.js';
 import { BEAT, skatingTune } from './waltz.js';
-import { decoration, overPath } from './neighbours.js';
+import { decoration, overPath, readPattern, noticeBow, starGift } from './neighbours.js';
 import { WORKS, SEATS, STALLS } from './works.js';
 import { SHOPS } from './life.js';
 
@@ -36,10 +36,11 @@ export function makeFolk(W) {
 
   /* ---------- who lives where ---------- */
   // `me` is their entry in the cabin's list of who lives there, which is what is saved: [who, child, calling, turns taken,
-  // the thing they are most remembered for, the latest thing worth a mention, tastes, snowball games, skating lesson]
+  // the thing they are most remembered for, the latest thing worth a mention, tastes, snowball games, skating lesson, paper stars]
   function newPerson(c, me) {
     const [who, kid] = me;
     readTastes(me);
+    readPattern(me);
     const v = { ...BASE, c, me, who, kid, trade: me[2] || null, name: NAMES[who % NAMES.length], ax: 8, ay: 15, x: c.x + c.dx, y: c.y + 1, dir: 1, hide: true, doing: '', carry: null, dt: 0,
       route: null, up: false, walked: 0, foot: 1, wait: 0, bubble: 0, stuck: 0, at: null, spot: 0, room: 0, roomT: 0, crumbs: [], gen: null, walking: false };
     pose(v, 'front', 2);
@@ -241,6 +242,10 @@ export function makeFolk(W) {
     if (rite && !asleep(v)) { add(1, 'off to the midwinter tree', () => midwinter(v)); return out; }      // midwinter: everybody, and nothing else
     if (W.fireworks() && !asleep(v) && rand() < 0.85) { add(1, 'watching the fireworks', () => fireWatch(v)); return out; }
     const pal = friend(v);
+    if (v.kid && v.me[9] && h > 11 && h < 19.7) {
+      const present = starGift(W, v);
+      if (present) add(24, 'taking paper stars to ' + present.pal.name, () => giveStars(v, present));
+    }
     if (pal && h > 11 && h < 19.7 && atHome(pal) && near(pal.c)) {
       if (plans(v, pal)) add(32, 'putting up lights with ' + pal.name, () => dressTogether(v, pal));
       else if (W.friends.closest(v.who, W.day()).last < W.day()) add(7, 'calling on ' + pal.name, () => call(v, pal.c));
@@ -826,7 +831,7 @@ export function makeFolk(W) {
             pose(v, t % 1.3 < .4 ? 'bend' : 'upback', 0); yield;
           }
           if (task.dead || !W.friends.keep().includes(p) || ends.some(it => it.form === 'nest' || it.form === 'owl')) return;
-          if ((b && !overPath(W, ends)) || !W.decorate(plan)) return;
+          if ((b && !overPath(W, ends)) || !W.decorate(plan, v, o)) return;
           p.set = set; p.lit = W.day();
           if (kind !== 'home') p[kind] = true;
           meet(v, o, 1);
@@ -849,6 +854,47 @@ export function makeFolk(W) {
       if (o.asked === task) o.asked = null;
       for (const h of homes) h.decorating = null;
       for (const it of ends) if (it.by === v) it.by = null;
+    }
+  }
+
+  /* Paper stars. See a colour on one walk and take it on another. */
+  function notice(v, s) {
+    const pattern = noticeBow(v, s, W.day());
+    if (!pattern) return;
+    did(v, 'stopped under ' + NAMES[pattern.from % NAMES.length] + '’s ' + (s.paper ? 'stars' : 'bow'));
+    W.speak(v, s.paper ? 'I could fold those!' : 'I know what to make!', 2.3);
+    return true;
+  }
+  function* giveStars(v, { s, pal }) {
+    const pattern = v.me[9], x = s.mx, y = s.my, wire = s.key;
+    if (s.by || !pattern || pattern.to != null) return;
+    const place = { x, y, get dead() {
+      return !s.makers || s.key !== wire || s.a.bare || s.b.bare || pal.c.dead || summoned(v) || !W.strings().includes(s);
+    }};
+    if (place.dead) return;
+    s.by = v; v.at = s; v.carry = 'box';
+    W.memory.begin('stars', v, place, x, y + 5);
+    try {
+      if (!(yield* walk(v, x, y + 5, place))) return;
+      v.carry = null;
+      for (let t = 0; t < 3; t += v.dt) {
+        if (place.dead) return;
+        pose(v, t < 1.3 ? 'bend' : 'upback', 0); yield;
+      }
+      if (place.dead) return;
+      pattern.to = pal.who;
+      s.paper = { by: v.who, from: pattern.from, to: pal.who, set: pattern.set };
+      W.memory.finish(v);
+      W.trim(s);
+      const source = NAMES[pattern.from % NAMES.length];
+      did(v, 'folded paper stars for ' + pal.name, 7);
+      W.jot(8, v.name + ' remembered ' + source + '’s colours from day ' + (pattern.day + 1) + ' and folded two stars for ' + pal.name + '.');
+      W.speak(v, 'For ' + pal.name + '!', 2.5);
+      W.heart(x, y - 12);
+      yield* rest(v, 3, 'back', 2);
+    } finally {
+      W.memory.cancel(v);
+      s.by = null; v.at = null; v.carry = null;
     }
   }
 
@@ -2705,6 +2751,9 @@ export function makeFolk(W) {
     if (turn === 2) {
       const mid = W.mid().to;
       if (W.storm() > 0.5) return { turn, ask: 'Some weather!', say: 'No day to be out.' };
+      const pattern = v.me[9];
+      if (pattern && v.met % 2 === 0) return { turn, ask: 'What are you making?', say: pattern.to != null ?
+        'Two stars for ' + NAMES[pattern.to % NAMES.length] + '. Look up!' : 'Paper stars. In ' + NAMES[pattern.from % NAMES.length] + '’s colours.' };
       const pal = friend(v);
       if (pal && v.met % 2 === 0) return { turn, ask: 'Who lives nearby?', say: 'My friend ' + pal.name + '. We look in on each other.' };
       if (mid >= 0 && mid <= 3 && rand() < 0.6) return { turn, ask: 'Is it midwinter yet?', say: mid === 0 ? 'Tonight! Bring a lantern.' : mid === 1 ? 'Tomorrow night.' : mid + ' more days.' };
@@ -2812,6 +2861,15 @@ export function makeFolk(W) {
       lights: [0, 'off to look at the new lights', v => tellLights(v)], race: [1, 'racing you to the hill', v => hillWith(v, of('hill'))]
     }[what];
     if (what === 'lost') return startHunt(true) ? hunt.kid.name : null;      // (a child wanders off, wherever the clock stands)
+    if (what === 'stars') {
+      for (const v of W.people()) {
+        const gift = atHome(v) && starGift(W, v);
+        if (!gift) continue;
+        v.asked = { doing: 'taking paper stars to ' + gift.pal.name, run: () => giveStars(v, gift) };
+        return v.name;
+      }
+      return null;
+    }
     if (what === 'decorate') {
       for (const v of W.people()) {
         const o = atHome(v) && friend(v);
@@ -2837,7 +2895,7 @@ export function makeFolk(W) {
   }
 
   // the evening waits for midwinter, for carol singers, for a dance, and for whoever is out looking for a child
-  return { update, settle, leave, balls, toss, doorOf, asleep, knock, sleighCall, send, words, mayStop, feedTime, danceNight, did, past, rite: () => rite,
+  return { update, settle, leave, balls, toss, doorOf, asleep, knock, sleighCall, send, words, mayStop, notice, feedTime, danceNight, did, past, rite: () => rite,
     lost, foundByYou, lendHat,
     hunt: () => hunt && { kid: hunt.kid.name, place: hunt.place.name, tries: hunt.tries.map(p => p.name), seeker: hunt.seeker ? hunt.seeker.name : null, there: hunt.there, out: hunt.out, found: hunt.found ? hunt.found.name || 'you' : null, down: hunt.down, home: hunt.home, over: hunt.over, t: +hunt.t.toFixed(1), at: [Math.round(hunt.kid.x), Math.round(hunt.kid.y)], ground: [hunt.place.gx, hunt.place.gy] },
     slow: () => rite ? (rite.stage === 'muster' ? 0.02 : 0.011) : hunt && hunt.out && !hunt.over ? 0.02 : carol && W.hour() > 17 ? 0.035 : dancing && W.hour() > 17 ? 0.022 : 0 };

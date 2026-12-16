@@ -6,7 +6,7 @@ import { FOXI, BIRD, TIT, hillD, onHill, hillAt, hillTorch, HILL_TORCH, pondR, s
 import { STYLES, STYLE_NAMES, LIGHT_SETS, LIGHT_NAMES, SAIL_N, SAIL_R, sails, panes, openDoor } from './cabins.js';
 import { WORKS, workForm, BELL, BARN_LAMP, STALLS, BENCHES, FORGE, stall, bench } from './works.js';
 import { makeFolk, FIRE_LOAD } from './folk.js';
-import { friendships } from './neighbours.js';
+import { friendships, readRibbon } from './neighbours.js';
 import { LIFE, MOMENTS, FINDS, FORM_COUNT, SHOPS } from './life.js';
 import { Snd } from './audio.js';
 import { makeMemory } from './memory.js';
@@ -1092,7 +1092,7 @@ function strand(s) {
   if (!A0 || !B0) return false;
   const [A, B] = A0.x <= B0.x ? [A0, B0] : [B0, A0], key = [A.x, A.y, B.x, B.y, s.set, Math.max(s.a.y, s.b.y)].join();
   if (s.key === key) return true;
-  const len = Math.hypot(B.x - A.x, B.y - A.y), sag = Math.round(Math.min(10, 2 + len * 0.07)), top = Math.min(A.y, B.y), w = B.x - A.x + 1, h = Math.abs(B.y - A.y) + sag + (s.ribbon ? 7 : 3);
+  const len = Math.hypot(B.x - A.x, B.y - A.y), sag = Math.round(Math.min(10, 2 + len * 0.07)), top = Math.min(A.y, B.y), w = B.x - A.x + 1, h = Math.abs(B.y - A.y) + sag + (s.paper ? 9 : s.ribbon ? 7 : 3);
   const img = mk(w, h), g = img.getContext('2d'), cols = LIGHT_SETS[(s.set - 1) % LIGHT_SETS.length], glow = [], n = Math.ceil(len * 1.5);
   let lx = -9, ly = -9, k = 0, run = 0;
   for (let i = 0; i <= n; i++) {
@@ -1107,6 +1107,9 @@ function strand(s) {
   }
   if (s.ribbon) {
     const x = w >> 1, y = Math.round((A.y + B.y) / 2) - top + sag;
+    const name = who => NAMES[who % NAMES.length];
+    s.details = [];
+    if (s.makers) s.details.push([A.x + x, top + y + 1, s.makers.map(name).join(' and ') + ' tied this bow.']);
     for (const side of [-1,1]) {
       R(g, x + side * 2 - 1, y - 1, 3, 3, '#a13238');
       R(g, x + side * 2, y, 1, 1, '#fa7762');
@@ -1114,23 +1117,37 @@ function strand(s) {
       R(g, x + side * 2, y + 4, 1, 1, '#9a3036');
     }
     R(g, x, y, 1, 2, '#ffd57c');
-    glow.push([x, y, '#ffd57c', 0, k]);
+    glow.push([x, y, '#ffd57c', 0, k++]);
+    if (s.paper) for (const i of [0,1]) {
+      const t = i ? .75 : .25, u = Math.round((w - 1) * t);
+      const v = Math.round(A.y + (B.y - A.y) * t + Math.sin(t * Math.PI) * sag) - top + 5;
+      const colour = LIGHT_SETS[s.paper.set - 1][i];
+      const { by, from, to } = s.paper;
+      s.details.push([A.x + u, top + v, name(by) + ' folded these stars for ' + name(to) + ' in ' + name(from) + '’s colours.']);
+      R(g, u, v - 4, 1, 3, '#b08b54');
+      R(g, u, v - 3, 1, 4, colour);
+      R(g, u - 2, v - 1, 5, 1, colour);
+      R(g, u - 1, v, 3, 1, colour);
+      for (const dx of [-1,1]) R(g, u + dx, v + 1, 1, 1, colour);
+      for (const dx of [-1,1]) glow.push([u + dx, v - 1, colour, 0, k]);
+      glow.push([u, v, '#fff4d6', 0, k++]);
+    }
   }
   const base = Math.max(s.a.y, s.b.y);
   Object.assign(s, { key, type: 'string', x: A.x, y: base, z: 0, ax: 0, ay: base - top, img, imgF: null, glow, small: false, sh: false, box: null, born: -9, mx: (A.x + B.x) / 2, my: (s.a.y + s.b.y) / 2 });
   return true;
 }
 // Hang a string between two things, or change the colours of the one that is there. Says why not, if not.
-function hang(a, b, set, ribbon = false) {
+function hang(a, b, set, makers) {
   const A = a !== b && hook(a, b.x), B = A && hook(b, a.x);
   if (!A || !B) return 'A string wants something at each end: a tree, a lantern or a building.';
   if (Math.hypot(A.x - B.x, A.y - B.y) > STRING_MAX) return 'That is too far for one string.';
   if (Math.abs(A.x - B.x) < 6) return 'Those two are too close to hang anything between.';
   const old = strings.find(s => (s.a === a && s.b === b) || (s.a === b && s.b === a));
-  if (ribbon && (old || a.bare || b.bare || unstrung(a, b) || strings.some(s => s.a === a || s.b === a || s.a === b || s.b === b))) return 'Someone got there first.';
-  if (old) { old.set = set; old.key = ''; hungNow(old, true); }
+  if (makers && (old || a.bare || b.bare || unstrung(a, b) || strings.some(s => s.a === a || s.b === a || s.a === b || s.b === b))) return 'Someone got there first.';
+  if (old) { old.set = set; old.key = ''; delete old.makers; hungNow(old, true); }
   else if (strings.length >= STRINGS_MAX) return 'That is all the string there is.';
-  else strings.push(hungNow({ a, b, set, ribbon }, !ribbon));
+  else strings.push(hungNow({ a, b, set, makers, ribbon: !!makers }, !makers));
   bareSpans = bareSpans.filter(([l,r]) => !(l === a && r === b || l === b && r === a));
   Snd.bead(pan((A.x + B.x) / 2), set - 1);
   changed();
@@ -1154,6 +1171,11 @@ function lightAt(x, y) {
 function stringAt(x, y) {
   for (const s of strings) for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (solidAt(s, x + dx, y + dy)) return s;
   return null;
+}
+// Keep the rest of the wire free for building and painting underneath it.
+function ribbonStory(x, y) {
+  for (const s of strings) if (s.details) for (const [u, v, text] of s.details)
+    if (Math.abs(x - u) <= 3 && Math.abs(y - v) <= 3) return text;
 }
 // The Lights tool in hand: a press takes hold of something, and letting go either strings that thing (it never moved)
 // or hangs a string from it to whatever the pointer has reached.
@@ -1213,6 +1235,15 @@ function lightsTick(dt) {
       else if (!l.seen) { say(words, 3500); kiosk.note(v.x, v.y - 10, 6); }
       if (!l.seen) speak(v, GAZE[v.kid ? 'kid' : 'grown'][Math.floor(rand() * 3)], 2.2, 0.3);      // (the first to see it says so)
       l.seen = true;
+    }
+  }
+  // A handmade bow stays interesting to a child long after the bulbs are old news.
+  for (const v of people) {
+    if (!v.kid || v.me[9] || v.at || v.carry || v.foe || clock < (v.gazed || 0) || !folk.mayStop(v)) continue;
+    for (const s of strings) {
+      if (!s.makers || Math.abs(v.x - s.mx) > 18 || v.y < s.my - 4 || v.y > s.my + 14 || !folk.notice(v, s)) continue;
+      v.gaze = 2.8; v.gazeAt = { x: s.mx, y: s.my - 8 }; v.gazed = clock + 30;
+      break;
     }
   }
 }
@@ -1361,7 +1392,7 @@ function save() {
       items: items.map(i => [i.type, i.x, i.y, i.seed, i.form, Math.round(i.age), i.uses, ...(i.type === 'cabin' ? [{ style: i.style, folk: i.folk, toys: i.toys, lights: i.lights || undefined, hung: i.hung }] : i.style !== undefined || i.lights ? [{ style: i.style, lights: i.lights || undefined, hung: i.hung }] : [])]), found: [...found],
       bare: items.flatMap((it, i) => it.bare ? [i] : []),
       bareSpans: bareSpans.map(([a,b]) => [items.indexOf(a), items.indexOf(b)]),
-      strings: strings.map(s => [items.indexOf(s.a), items.indexOf(s.b), s.set, ...(s.ribbon ? [s.hung, 1] : s.hung === undefined ? [] : [s.hung])]),
+      strings: strings.map(s => [items.indexOf(s.a), items.indexOf(s.b), s.set, ...(s.ribbon ? [s.hung, 1, s.makers, s.paper] : s.hung === undefined ? [] : [s.hung])]),
       paths2: Array.from(pathF.keys()).filter(i => pathF[i]),
       ice: ice.keep(),                                     // the painted ice, as runs of cells (each pond in `items` is the sheet under it)
       // trails: cells worn enough to matter, each as cell * 32 + how worn (0 to 31)
@@ -1399,7 +1430,12 @@ function load() {
       if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(i => Number.isInteger(i) && got[i])) continue;
       bareSpans.push(pair.map(i => got[i]));
     }
-    for (const [a, b, set, hung, ribbon] of d.strings || []) if (got[a] && got[b] && got[a] !== got[b]) { const s = { a: got[a], b: got[b], set: set | 0 || 1, ribbon: ribbon === 1 }; if (+hung) s.hung = +hung; strings.push(s); }
+    for (const [a, b, set, hung, ribbon, makers, paper] of d.strings || []) if (got[a] && got[b] && got[a] !== got[b]) {
+      const s = { a: got[a], b: got[b], set: set | 0 || 1, ribbon: ribbon === 1 };
+      if (+hung) s.hung = +hung;
+      readRibbon(s, makers, paper);
+      strings.push(s);
+    }
     // ice: as it was painted; or, in a scene from before ice was painted, each pond's old round shape, from its seed
     if (Array.isArray(d.ice)) ice.restore(d.ice); else for (const it of got) if (it && it.type === 'pond') ice.stamp(it.x, it.y, it.seed);
     for (const n of d.wear || []) { const i = (n / 32) | 0; if (i >= 0 && i < wear.length) setWear(i, (n & 31) / 31 * 2); }
@@ -1516,7 +1552,8 @@ function bankOf(p, x, y, out) {
 function addMark(kind, x, y) { marks.push({ kind, x: Math.round(x), y: Math.round(y), age: 0 }); if (marks.length > 24) marks.shift(); }
 const folk = makeFolk({
   memory, friends, hook, canLight, wearAt, unstrung, strings: () => strings, lightsOpen: () => unlocked.has('lights'),
-  decorate({ ends: [a,b], set }) { return b ? !hang(a, b, set, true) : lightUp(a, set, true); },
+  decorate({ ends: [a,b], set }, v, o) { return b ? !hang(a, b, set, [v.who, o.who]) : lightUp(a, set, true); },
+  trim(s) { s.key = ''; changed(); dirty = true; Snd.bead(pan(s.mx), s.paper.set - 1); },
   items: () => items, people: () => people, cabins: () => cabins, ponds: () => ponds, trees: () => trees, snowmen: () => snowmen, lanterns: () => lanterns,
   works: () => works, day: () => sky.day, world: () => worldN, pathSpot, street: () => pathN > 0 && lanterns.some(l => onPath(l.x, l.y, 13)), market: () => marketOn(), tables: () => feeders.filter(tableOpen), bounds: () => bb,
   skiTrack, scatter: f => scatter(f, 4), tits: f => tits.filter(b => b.f === f && !b.exit).length,
@@ -2952,7 +2989,7 @@ function render() {
         ctx.fillStyle = d <= STRING_MAX ? 'rgba(255,224,150,0.9)' : 'rgba(232,96,84,0.7)';
         for (let k = 0; k <= n; k++) ctx.fillRect(Math.round(A.x + (B.x - A.x) * k / n), Math.round(A.y + (B.y - A.y) * k / n + Math.sin(k / n * Math.PI) * Math.min(10, 2 + d * 0.07)), 1, 1);
       }
-    } else {
+    } else if (drag || !ribbonStory(x, y)) {
       const g = getGhost(), ax = g.ax ?? (g.img.width >> 1), ay = g.ay ?? g.img.height;
       if (canPlace(tool, x, y) && counts[tool] < cap(tool)) {
         ctx.globalAlpha = 0.62;
@@ -3188,6 +3225,10 @@ function poke(x, y, any) {
   // (small things are given a pixel either side: a street lamp's post is one pixel wide, and it is there to be touched)
   const on = o => solidAt(o, x, y) || (o.small && (o.type === 'lantern' || o.type === 'feeder') && (solidAt(o, x - 1, y) || solidAt(o, x + 1, y)));
   for (const o of items) if (!o.flat && !o.away && !o.fall && (any || (o.type !== 'pine' && o.type !== 'oak' && o.type !== 'rock')) && on(o) && (!it || o.y > it.y)) it = o;
+  if (!it && tool !== 'path' && tool !== 'pond' && tool !== 'lights') {
+    const story = ribbonStory(x, y);
+    if (story) { say(story, 5000); Snd.bead(pan(x), 2); return true; }
+  }
   if (!it && any) it = surface(x, y);
   if (!it) return false;
   touch(it, x, y);
@@ -3314,7 +3355,7 @@ function act(dragging) {
     const it = lightAt(x, y), s = it ? null : stringAt(x, y), set = kindOf.lights + 1;
     if (it) stringing = { from: it, x0: x, y0: y, far: false };
     else if (s) {                                        // a tap on a string: the colours in hand, or down it comes
-      if (!set || s.set === set) { unhang(s); say('The string comes down.', 2500); } else { s.set = set; s.key = ''; Snd.bead(pan(s.mx), set - 1); changed(); }
+      if (!set || s.set === set) { unhang(s); say('The string comes down.', 2500); } else { s.set = set; s.key = ''; delete s.makers; Snd.bead(pan(s.mx), set - 1); changed(); dirty = true; }
     } else if (!poke(x, y, false)) { Snd.nope(); say('Lights go on a tree or a building. Drag from one to another to hang a string between them.'); }
     if (!it) drag = { mode: 'idle' };
     return;
@@ -4038,6 +4079,10 @@ if (Worlds.many()) say(Worlds.name() + '.', 4000);
 // A small handle for the test drivers in tools/. Only there under `npm run dev`; the built game does not have it.
 if (import.meta.env.DEV) window.diorama = {
   friends: () => friends.keep().map(p => ({ ...p, names: [p.a,p.b].map(id => NAMES[id % NAMES.length]) })),
+  ribbons: () => ({
+    patterns: people.filter(v => v.me[9]).map(v => ({ who: v.who, name: v.name, ...v.me[9] })),
+    bows: strings.filter(s => s.ribbon).map(s => ({ x: s.mx, y: s.my, set: s.set, makers: s.makers, paper: s.paper, busy: s.by?.who }))
+  }),
   habits: () => ({ people: people.map(v => ({ name: v.name, who: v.who, tastes: v.me[6], favourite: favourite(v), snow: v.me[7], lesson: v.me[8] })),
     grazing: wood.keep(), herd: herd.map(d => ({ x: d.x, y: d.y, wait: d.wait, run: d.run, curious: d.curious, mitten: d.mitten, sniff: d.sniff })) }),
   memory: () => ({ ...memory.keep(), score: memory.score, line: memory.recall(), playing: Snd.playing(),
@@ -4147,8 +4192,11 @@ function frame(now) {
   if (walking) { walk.frame(dt, real); passingBy(); } else render();
   showSays(); showDo();
   hud();
-  const who = cur.on && !drag && !watching && !walking ? personAt(wx(), wy()) || sleigh.who(wx(), wy()) : null;      // point at someone to see what they are up to
+  const pointing = cur.on && !drag && !watching && !walking;
+  const who = pointing && (personAt(wx(), wy()) || sleigh.who(wx(), wy()));
+  const detail = pointing && !who && ribbonStory(wx(), wy());
   if (who && who.doing) setStatus(whoNow(who));
+  else if (detail) setStatus(detail);
   else if (now > sayUntil) setStatus(watching ? kiosk.caption() : hint());      // nobody to give hints to: say who the view is on
   else if (sayText) setStatus(sayText);
   if (notesStale && !notesEl.hidden) buildNotes();

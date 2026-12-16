@@ -72,6 +72,7 @@ Nothing you place stays as you placed it. Every item has a form and an age, and 
 - Children build snow forts, ride sleds, roll their own snowmen, make snow angels, ride the swing, and have snowball fights with each other or with whoever walks by.
 - Some children take after the grown-ups at home. Some go their own way. A favourite takes a couple of days to emerge, and it can change. Ask them about it, or look for a family resemblance in the diary.
 - Two neighbours who keep meeting can become friends. Once Lights is open, look for one bringing a box and the other holding an end. A few days later you may find matching eaves, a tree trimmed in the same colours and a red bow over the path between them. Take the lights down and they'll leave them down.
+- A child on the way past may stop under a bow. Another day, look for two paper stars in those colours on a friend's street. Point at a bow to see who tied it, or tap a star to find out who made it and for whom.
 - A skater can teach a child a turn on the pond. Listen for three notes, then the child's answer an octave higher. Come back another day and you may see that child showing someone else the same turn.
 - When two children meet again, they remember their last snowball fight. Watch for the raised mitten and the little pause before a throw.
 - Unfinished work stays in the scene (logs still to carry, a half-laid fire), and whoever is free next takes it up.
@@ -129,6 +130,8 @@ The [diary](src/memory.js) uses written sentences filled in from events, dates a
 Run `node tools/habits.mjs model` or `node tools/waltz.mjs score` for the numerical checks. With Chrome installed, `npm run lessons` also follows a family through two lessons and a reload.
 
 In `npm run lab -- 4 7`, four villages live through seven days in a private Chrome profile. They start with two homes, a path and Lights unlocked. The villagers choose their own outings. The report shows when friendships form, when the first decorations appear and what each street looks like at the end.
+
+Try `npm run lab -- 2 8 lanes` for three homes along a longer road. Watch for a child carrying another street's colours home. The camera learns how long the errand takes. The pattern itself passes by observation, and each child can give one pair of stars.
 
 ## Layout
 

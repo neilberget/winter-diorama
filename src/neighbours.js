@@ -105,3 +105,50 @@ export function overPath(W, anchors, distance = () => 0) {
   }
   return best;
 }
+
+const number = n => Number.isSafeInteger(n) && n >= 0;
+const palette = n => number(n) && n >= 1 && n <= 6;
+export function readRibbon(s, makers, paper) {
+  if (!s.ribbon) return;
+  if (palette(s.set) && Array.isArray(makers) && makers.length === 2 && makers.every(number)) s.makers = makers;
+  if (number(paper?.by) && number(paper.to) && number(paper.from) && palette(paper.set))
+    s.paper = { by: paper.by, from: paper.from, to: paper.to, set: paper.set };
+}
+export function readPattern(me) {
+  const p = me[9];
+  if (p != null && !(me[1] && [p.day,p.from,p.a,p.b].every(number) && [p.x,p.y].every(Number.isFinite) &&
+    palette(p.set) && (p.to == null || number(p.to)))) me[9] = null;
+}
+
+// A child keeps one pattern from a real walk. The next child can pick up
+// the colours of the paper stars even if the original string is long gone.
+export function noticeBow(v, s, day) {
+  if (!v.kid || v.me[9] || !s.makers || s.makers.includes(v.who)) return;
+  const from = s.paper?.by ?? s.makers[0];
+  v.me[9] = { from, day, set: s.paper?.set ?? s.set, a: s.a.seed, b: s.b.seed, x: s.mx, y: s.my };
+  return v.me[9];
+}
+
+// One gift apiece. Prefer the friend's own handiwork over another garland
+// near their door, and never take the pattern straight back to its source.
+export function starGift(W, v) {
+  const p = v.me[9];
+  if (!p || p.to != null || p.day >= W.day() || !W.lightsOpen() || W.storm() > .5) return;
+  const distance = (s, spot) => Math.hypot(s.mx - spot.x, (s.my - spot.y) * 1.5);
+  const lane = W.strings().filter(s => s.makers && !s.paper && !s.by && !s.a.bare && !s.b.bare &&
+    ![s.a.seed,s.b.seed].some(i => i === p.a || i === p.b) && distance(s,p) >= 56 && distance(s,v.c) < 250);
+  if (!lane.length) return;
+  let best, cost = Infinity;
+  for (const pair of W.friends.keep()) {
+    if (pair.days < 2 || pair.a !== v.who && pair.b !== v.who) continue;
+    const pal = W.people().find(o => o.who === (pair.a === v.who ? pair.b : pair.a));
+    if (!pal) continue;
+    for (const s of lane) {
+      const d = distance(s, pal.c);
+      if (d > 105) continue;
+      const score = d - pair.score * .5 - (s.makers.includes(pal.who) ? 110 : 0);
+      if (score < cost) { cost = score; best = { s, pal }; }
+    }
+  }
+  return best;
+}

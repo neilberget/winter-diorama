@@ -1,10 +1,10 @@
-// npm run friends checks one street. npm run lab -- 4 8 compares four
-// unprompted villages over eight days, using the game in a private browser.
+// npm run friends checks one street. npm run stars follows a gift between two.
+// npm run lab -- 4 8 [lanes] compares four unprompted villages in a private browser.
 import assert from 'node:assert/strict';
 import { open } from './drive.mjs';
 import { privateBuild, SOFT_GL } from './private.mjs';
 import { demoSave } from './scene.mjs';
-import { friendships, decoration } from '../src/neighbours.js';
+import { friendships, decoration, readPattern, readRibbon, noticeBow, starGift } from '../src/neighbours.js';
 
 const ties = friendships();
 ties.meet(1,0,1,.6);
@@ -40,7 +40,28 @@ scene.canLight = () => true;
 assert.equal(decoration(scene,{},...bare).kind,'tree');
 oak.form = 'nest';
 assert.equal(decoration(scene,{},...bare),undefined);
-console.log('Daily contact, bounded friendships, missing neighbours and worn paths passed.');
+const first = { a:{seed:1}, b:{seed:2}, mx:120, my:300, set:1, ribbon:true };
+const second = { a:{seed:3}, b:{seed:4}, mx:240, my:300, set:2, ribbon:true };
+readRibbon(first,[1,2],{by:5,from:6,to:1,set:3});
+readRibbon(second,[3,4],{by:-1,set:5});
+const kid = { who:0, kid:true, me:[0,1], c:{x:60,y:300} };
+assert.equal(noticeBow(kid,first,3).from,5);
+assert.equal(kid.me[9].set,3);
+assert.equal(noticeBow(kid,second,3),undefined);
+const pal = { who:3, c:{x:210,y:300} };
+const world = { ...scene, day:()=>3, storm:()=>0, people:()=>[pal,kid], strings:()=>[first,second], friends:ties };
+assert.equal(starGift(world,kid),undefined);
+ties.meet(0,3,2,.75);
+ties.meet(0,3,3,1);
+assert.equal(starGift(world,kid),undefined);
+world.day = () => 4;
+assert.equal(starGift(world,kid).s,second);
+second.by = true;
+assert.equal(starGift(world,kid),undefined);
+kid.me[9].set = 15;
+readPattern(kid.me);
+assert.equal(kid.me[9],null);
+console.log('Daily contact, bounded friendships, paths and passing on colours passed.');
 if (process.argv[2] === 'model') process.exit(0);
 
 function street(seed) {
@@ -54,6 +75,16 @@ function street(seed) {
   ]});
   save.world = seed;
   for (let x=246; x<=314; x++) for (const y of [161,162]) save.paths2.push(y*560+x);
+  return save;
+}
+function lanes(seed) {
+  const save = demoSave({items:[
+    ...[432,560,688].map((x,i) => ['cabin',x,310,2+i*5,'new',0,0,{style:[1,4,0][i],folk:[[i,0]]}]),
+    ...[467,525,595,653].map((x,i) => ['lantern',x,319,14+i,'post',0,0]),
+    ...[406,465,586,658,714].map((x,i) => ['pine',x,276,30+i,'young',0,0])
+  ], plots:[3,4,5,6].flatMap(x => [[x,3],[x,4]])});
+  save.world = seed;
+  for (let x=216; x<=344; x++) for (const y of [161,162]) save.paths2.push(y*560+x);
   return save;
 }
 const lab = process.argv[2] === 'lab';
@@ -77,12 +108,13 @@ async function reload() {
   }
   throw new Error('Village did not reload. '+JSON.stringify(g.errors));
 }
-async function frameStreet() {
-  for (let k=0;k<3;k++) for (const type of ['keyDown','keyUp']) await g.send('Input.dispatchKeyEvent',{type,key:'+',text:'+'});
-  await g.lookAt(560,300);
+async function frameStreet(x=560, zoom=3) {
+  for (let k=0;k<zoom;k++) for (const type of ['keyDown','keyUp']) await g.send('Input.dispatchKeyEvent',{type,key:'+',text:'+'});
+  await g.lookAt(x,300);
 }
 async function runLab() {
   const runs = Number(process.argv[3] || 3), length = Number(process.argv[4] || 6);
+  const wide = process.argv[5] === 'lanes';
   assert.ok([runs,length].every(n => Number.isSafeInteger(n) && n > 0));
   const rows = [];
   for (let i=0; i<runs; i++) {
@@ -94,8 +126,8 @@ async function runLab() {
       window.requestAnimationFrame = () => 0;
     })()`});
     // Alternate a tree on the verge with one close enough for a swing.
-    const save = street(seed);
-    if (i % 2) save.items[2][1] = 545;
+    const save = wide ? lanes(seed) : street(seed);
+    if (!wide && i % 2) save.items[2][1] = 545;
     await g.start(save);
     await g.send('Page.removeScriptToEvaluateOnNewDocument',id);
     const result = await ev(`(() => {
@@ -106,26 +138,130 @@ async function runLab() {
         if (pairs.some(p=>p.days>=2)) first.friend ??= day;
         if (pairs.some(p=>p.set)) first.lights ??= day;
         if (pairs.some(p=>p.ribbon)) first.bow ??= day;
+        if (d.ribbons().patterns.length) first.seen ??= day;
+        if (d.ribbons().bows.some(b=>b.paper)) first.gift ??= day;
       }
-      return {day:d.info().day,pairs:d.friends().filter(p=>p.days>=2),lights:d.lights(),first,oak:d.item(2).form};
+      return {day:d.info().day,pairs:d.friends().filter(p=>p.days>=2),lights:d.lights(),first,oak:d.item(2).form,
+        ribbons:d.ribbons(),stars:d.memory().past.stars};
     })()`);
     assert.ok(result.day >= length);
     assert.deepEqual(g.errors,[]);
     const {pairs,lights,first} = result;
-    rows.push({seed,days:length,oak:result.oak,friendships:pairs.length,firstFriend:first.friend,firstLights:first.lights,
+    rows.push({seed,days:length,...(wide ? {seen:first.seen, gift:first.gift} : {oak:result.oak}),friendships:pairs.length,firstFriend:first.friend,firstLights:first.lights,
       firstBow:first.bow,trees:lights.lit.filter(s=>s.startsWith('oak:')||s.startsWith('pine:')).length,
       homes:lights.lit.filter(s=>s.startsWith('cabin:')).length,garlands:lights.strings.length});
-    console.log(seed, pairs.map(p=>p.names.join(' & ')), first);
+    console.log(seed, wide ? result.stars : pairs.map(p=>p.names.join(' & ')), first);
+    if (wide) {
+      const {patterns,bows} = result.ribbons;
+      console.log(JSON.stringify(result.ribbons));
+      for (const s of bows.filter(b => b.paper)) {
+        const p = patterns.find(p => p.who === s.paper.by);
+        assert.ok(p && p.to != null && (p.x !== s.x || p.y !== s.y));
+        assert.deepEqual(s.paper,{by:p.who,from:p.from,to:p.to,set:p.set});
+      }
+    }
     // The reload saves the actual street and restores real-time rendering.
     // Photograph each finished village in the same evening light.
     await reload();
     assert.deepEqual(await ev('diorama.lights()'),lights);
-    await g.setTime(17.2);
-    await frameStreet();
-    await picture('lab-'+seed);
+    assert.deepEqual(await ev('diorama.ribbons().patterns'),result.ribbons.patterns);
+    if (wide) {
+      const gifts = result.ribbons.bows.map(b => b.paper ?? null);
+      assert.deepEqual(await ev('diorama.ribbons().bows.map(b => b.paper ?? null)'),gifts);
+    }
+    await g.setTime(wide ? 18.15 : 17.2);
+    await frameStreet(560,wide ? 1 : 3);
+    await picture((wide ? 'lanes-' : 'lab-')+seed);
     assert.deepEqual(g.errors,[]);
   }
   console.table(rows);
+}
+async function checkStars() {
+  const save = lanes(101);
+  save.items[0][4] = 'settled';
+  save.items[0][7].folk.push([3,0],[4,1]);
+  save.items.push(['oak',540,336,47,'swing',0,0]);
+  save.strings = [[3,4,3,null,1,[0,1]], [5,6,4,null,1,[1,2]]];
+  save.friends = [{a:2,b:4,last:3,days:3,score:84}];
+  await g.start(save,'#dusk');
+  const seen = await ev(`(() => {
+    const d = diorama;
+    d.hold(true); d.weather('clear'); d.setDay(3);
+    const who = d.send('swing');
+    for (let i=0; i<75 && !d.ribbons().patterns.length; i++) d.step(.2);
+    return {who,pattern:d.ribbons().patterns[0],news:d.news(),jobs:d.info().folk};
+  })()`);
+  console.log('Walk to the swing', seen);
+  assert.ok(seen.news.gazing.includes(seen.who));
+  assert.equal(seen.pattern.from,0);
+  assert.equal(seen.pattern.set,3);
+  await frameStreet(496);
+  await picture('noticed');
+  await reload();
+  const learnt = await g.savedGame();
+  assert.deepEqual(await ev('diorama.ribbons().patterns[0]'),seen.pattern);
+  assert.equal(await ev('diorama.send("stars")'),null);
+  const given = await ev(`(() => {
+    const d = diorama;
+    d.setDay(4);
+    const who = d.send('stars');
+    let framed = false;
+    for (let i=0; i<160; i++) {
+      d.step(.2);
+      const m = d.memory();
+      if (m.outings.some(o => o.kind === 'stars' && o.left < 10) && !d.watch().on) d.watch(true);
+      if (m.shot?.kind === 'stars' && m.shot.inFrame) framed = true;
+      if (m.past.stars) break;
+    }
+    d.watch(false);
+    return {who,framed,ribbons:d.ribbons(),memory:d.memory().past.stars,diary:d.diary().lines.at(-1)};
+  })()`);
+  console.log('Gift',JSON.stringify(given));
+  assert.equal(given.who,seen.who);
+  assert.ok(given.framed);
+  const stars = {by:4,from:0,to:2,set:3};
+  assert.deepEqual(given.ribbons.bows[1].paper,stars);
+  assert.equal(given.ribbons.bows[1].set,4);
+  assert.equal(given.ribbons.patterns[0].to,2);
+  assert.deepEqual(given.memory.pattern,[3,0,2]);
+  await reload();
+  assert.deepEqual(await ev('diorama.memory().past.stars'),given.memory);
+  const line = await ev(`(() => {
+    const d=diorama, kinds=Object.keys(d.memory().past);
+    for (let day=5; day<=5+kinds.length; day++) {
+      d.setDay(day);
+      if (day % kinds.length === kinds.indexOf('stars')) return d.memory().line;
+    }
+  })()`);
+  assert.match(line,/day 4, Wren stopped under Maren.*day 5, Wren hung stars.*Tove/);
+  assert.deepEqual(await ev('diorama.ribbons().bows[1].paper'),stars);
+  assert.equal(await ev('diorama.send("stars")'),null);
+  await g.setTime(18.5);
+  await frameStreet(624);
+  const y = await ev('diorama.item(5).y-diorama.item(5).ay+7');
+  await g.hover(624,y);
+  await picture('bow');
+  assert.match(await g.status(),/Ilo and Tove tied this bow/);
+  await g.hover(610,y+3);
+  await picture('stars');
+  assert.match(await g.status(),/Wren folded these stars for Tove in Maren/);
+  await g.click(610,y+3);
+  await g.move(2,2);
+  assert.match(await g.status(),/Wren folded these stars for Tove in Maren/);
+  await ev('diorama.walk(true)');
+  await ev('diorama.walk3d.pose({x:624,y:331,yaw:.12,pitch:.08,dist:63});diorama.walk3d.buildAll();diorama.walkStep(.3)');
+  await g.shot(out('stars-walk'));
+  await ev('diorama.walk(false)');
+  // Interrupt the trip with a change of colour. The player gets the final say.
+  await g.start(learnt,'#dusk');
+  assert.equal(await ev('diorama.hold(true);diorama.weather("clear");diorama.setDay(4);diorama.send("stars")'),seen.who);
+  assert.equal(await ev('diorama.step(3);diorama.ribbons().bows[1].busy'),4);
+  await ev('diorama.hang(5,6,2);diorama.step(5)');
+  assert.ok(await ev('!diorama.memory().past.stars && !diorama.memory().outings.some(o=>o.kind==="stars")'));
+  await reload();
+  assert.ok(await ev('!diorama.ribbons().bows[1].makers && !diorama.ribbons().bows[1].paper && diorama.ribbons().bows[1].set === 2'));
+  assert.deepEqual(g.errors,[]);
+  console.log('Paper stars, Watch, reload and cancellation passed.');
 }
 async function checkStreet() {
   const save = street(31);
@@ -202,7 +338,7 @@ async function checkStreet() {
 }
 try {
   g = await open({base:own.base,width:1180,height:760,scale:1,args:SOFT_GL});
-  if (lab) await runLab(); else await checkStreet();
+  if (lab) await runLab(); else if (process.argv[2] === 'stars') await checkStars(); else await checkStreet();
 } finally {
   if (g) await g.close();
   own.close();

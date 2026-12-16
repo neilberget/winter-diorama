@@ -14,6 +14,8 @@ node tools/habits.mjs model # just the learning checks, without Chrome
 npm run lessons             # two skating lessons, the melody, Watch, reloads, cancellation and unprompted play
 npm run friends             # one street over four jobs, reloads, player choices and a walk under the garland
 node tools/friends.mjs model # just the friendship and decoration checks
+npm run stars               # walk past a bow, carry its colours to a friend, Watch, the diary, Walk and a change of mind
+npm run lab -- 2 8 lanes    # two three-house streets for eight days, including gifts and their sources after a reload
 npm run lab -- 4 7          # four seeds, seven days each, alternating an oak by a house and one farther away
 npm run snap dusk           # or dawn, day, night  -> tools/out/snap-dusk.png
 npm run zoom                # pinching in and out, the keys, and Watch keeping its own distance -> tools/out/zoom-*.png, frames a second at each; fails if any check does

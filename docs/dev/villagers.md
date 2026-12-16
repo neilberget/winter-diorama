@@ -26,6 +26,12 @@ With Lights open, a friend at home and a fine afternoon, `plans` can offer a joi
 
 `dressTogether` reserves both houses and the work with a shared task. The helper goes out by `asked`. Both have to arrive before the four seconds of work begin. Moving a house or an anchor, calling everyone away or losing either person cancels the job. Check the path again before hanging a garland. Only a finished job advances the project. Release the reservations even on cancellation.
 
+## Paper stars
+
+A passing child with empty hands can pause by a bow in `lightsTick`. `noticeBow` remembers the first one they see, excluding their own work. The child takes the colours of any paper stars already there, otherwise the lights on the wire. A pattern can outlive the wire it came from. Children keep their ages.
+
+From the next day, `starGift` offers a trip to a different garland near a friend's door. Score by distance to the door, strength of the friendship and who made it. Prefer the friend's own work. `giveStars` reserves the string, takes a box down the street, folds the stars and hangs them. There is room for one gift on each wire and each child makes one gift. Movement, a recolouring or removal can interrupt the trip. Only a finished gift updates the diary, the child's pattern and Watch's timing. A later child can borrow this pair's colours in turn.
+
 ## Asking someone along
 
 A job can set `other.asked = { off, doing, run }` on someone indoors; `life()` picks it up next. See `together`, `sledRide`, `knock`. With `now` set as well, someone out of doors drops what they were on the way to, provided their hands are empty (`sleighCall`); the dropped job's `finally` runs as usual.

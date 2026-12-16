@@ -14,14 +14,15 @@ const bulbs = new THREE.ShaderMaterial({
     uniform vec2 mist;
     attribute vec4 lamp;
     varying vec3 tint;
-    varying float star, power, glint, span, visibility;
+    varying float star, paper, power, glint, span, visibility;
     void main() {
       vec4 world = modelMatrix * vec4(position, 1.);
       vec4 eye = viewMatrix * world;
       gl_Position = projectionMatrix * eye;
       float depth = max(1., -eye.z);
       float pixelScale = .5 * height * projectionMatrix[1][1] / depth;
-      star = lamp.a;
+      star = min(1., lamp.a);
+      paper = step(1.5, lamp.a);
       // A little variation in both pace and phase, even on identical trees.
       float phase = dot(world.xyz, vec3(1.17, 2.51, .87));
       float rate = 1.0 + .34*sin(phase*4.71);
@@ -41,7 +42,7 @@ const bulbs = new THREE.ShaderMaterial({
   fragmentShader: `
     uniform float dusk;
     varying vec3 tint;
-    varying float star, power, glint, span, visibility;
+    varying float star, paper, power, glint, span, visibility;
     void main() {
       vec2 p = (gl_PointCoord - .5) * span;
       float r2 = dot(p,p);
@@ -57,9 +58,11 @@ const bulbs = new THREE.ShaderMaterial({
         float d = r*(cos(a) + 2.42*abs(sin(a)));
         alpha = 1.-smoothstep(.93, 1.04, d);
         glass = mix(vec3(1.,.48,.06), vec3(1.,.84,.33), step(0.,a));
+        if (paper > .5) glass = tint*(.44 + .53*step(0.,a));
         glass *= .67 + .33*(1.-smoothstep(.82,.97,d));
         glass = mix(glass, vec3(1.,1.,.87), 1.-smoothstep(.08,.73,d));
-        glow = vec3(1.,.53,.11)*(.16+.84*power)*(.83*exp2(-4.*r2)+.22*exp2(-.68*r2));
+        glow = mix(vec3(1.,.53,.11),tint,paper)*(.16+.84*power)*(.83*exp2(-4.*r2)+.22*exp2(-.68*r2));
+        if (paper > .5) glow *= .65 - .54*alpha;
       } else {
         // Short brass socket, coloured glass, hot filament and one glint.
         float bulb = length(p*vec2(1.08,.94));
@@ -94,13 +97,13 @@ export function lightStrands(t, L, height, fog) {
   u.mist.value.set(fog.near, fog.far);
 }
 
-// [x, y, z, colour, star?] in the decorated object's local coordinates.
+// [x, y, z, colour, star?] in local coordinates. 1 is gold, 2 is coloured paper.
 export function strandGeometry(list) {
   const pos = [], lamps = [], c = new THREE.Color();
   for (const [x, y, z, hex, star] of list) {
     pos.push(x,y,z);
     c.setStyle(hex, THREE.SRGBColorSpace);
-    lamps.push(c.r,c.g,c.b,star ? 1 : 0);
+    lamps.push(c.r,c.g,c.b,star === 2 ? 2 : star ? 1 : 0);
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

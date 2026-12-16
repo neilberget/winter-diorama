@@ -665,7 +665,7 @@ export function makeWorld3D(G, canvas) {
       const A = G.hook(s.a, s.b.x), B = G.hook(s.b, s.a.x);
       if (!A || !B) continue;
       seen.add(s);
-      const key = [A.x, A.y, B.x, B.y, s.set, s.a.y, s.b.y].join();
+      const key = [A.x, A.y, B.x, B.y, s.set, s.a.y, s.b.y, s.paper?.set].join();
       const w = wires.get(s);
       if (w && w.key === key) continue;
       if (w) removeWire(w.obj);
@@ -706,8 +706,13 @@ export function makeWorld3D(G, canvas) {
         bow.box(0,-.65,0,1.3,1.4,2.1,'#efb852');
         const knot = new THREE.Mesh(bow.geometry(), bowMat);
         knot.position.copy(mid); knot.rotation.y = angle;
-        obj.add(new THREE.Mesh(spruce.geometry(), VERTEX), knot);
         for (const bulb of bulbs) bulb[1] -= .65;
+        if (s.paper) for (const i of [0,1]) {
+          const p = pts[Math.round(n * (i ? .75 : .25))];
+          spruce.box(p.x, p.y - 2, p.z, .21, 2, .21, '#b08b54');
+          bulbs.push([p.x, p.y - 3.2, p.z, G.lightSets[s.paper.set - 1][i], 2]);
+        }
+        obj.add(new THREE.Mesh(spruce.geometry(), VERTEX), knot);
       }
       obj.add(strand(strandGeometry(bulbs)));
       scene.add(obj);

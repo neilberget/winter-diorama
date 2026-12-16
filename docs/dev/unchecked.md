@@ -4,6 +4,8 @@ Part of the working notes for this project; `CLAUDE.md` at the top of the reposi
 
 What nobody has yet looked at, heard or played, by feature. When you check one of these, take it off the list; when you build something, add what you could not check.
 
+Try touching the paper stars on a physical phone and looking for them among overlapping streets in a large village. The timing and sightlines have had headless Chrome checks on a short street.
+
 Watch the friendships over a long game in a crowded village. See whether there is still enough unlit country between decorated streets, and whether the bow is easy to spot on a phone in Walk.
 
 Listen to the skating tune against the waltz on speakers. Chrome checks the scheduled pitches and beat with its output muted. Try watching a lesson in real time on a crowded, hand-painted rink and see whether the two voices are easy to follow.

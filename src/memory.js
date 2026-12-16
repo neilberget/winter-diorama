@@ -6,10 +6,10 @@ import { PENTA, note, motif, compose } from './waltz.js';
 const verbs = {
   lamps: 'lit a street lamp', water: 'drew water from the well', hill: 'rode down the hill',
   smith: 'became the smith', hat: 'brought a hat for your snowman', sledpair: 'rode down the hill with you',
-  lesson: 'gave a skating lesson'
+  lesson: 'gave a skating lesson', stars: 'hung paper stars'
 };
 // Estimated time after the approach, including the climb and ride in the case of a hill.
-const work = { lamps: 1, water: 3.2, hill: 7, lesson: 9 };
+const work = { lamps: 1, water: 3.2, hill: 7, lesson: 9, stars: 3 };
 
 export function makeMemory({ clock, day, world, name, changed }) {
   let pines = [], score = null;
@@ -46,6 +46,10 @@ export function makeMemory({ clock, day, world, name, changed }) {
     a.end = clock();
     remember(a.kind, v);
     const h = past[a.kind];
+    if (a.kind === 'stars') {
+      const { day, from, to } = v.me[9];
+      h.pattern = [day, from, to];
+    }
     if (a.pupil) {
       const l = v.me[8];
       h.pupil = a.pupil.who;
@@ -59,6 +63,10 @@ export function makeMemory({ clock, day, world, name, changed }) {
     const h = past[kind];
     if (!h) return '';
     const [then, first] = h.first, [now, last] = h.last;
+    if (kind === 'stars') {
+      const [saw, from, to] = h.pattern;
+      return 'On day ' + (saw + 1) + ', ' + name(last) + ' stopped under ' + name(from) + '’s lights. On day ' + (now + 1) + ', ' + name(last) + ' hung stars in those colours for ' + name(to) + '.';
+    }
     if (kind === 'lesson') {
       const start = h.learnt ? name(h.learnt[1]) + ' showed ' + name(last) + ' a skating turn on day ' + (h.learnt[0] + 1) + '. ' : '';
       return start + 'On day ' + (now + 1) + ', ' + name(last) + ' taught ' + name(h.pupil) + (start ? ' the same turn.' : ' a turn on the ice.');
@@ -96,10 +104,12 @@ export function makeMemory({ clock, day, world, name, changed }) {
     const valid = a => Array.isArray(a) && a.length === 2 && a.every(n => Number.isSafeInteger(n) && n >= 0);
     for (const kind of Object.keys(data?.past || {})) {
       const h = data.past[kind];
+      if (kind === 'stars' && !(Array.isArray(h?.pattern) && h.pattern.length === 3 && h.pattern.every(n => Number.isSafeInteger(n) && n >= 0))) continue;
       if (kind === 'lesson' && !(Number.isSafeInteger(h?.pupil) && h.pupil >= 0 && (h.learnt == null || valid(h.learnt)))) continue;
       if (Object.hasOwn(verbs, kind) && valid(h?.first) && valid(h.last) && Number.isSafeInteger(h.count) && h.count > 0)
         past[kind] = { first: h.first, last: h.last, count: h.count, delay: Number.isFinite(h.delay) ? clamp(h.delay, -5, 8) : 0 };
       if (kind === 'lesson' && past.lesson) Object.assign(past.lesson, { pupil: h.pupil, learnt: h.learnt });
+      if (kind === 'stars' && past.stars) past.stars.pattern = h.pattern;
     }
   }
   return { plant, remember, begin, finish, cancel: v => active.delete(v), active, story, recall, past,
