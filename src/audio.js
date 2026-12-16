@@ -9,7 +9,8 @@ let musicOn = true, sfxOn = true, night = false;
 let doorBell = false, tunes = 1, gale = 0;
 let barN = 0, nextT = 0, windT = 0, lastChirp = -1, lastCoin = -1;
 let memory, requested = false, villageAt = -Infinity, local = null, intro = -1;
-let lesson = null;
+let lesson = null, phrase = null, lastPhrase = null, skate = false, iceBar = 0, recital = 0;
+const SLOW = 60 / 70;
 const strikes = [];
 
 const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
@@ -108,6 +109,13 @@ function bar(i, t0) {
     bell(m, t0 + (1 + Math.floor(Math.random() * 2)) * BEAT + BEAT / 2, 0.32, musicG, musicWet);
   }
 }
+// Keep the village's actual melody, with time between strokes on the ice.
+function iceWaltz(k, t) {
+  const score = memory?.score, [bass,chord] = CH[(score?.chords || BARS1)[k]];
+  tone('sine', mtof(bass), t, .09, .12, 2.2, musicG, musicWet);
+  chord.forEach((m,i) => tone('triangle', mtof(m), t + (1+i*.5)*SLOW, .05, .04, .96, musicG, musicWet, -.2));
+  for (const [b,n] of (score?.tune || TUNE1)[k]) bell(n-12, t + b*SLOW, .6, musicG, musicWet, .15);
+}
 function pump() {
   if (!ac) return;
   const now = ac.currentTime;
@@ -119,7 +127,9 @@ function pump() {
   if (!musicOn) { nextT = 0; return; }
   if (nextT < now) nextT = now + 0.08;
   while (nextT < now + 0.4) {
+    let beat = BEAT;
     if (requested) {
+      recital = 16; iceBar = 0; phrase = null;
       barN = Math.floor(barN / 48) * 48 + 16;
       intro = 0; villageAt = nextT; requested = false; lesson = null;
     }
@@ -139,8 +149,29 @@ function pump() {
       lesson.notes.forEach((m, i) => bell(reply ? m : m - 12, nextT + i * BEAT, reply ? .56 : .7, musicG, musicWet, reply ? .22 : -.22));
       if (reply) lesson = null;
       else lesson.reply = true;
-    } else bar(barN++, nextT);
-    nextT += BEAT * 3;
+    } else if (recital) {
+      bar(barN++, nextT);
+      recital--;
+    } else if (phrase) {
+      // Same three pitches, but the child answers the bells in a softer reed voice.
+      const { notes, child } = phrase;
+      notes.forEach((m,i) => {
+        const t = nextT + i * BEAT;
+        if (child) {
+          tone('triangle', mtof(m), t, .08, .12, .95, musicG, musicWet, .18);
+          tone('sine', mtof(m+12), t, .12, .025, .6, musicG, musicWet, .18);
+        } else bell(m, t, .63, musicG, musicWet, -.18);
+      });
+      lastPhrase = { notes, child, at: nextT };
+      phrase = null;
+    } else if (skate || iceBar % 4) {
+      beat = SLOW;
+      iceWaltz(iceBar++ % 16, nextT);
+    } else {
+      iceBar = 0;
+      bar(barN++, nextT);
+    }
+    nextT += beat * 3;
   }
 }
 
@@ -208,6 +239,13 @@ function hammer(t, first, pan, dest, wet, v) {
 export const Snd = {
   start,
   listen(m) { memory = m; },
+  skating(on) { skate = on; },
+  phrase(notes, child = false) {
+    if (!musicOn || ac?.state !== 'running' || requested || recital || intro >= 0) return;
+    if (!child && (phrase || ac.currentTime - lastPhrase?.at < 14)) return;
+    phrase = { notes, child };
+  },
+  playingNow() { return { skate, iceBar, lastPhrase, phrase, bpm: iceBar ? 70 : 92 }; },
   lesson(notes) {
     if (!musicOn || ac?.state !== 'running' || requested || intro >= 0 || lesson) return;
     const cue = lesson = { notes, reply: false, start: Infinity };
@@ -224,6 +262,7 @@ export const Snd = {
   setMusic(on) {
     musicOn = on;
     if (!on) {
+      recital = iceBar = 0; phrase = lastPhrase = null;
       requested = false; intro = -1; lesson = null; villageAt = -Infinity; strikes.length = 0;
       if (local) barN = Math.floor(barN / 48) * 48 + 16;
     }

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { open } from './drive.mjs';
 import { privateBuild, SOFT_GL } from './private.mjs';
+import { friendTune } from '../src/waltz.js';
 import { demoSave } from './scene.mjs';
 import { friendships, decoration, readPattern, readRibbon, noticeBow, starGift } from '../src/neighbours.js';
 
@@ -42,11 +43,12 @@ oak.form = 'nest';
 assert.equal(decoration(scene,{},...bare),undefined);
 const first = { a:{seed:1}, b:{seed:2}, mx:120, my:300, set:1, ribbon:true };
 const second = { a:{seed:3}, b:{seed:4}, mx:240, my:300, set:2, ribbon:true };
-readRibbon(first,[1,2],{by:5,from:6,to:1,set:3});
+readRibbon(first,[1,2],{by:5,from:6,to:1,set:3,song:[6,9]});
 readRibbon(second,[3,4],{by:-1,set:5});
 const kid = { who:0, kid:true, me:[0,1], c:{x:60,y:300} };
 assert.equal(noticeBow(kid,first,3).from,5);
 assert.equal(kid.me[9].set,3);
+assert.deepEqual(kid.me[9].song,[6,9]);
 assert.equal(noticeBow(kid,second,3),undefined);
 const pal = { who:3, c:{x:210,y:300} };
 const world = { ...scene, day:()=>3, storm:()=>0, people:()=>[pal,kid], strings:()=>[first,second], friends:ties };
@@ -157,7 +159,7 @@ async function runLab() {
       for (const s of bows.filter(b => b.paper)) {
         const p = patterns.find(p => p.who === s.paper.by);
         assert.ok(p && p.to != null && (p.x !== s.x || p.y !== s.y));
-        assert.deepEqual(s.paper,{by:p.who,from:p.from,to:p.to,set:p.set});
+        assert.deepEqual(s.paper,{by:p.who,from:p.from,to:p.to,set:p.set,song:p.song});
       }
     }
     // The reload saves the actual street and restores real-time rendering.
@@ -175,6 +177,11 @@ async function runLab() {
     assert.deepEqual(g.errors,[]);
   }
   console.table(rows);
+}
+async function wakeMusic() {
+  // An actual click wakes Web Audio in a fresh profile. Mute only the effects.
+  await g.clickPage(...await ev("(() => {const r=document.getElementById('btn-sfx').getBoundingClientRect();return [r.x+5,r.y+5]})()"));
+  await g.wait(300);
 }
 async function checkStars() {
   const save = lanes(101);
@@ -201,6 +208,7 @@ async function checkStars() {
   const learnt = await g.savedGame();
   assert.deepEqual(await ev('diorama.ribbons().patterns[0]'),seen.pattern);
   assert.equal(await ev('diorama.send("stars")'),null);
+  await wakeMusic();
   const given = await ev(`(() => {
     const d = diorama;
     d.setDay(4);
@@ -219,11 +227,16 @@ async function checkStars() {
   console.log('Gift',JSON.stringify(given));
   assert.equal(given.who,seen.who);
   assert.ok(given.framed);
-  const stars = {by:4,from:0,to:2,set:3};
+  const stars = {by:4,from:0,to:2,set:3,song:[0,1]};
   assert.deepEqual(given.ribbons.bows[1].paper,stars);
   assert.equal(given.ribbons.bows[1].set,4);
   assert.equal(given.ribbons.patterns[0].to,2);
   assert.deepEqual(given.memory.pattern,[3,0,2]);
+  for (let k=0;k<40 && !await ev('diorama.music().lastPhrase?.child');k++) await g.wait(100);
+  console.log('Gift music',await ev('diorama.music()'));
+  const phrase = await ev('diorama.music().lastPhrase');
+  assert.ok(phrase?.child);
+  assert.deepEqual(phrase.notes,friendTune(101,0,1));
   await reload();
   assert.deepEqual(await ev('diorama.memory().past.stars'),given.memory);
   const line = await ev(`(() => {
@@ -250,8 +263,37 @@ async function checkStars() {
   assert.match(await g.status(),/Wren folded these stars for Tove in Maren/);
   await ev('diorama.walk(true)');
   await ev('diorama.walk3d.pose({x:624,y:331,yaw:.12,pitch:.08,dist:63});diorama.walk3d.buildAll();diorama.walkStep(.3)');
+  await g.wait(750);
   await g.shot(out('stars-walk'));
   await ev('diorama.walk(false)');
+  // Follow the actual recipient, then return once at lighting-up time.
+  await g.start(learnt,'#dusk');
+  await ev("diorama.hold(true);diorama.weather('clear');diorama.setDay(4);diorama.send('stars')");
+  const stages = await ev(`(() => {
+    const d=diorama, phases=new Set();
+    for (let i=0;i<520;i++) {
+      d.step(.2);
+      if (!d.watch().on && d.memory().outings.some(a=>a.kind==='stars' && a.left<13)) d.watch(true);
+      const s=d.memory().shot;
+      if (s?.kind==='stars' && s.inFrame) phases.add(s.phase);
+      if (phases.has('discovery')) break;
+    }
+    return [...phases];
+  })()`);
+  console.log('Watch',stages);
+  assert.deepEqual(stages,['approach','recipient','discovery']);
+  await g.setTime(19.5);
+  assert.ok(await ev(`(() => {
+    const d=diorama;
+    if (!d.watch().on) d.watch(true);
+    for (let i=0;i<400;i++) {
+      d.step(.2);
+      const s=d.memory().shot;
+      if (s?.phase==='night' && s.inFrame) return true;
+    }
+    return false;
+  })()`));
+  await ev('diorama.watch(false)');
   // Interrupt the trip with a change of colour. The player gets the final say.
   await g.start(learnt,'#dusk');
   assert.equal(await ev('diorama.hold(true);diorama.weather("clear");diorama.setDay(4);diorama.send("stars")'),seen.who);
@@ -270,6 +312,8 @@ async function checkStreet() {
   assert.equal(await ev("diorama.send('decorate')"),null);
   save.friends = memory;
   await g.start(save,'#dusk');
+  await ev('diorama.hold(true)');
+  await wakeMusic();
   const days = [];
   for (const day of [3,4,5,6]) {
     const result = await ev(`(() => {
@@ -287,6 +331,12 @@ async function checkStreet() {
     assert.equal(result.pair.lit,day,JSON.stringify(result));
     assert.ok(result.jobs.filter(s=>s.includes('putting up lights')).length===2);
     days.push(result);
+    if (day===3) {
+      for (let k=0;k<40 && !await ev('diorama.music().lastPhrase');k++) await g.wait(100);
+      const phrase = await ev('diorama.music().lastPhrase');
+      assert.equal(phrase?.child,false);
+      assert.deepEqual(phrase.notes,friendTune(31,0,1));
+    }
     if (day === 5) {
       await frameStreet(); await picture('tying');
     }
@@ -338,7 +388,11 @@ async function checkStreet() {
 }
 try {
   g = await open({base:own.base,width:1180,height:760,scale:1,args:SOFT_GL});
-  if (lab) await runLab(); else if (process.argv[2] === 'stars') await checkStars(); else await checkStreet();
+  if (lab) await runLab();
+  else if (process.argv[2] === 'stars') {
+    await g.send('Page.addScriptToEvaluateOnNewDocument',{source:`let seed=72;Math.random=()=> (seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296`});
+    await checkStars();
+  } else await checkStreet();
 } finally {
   if (g) await g.close();
   own.close();

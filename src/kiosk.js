@@ -20,6 +20,8 @@
 //
 // G is the game's side of things, passed in by main.js.
 import { clamp } from './util.js';
+import { approach, glideStep, probability, shotFeatures } from './director.js';
+import { framing } from './framing.js';
 import { makePlan } from './plan.js';
 
 // How much someone out of doors is worth watching, by what they are doing (the first that their label contains).
@@ -633,13 +635,7 @@ export function makeKiosk(G) {
   }
   // Ease toward a spot, never faster than `max`: quick to set off, slow to arrive.
   function glide(tx, ty, T, max) {
-    const w = 2 / T, k = w * dt, e = 1 / (1 + k + 0.48 * k * k + 0.235 * k * k * k);
-    let cx = cam.x - tx, cy = cam.y - ty;
-    const l = Math.hypot(cx, cy), lim = max * T;
-    if (l > lim) { cx *= lim / l; cy *= lim / l; }
-    const ax = (cam.vx + w * cx) * dt, ay = (cam.vy + w * cy) * dt, gx = cam.x - cx, gy = cam.y - cy;
-    cam.vx = (cam.vx - w * ax) * e; cam.vy = (cam.vy - w * ay) * e;
-    const nx = gx + (cx + ax) * e, ny = gy + (cy + ay) * e, at = G.look(nx, ny);
+    const { x:nx, y:ny } = glideStep(cam,tx,ty,T,max,dt), at = G.look(nx,ny);
     if (Math.abs(at.x - nx) > 0.01) cam.vx = 0;           // up against the edge of the world
     if (Math.abs(at.y - ny) > 0.01) cam.vy = 0;
     cam.x = at.x; cam.y = at.y;
@@ -657,8 +653,8 @@ export function makeKiosk(G) {
     if (rite) add(10, 'rite', rite, 10);                 // midwinter: where they are meeting, then the head of the line, then the tree
     for (const e of G.visitors()) add(night ? 10 : 4, 'visitor', e, 6);
     const deer = G.herd().find(d => d.lag <= 0);
-    if (deer) add(6, 'deer', deer, 8);
-    if (fox) add(fox.chase ? 7 : 3, 'fox', fox, 3);
+    if (deer) add(deer.goal.friend ? 8 : 6, 'deer', deer, 8);
+    if (fox) add(fox.chase || fox.bakery ? 7 : 3, 'fox', fox, 3);
     for (const v of folk) if (!v.riding && v.doing) add(keen(v) + Math.min(2.4, 0.8 * (around(folk, v.x, v.y, 50) - 1)), 'person', v, 8);
     for (const it of G.items()) {
       const f = it.form, up = (it.h || 12) * 0.4;
@@ -713,16 +709,31 @@ export function makeKiosk(G) {
   let scout = 0, lastOuting = '';
   function upcoming() {
     // While the 3D view loads the overhead view still has a job to do.
-    if (now < scout || lead || cue || (shot && (shot.age < HOLD || (shot.s >= 7 && shot.age < 16)))) return;
-    scout = now + 0.5;
-    if (!G.memory.active.size || G.rite() || G.fireworks() || G.sleigh() || G.night()) return;
+    if (shot?.outing || lead || cue || (shot && (shot.age < HOLD || (shot.s >= 7 && shot.age < 16)))) return;
+    if (G.rite() || G.fireworks() || G.sleigh() || G.night()) return;
+    // A friend may have been out when the gift was made. Pick up the story
+    // again on their actual walk, or return once when the lights come on.
+    for (const a of G.memory.pending()) {
+      const revisit = a.evening && a.arrival != null && G.hour() >= 18.4 && !a.revisited && G.clock()-a.end>15;
+      const coming = a.coming && !a.pal.hide && a.arrival == null && !a.followed;
+      if (!coming && !revisit) continue;
+      if (coming) a.followed = true;
+      else a.revisited = true;
+      take({s:7, what:'outing', o:a.focus, up:0, outing:a, since:now, revisit:!coming});
+      return;
+    }
+    if (!G.memory.active.size) return;
+    const resting = now < scout;
+    if (!resting) scout = now + .5;
     let best = null, high = -Infinity;
     for (const a of G.memory.active.values()) {
-      if (a.v.hide || a.place.dead) continue;
-      const travel = seenFrom(cam, a.focus, 48) ? 0 : 2 + Math.hypot(cam.x - a.focus.x, cam.y - a.focus.y) / 45;
-      const spare = a.due - G.clock() - travel;
-      if (spare < 1.5 || spare > 12) continue;
-      const weight = (a.pupil ? 6 : a.kind === 'water' ? 0 : 2) - Math.abs(spare - 5) / 4 - (a.kind === lastOuting ? 4 : 0);
+      if (a.v.hide || a.place.dead || (resting && a.kind !== 'stars')) continue;
+      const left = a.due - G.clock();
+      if (left < 1.5 || left > 15) continue;
+      const odds = probability(shotFeatures(cam,a.focus,a.v,G.view(),left),framing);
+      if (odds < .4) continue;
+      const story = a.pal ? 10 : a.pupil ? 8 : a.kind === 'candle' ? 7 : a.kind === 'water' ? 2 : 4;
+      const weight = odds * story - Math.abs(left-7)/5 - (a.kind === lastOuting ? 3 : 0);
       if (weight > high) { high = weight; best = a; }
     }
     if (!best) return;
@@ -734,7 +745,21 @@ export function makeKiosk(G) {
   function followOuting() {
     const a = shot.outing, next = G.memory.active.get(a.v);
     if (a.place.dead || G.rite() || G.fireworks()?.on || G.night() || now - shot.since > 40) return false;
-    if (a.end !== undefined) {
+    if (shot.revisit) {
+      if (shot.age > 8) return false;
+      aim = frameOn(a.focus.x,a.focus.y-10);
+      return true;
+    }
+    if (a.end !== undefined && a.pal) {
+      if (a.arrival != null) {
+        shot.phase = 'discovery';
+        aim = frameOn(a.focus.x,a.focus.y-8);
+        return G.clock()-a.arrival < 4;
+      }
+      if (!a.coming || a.pal.hide) return G.clock()-a.end < 3;
+      shot.phase = 'recipient';
+      a.followed = true;
+    } else if (a.end !== undefined) {
       // Keep going along the street while the same person is lighting it.
       if (a.kind === 'lamps' && next?.kind === 'lamps' && next.due - G.clock() < 15 && now - shot.since < 25) {
         shot.outing = next; shot.o = next.place;
@@ -747,13 +772,16 @@ export function makeKiosk(G) {
       top = 25;
       return true;
     }
-    const dx = v.x - place.x, dy = v.y - place.y;
-    const share = clamp((Math.hypot(dx, dy) - 24) / 160, 0, 0.36);
-    aim = frameOn(place.x + dx * share, place.y + dy * share - (kind === 'hill' ? 0 : 10));
+    const actor = shot.phase === 'recipient' ? a.pal : v;
+    const offset = approach(actor.x-place.x, actor.y-place.y);
+    aim = frameOn(place.x + offset.x, place.y + offset.y - (kind === 'hill' ? 0 : 10));
     top = 60;
     return true;
   }
   function outingCaption(a) {
+    if (shot.revisit) return 'After dark, the stars ' + a.v.name + ' made for ' + a.pal.name + ' catch the light.';
+    if (shot.phase === 'recipient') return a.pal.name + ' is coming down the lane.';
+    if (shot.phase === 'discovery') return a.pal.name + ' has found the stars ' + a.v.name + ' made.';
     if (a.end !== undefined) return G.memory.story(a.kind);
     if (a.pupil) return a.v.name + ' is showing ' + a.pupil.name + ' a turn on the ice.';
     const earlier = G.memory.past[a.kind];
@@ -884,7 +912,7 @@ export function makeKiosk(G) {
       if (shot.outing) return outingCaption(shot.outing);
       return shot.what === 'person' && !shot.o.hide && shot.o.doing ? G.about(shot.o) : '';
     },
-    outing: () => shot?.outing && { kind: shot.outing.kind, who: shot.outing.v.name, inFrame: seenFrom(cam, shot.o, 48), complete: shot.outing.end !== undefined },
+    outing: () => shot?.outing && { kind: shot.outing.kind, phase: shot.revisit ? 'night' : shot.phase || 'approach', who: shot.outing.v.name, inFrame: seenFrom(cam, shot.o, 48), complete: shot.outing.end !== undefined },
     // for the test drivers
     info: () => ({ on, doing, stroll: stroll ? stroll.v.name + (stroll.down ? '' : ' (going down)') : '', did: { ...did }, short: on && mine.length ? Object.fromEntries(['pine', 'oak', 'rock', 'snowman', 'lantern', 'cabin', 'pond', 'well', 'feeder', 'hill'].map(t => [t, (held(t) ? '~' : '') + Math.max(0, Math.min(want(t), G.cap(t)) - G.count(t))]).filter(e => e[1] !== '0')) : {}, shot: shot ? shot.what + (shot.o.name ? ' ' + shot.o.name : shot.o.type ? ' ' + shot.o.type + ':' + shot.o.form : '') : lead ? 'builder' : '', at: [Math.round(cam.x), Math.round(cam.y)], speed: +Math.hypot(cam.vx, cam.vy).toFixed(1) })
   };

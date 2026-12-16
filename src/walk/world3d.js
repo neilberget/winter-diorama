@@ -18,6 +18,7 @@ import { finish, softShade } from './finish.js';
 import { lightStrands, strand, strandGeometry } from './lights.js';
 import { footprints } from './footprints.js';
 import { bootprints } from './bootprints.js';
+import { wax } from '../ice-lights.js';
 import { makeWalker } from './walker.js';
 
 const SRGB = THREE.SRGBColorSpace;
@@ -373,6 +374,7 @@ export function makeWorld3D(G, canvas) {
   // landscape and fly the same eased arc between them, even across a change of level.
   const from = new THREE.Vector3(), to = new THREE.Vector3();
   function perch(out, spot, x, y) {
+    if (spot.following) return out.set(x,heightAt(x,y),y*DZ);
     const it = spot.on || spot;
     let h = heightAt(it.x, it.y), z = it.y * DZ;
     if (it.type === 'cabin') {
@@ -589,6 +591,33 @@ export function makeWorld3D(G, canvas) {
       placeCard(dot);
     }
   }
+  // The pitched handle stays on the pail until it is lifted off the frozen cup.
+  const pail = parts().drum(0,0,0,3,3,5,'#a77248',10).drum(0,5,0,2.6,2.6,.1,'#6bb4dc');
+  for (const y of [1,4]) pail.drum(0,y,0,3.12,3.12,.55,'#665762',10);
+  for (const x of [-2.9,2.9]) pail.box(x,4,0,.38,4,.38,'#5d4351');
+  const bucket = pail.box(0,8,0,6,.46,.46,'#75524a').geometry();
+  const cup = parts().drum(0,0,0,3.4,3.4,1.4,'#97cce5',8);
+  for (let i=0;i<8;i++) {
+    const a = i*Math.PI/4;
+    cup.box(Math.sin(a)*3,1,Math.cos(a)*3,2.4,3+i%3*.35,.85,
+      {t:'#eeffff',s:i%2 ? '#9bcedc' : '#c1f4ff'},[0,a,0]);
+  }
+  const shell = cup.geometry(), bright = new THREE.MeshBasicMaterial({vertexColors:true});
+  const flames = wax.map(colour => parts().drum(0,1.4,0,2.65,2.65,2.2,colour,8)
+    .box(0,3.6,0,1.8,1.55,1.8,'#ffac49').box(0,4.8,0,.9,1.8,.9,'#fffac7').geometry());
+  const streaks = wax.map(colour => parts().box(0,0,0,4,.05,.66,colour)
+    .box(-.4,0,1.3,3,.05,.5,colour).box(.6,0,2.8,1.9,.05,.36,colour).geometry());
+  function candle(l) {
+    moving(l,l.stage === 'pail' ? bucket : shell,l.x,l.y,0,3).pickable = false;
+    if (l.stage !== 'lit') return;
+    const flame = moving(sub(l,'fire'),flames[l.hue],l.x,l.y,0,0);
+    const gleam = moving(sub(l,'gleam'),streaks[l.hue],l.ix,l.iy,.32,0);
+    flame.pickable = gleam.pickable = false;
+    flame.holder.material = gleam.holder.material = bright;
+    gleam.holder.rotation.y = Math.atan2(l.ix-l.x,DZ*(l.iy-l.y));
+    flame.holder.scale.y = 1+.043*Math.sin(l.x+G.clock()*6);
+  }
+  const crusts = parts().box(-2,0,0,2,1,1.5,'#b56835').box(1,0,-1,1,.7,1,'#cc8e4a').box(2,0,1,.8,.5,.8,'#d7a365').geometry();
   const puck = parts().drum(0,0,0,1,1,.52,'#231e2c').geometry();
   // snow in the air: kicked up, shovelled, shaken off a tree. The scene keeps these as points on the picture from above
   // (a height folded into y, and the y they will land at), which is turned back into a place and a height here.
@@ -1090,6 +1119,11 @@ export function makeWorld3D(G, canvas) {
     }
     for (const b of G.birds()) bird(b);
     for (const b of G.tits()) bird(b);
+    for (const l of G.candles.all()) candle(l);
+    for (const w of G.works()) if (G.fresh(w)) {
+      const c = w.scraps;
+      moving(c,crusts,c.x,c.y,0,0).pickable = false;
+    }
     const rig = G.team();
     if (!follow) { placePerson(walker.me,dt); gear(walker.me); }
     if (rig) team(rig);

@@ -4,6 +4,8 @@ Part of the working notes for this project; `CLAUDE.md` at the top of the reposi
 
 What nobody has yet looked at, heard or played, by feature. When you check one of these, take it off the list; when you build something, add what you could not check.
 
+Listen to the friendship tune in both voices and the slower skating waltz against a busy village on speakers. Check the timing of the night return during a long show and try leaving a light on a narrow bank on a physical phone. The local camera benchmark measures simulated framing. It cannot say whether a shot feels right.
+
 Try touching the paper stars on a physical phone and looking for them among overlapping streets in a large village. The timing and sightlines have had headless Chrome checks on a short street.
 
 Watch the friendships over a long game in a crowded village. See whether there is still enough unlit country between decorated streets, and whether the bow is easy to spot on a phone in Walk.

@@ -15,7 +15,7 @@ The owner added three more on 2026-12-10: a more organic Watch, ponds you paint,
 
 ## The list
 
-The first half of 13 (the count of days, the tree, the lantern procession, and a show ending on it) was built on 2026-12-09 as well: see "Midwinter" in `docs/dev/village-builds.md`, and `npm run midwinter`. Still on this list from it: a tradition of each village's own (the lantern skate, the candles in ice), and carrying a lantern yourself in Walk.
+The first half of 13 (the count of days, the tree, the lantern procession, and a show ending on it) was built on 2026-12-09 as well: see "Midwinter" in `docs/dev/village-builds.md`, and `npm run midwinter`. The second half followed on 2026-12-15. Villages can discover the lantern skate and you can carry a light to the bank in Walk. See `npm run lanterns`.
 
 4 and 5 were built on 2026-12-10, as one round about the village noticing what you do.
 

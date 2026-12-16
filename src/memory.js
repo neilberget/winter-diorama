@@ -6,14 +6,14 @@ import { PENTA, note, motif, compose } from './waltz.js';
 const verbs = {
   lamps: 'lit a street lamp', water: 'drew water from the well', hill: 'rode down the hill',
   smith: 'became the smith', hat: 'brought a hat for your snowman', sledpair: 'rode down the hill with you',
-  lesson: 'gave a skating lesson', stars: 'hung paper stars'
+  lesson: 'gave a skating lesson', stars: 'hung paper stars', candle: 'visited the bank for the lantern skate'
 };
 // Estimated time after the approach, including the climb and ride in the case of a hill.
-const work = { lamps: 1, water: 3.2, hill: 7, lesson: 9, stars: 3 };
+const work = { lamps: 1, water: 3.2, hill: 7, lesson: 9, stars: 3, candle: 1.7 };
 
 export function makeMemory({ clock, day, world, name, changed }) {
   let pines = [], score = null;
-  const past = {}, active = new Map();
+  const past = {}, active = new Map(), gifts = [];
 
   function plant(x) {
     if (score) return;
@@ -36,7 +36,9 @@ export function makeMemory({ clock, day, world, name, changed }) {
     const walk = o => Math.hypot(x - o.x, y - o.y) / (o.kid ? 10 : 9);
     const seconds = Math.max(walk(v), pupil ? walk(pupil) : 0) + work[kind];
     const start = clock(), due = start + Math.max(1, seconds + (past[kind]?.delay || 0));
-    active.set(v, { kind, v, place, start, seconds, due, pupil, focus: pupil ? { x, y } : place });
+    const a = { kind, v, place, start, seconds, due, pupil, focus: pupil ? { x, y } : place };
+    active.set(v, a);
+    return a;
   }
   function finish(v) {
     const a = active.get(v);
@@ -112,6 +114,15 @@ export function makeMemory({ clock, day, world, name, changed }) {
       if (kind === 'stars' && past.stars) past.stars.pattern = h.pattern;
     }
   }
-  return { plant, remember, begin, finish, cancel: v => active.delete(v), active, story, recall, past,
+  // Live threads only. A removed string or a new day closes the invitation.
+  function gift(a, hour) {
+    a.day = day(); a.evening = hour < 18.4;
+    gifts.push(a);
+    if (gifts.length > 6) gifts.shift();
+  }
+  function pending() {
+    return gifts.filter(a => a.day === day() && !a.place.dead);
+  }
+  return { plant, remember, begin, finish, gift, pending, cancel: v => active.delete(v), active, story, recall, past,
     get score() { return score; }, keep: () => ({ pines, past }), restore };
 }

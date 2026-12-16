@@ -108,14 +108,16 @@ export function overPath(W, anchors, distance = () => 0) {
 
 const number = n => Number.isSafeInteger(n) && n >= 0;
 const palette = n => number(n) && n >= 1 && n <= 6;
+const musicians = ids => Array.isArray(ids) && ids.length === 2 && ids.every(number) && ids[0] !== ids[1];
 export function readRibbon(s, makers, paper) {
   if (!s.ribbon) return;
-  if (palette(s.set) && Array.isArray(makers) && makers.length === 2 && makers.every(number)) s.makers = makers;
+  if (palette(s.set) && musicians(makers)) s.makers = makers;
   if (number(paper?.by) && number(paper.to) && number(paper.from) && palette(paper.set))
-    s.paper = { by: paper.by, from: paper.from, to: paper.to, set: paper.set };
+    s.paper = { by: paper.by, from: paper.from, to: paper.to, set: paper.set, song: musicians(paper.song) ? paper.song : undefined };
 }
 export function readPattern(me) {
   const p = me[9];
+  if (p?.song != null && !musicians(p.song)) delete p.song;
   if (p != null && !(me[1] && [p.day,p.from,p.a,p.b].every(number) && [p.x,p.y].every(Number.isFinite) &&
     palette(p.set) && (p.to == null || number(p.to)))) me[9] = null;
 }
@@ -125,7 +127,7 @@ export function readPattern(me) {
 export function noticeBow(v, s, day) {
   if (!v.kid || v.me[9] || !s.makers || s.makers.includes(v.who)) return;
   const from = s.paper?.by ?? s.makers[0];
-  v.me[9] = { from, day, set: s.paper?.set ?? s.set, a: s.a.seed, b: s.b.seed, x: s.mx, y: s.my };
+  v.me[9] = { from, day, song: s.paper?.song || s.makers, set: s.paper?.set ?? s.set, a: s.a.seed, b: s.b.seed, x: s.mx, y: s.my };
   return v.me[9];
 }
 

@@ -36,6 +36,10 @@ From the next day, `starGift` offers a trip to a different garland near a friend
 
 A job can set `other.asked = { off, doing, run }` on someone indoors; `life()` picks it up next. See `together`, `sledRide`, `knock`. With `now` set as well, someone out of doors drops what they were on the way to, provided their hands are empty (`sleighCall`); the dropped job's `finally` runs as usual.
 
+## The music friends keep
+
+On the first meeting each day from the second day together, the sorted pair of person numbers and the world seed give `friendTune` its three pitches. The music bus gives ordinary meetings at least fourteen seconds apart. A child copies the original pair along with the colours in `noticeBow`. The gift plays the same pitches on a softer voice and leaves the pair on the new stars for the next child. A requested waltz and skating lessons take priority at bar boundaries.
+
 ## A word
 
 Somebody touched says something. `folk.words(v)` gives the next turn of it (`{ turn, ask, say }`: hello, what they are about, which is their `doing` as a sentence or a line from `ABOUT`, something of the day or their calling, goodbye; a minute's silence starts it again), and `speak(e, text, secs, wait)` in `main.js` puts words over a head: a `.say` element on the page, kept in place each frame by `showSays` (by the camera from above, by `walk.project` in 3D) and cleared on going down or coming up (`hush`). From above a grown-up waves and says their half, and a child throws a snowball at the pointer, as ever (`v.lob`). Out walking it is `ask` over your head and `say` over theirs, they stand facing you (`v.chat`), and a child only throws now and then, at you (`W.walker()`). `passingBy` has somebody you walk close to say hello first, if `folk.mayStop` says they can spare a moment.
@@ -65,6 +69,12 @@ Someone on skis has `v.ski` set, which swaps the walking poses for the ski ones 
 The fox appears with six trees, deer with eight (`updateDeer`: always in by the same gate, so they wear a game trail), birds with every three grown pines. All but the birds find their way with `routeTo` and leave wear with `tread`/`addWear`.
 
 The herd learns which patches of the wood are quiet. Finishing a stop raises the value of that patch, being startled nearby lowers it, and a greeting is especially memorable. `grazeSpot` draws from trees that are still standing and away from the houses. Each patch covers 48 by 32 map pixels. The gate stays where it was. In Walk, a clear approach and a few seconds of stillness let one deer come closer. Familiar places shorten that pause. A greeting extends the stop only once.
+
+## Familiar visitors
+
+`wildlife.js` keeps up to four ties per animal or place and 64 in total. A positive encounter moves the score 45% of the way to 100 once a day. Two good days take it to 70. The highest score of 60 or more earns recognition. A scare costs a deer 60% of its score with that person. Each deer has a stable place in the returning herd. A calm second and a half within 72 pixels counts. A trusted deer can come out early on its own for a sleeping friend. The walker can still offer a mitten.
+
+Each table's flock remembers who delivered seed or bread. One bird may hop along behind the familiar person. A baker may leave crusts by the door after a shift. The fox learns only on reaching the crusts, and may check a familiar door while the baker is still inside. Chasing the hare or being called away interrupts the visit.
 
 ## Rare nights
 

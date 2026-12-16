@@ -73,6 +73,8 @@ Nothing you place stays as you placed it. Every item has a form and an age, and 
 - Some children take after the grown-ups at home. Some go their own way. A favourite takes a couple of days to emerge, and it can change. Ask them about it, or look for a family resemblance in the diary.
 - Two neighbours who keep meeting can become friends. Once Lights is open, look for one bringing a box and the other holding an end. A few days later you may find matching eaves, a tree trimmed in the same colours and a red bow over the path between them. Take the lights down and they'll leave them down.
 - A child on the way past may stop under a bow. Another day, look for two paper stars in those colours on a friend's street. Point at a bow to see who tied it, or tap a star to find out who made it and for whom.
+- Look for a pail by a well-used pond. Come back the next evening to see what froze overnight. If the lantern skate catches on, take a walk down to a clear stretch of bank. Press E or tap **Leave an ice lantern** to add your own light.
+- Sometimes a deer waits by one particular door before anyone is up. Look for the little bird that follows whoever puts out the seed, and the fox nosing round a familiar bakery.
 - A skater can teach a child a turn on the pond. Listen for three notes, then the child's answer an octave higher. Come back another day and you may see that child showing someone else the same turn.
 - When two children meet again, they remember their last snowball fight. Watch for the raised mitten and the little pause before a throw.
 - Unfinished work stays in the scene (logs still to carry, a half-laid fire), and whoever is free next takes it up.
@@ -110,6 +112,8 @@ Try planting pines across the clearing. Once you have played five notes, the vil
 
 Listen for a little hammer once someone becomes the smith, or the sleigh bell you dug out of the snow. The carollers and the fiddler learn the tune, and the village plays it again when the last snow of a show comes down. You can hear it any time under **Notes → Diary → Play waltz** with Music on.
 
+Friends have three notes of their own. Listen for them on bells when they meet. When a child folds stars in their colours, a softer voice plays the same notes. When the skaters come out by candlelight, the village waltz slows to 70 beats a minute.
+
 ## How the village learns
 
 The simulation runs in JavaScript in the browser. Each world keeps its own small tables of estimates in its save. There is no training service or model download.
@@ -120,6 +124,8 @@ The simulation runs in JavaScript in the browser. Each world keeps its own small
 | [Friends](src/neighbours.js) | Which neighbours each person enjoys seeing, weighted towards recent encounters | Encounters on different days, invitations and opportunities to decorate together |
 | [Snowball fights](src/folk.js) | How often quick throws and feints work for each child | The throws, dodges and result at landing |
 | [Deer](src/habits.js) | Which parts of the wood have been peaceful, across up to 32 patches | Trees to visit, encounters with the walker and things that startle the herd |
+| [Wildlife](src/wildlife.js) | Which person a deer, a flock or the fox has had good experiences with on different days | Calm encounters, seed deliveries, scares and crusts actually eaten |
+| [Camera](src/director.js) | The chance of framing a villager and their destination in time | Simulated camera paths for training, then the live view, approach and forecast |
 | [Watch](src/memory.js) | How much earlier or later each kind of outing finishes than predicted | Walking distance, an estimate of the time spent there and the camera rules |
 | [Music](src/waltz.js) | Which melodic intervals occur in the two written waltzes, and in what context | A phrase from the pines, harmony, rhythm and a seed for each village |
 
@@ -132,6 +138,10 @@ Run `node tools/habits.mjs model` or `node tools/waltz.mjs score` for the numeri
 In `npm run lab -- 4 7`, four villages live through seven days in a private Chrome profile. They start with two homes, a path and Lights unlocked. The villagers choose their own outings. The report shows when friendships form, when the first decorations appear and what each street looks like at the end.
 
 Try `npm run lab -- 2 8 lanes` for three homes along a longer road. Watch for a child carrying another street's colours home. The camera learns how long the errand takes. The pattern itself passes by observation, and each child can give one pair of stars.
+
+Run `npm run director` to reproduce the camera model locally. It trains on 12,000 simulated approaches and checks another 3,000. Watch uses its predictions to rank live outings. It can follow a child with a box, wait for their friend to discover the gift and return to the same stars after dark.
+
+`npm run lanterns` checks two evenings by the pond, a walk to the bank, the animals and their memories in a private Chrome profile.
 
 ## Layout
 

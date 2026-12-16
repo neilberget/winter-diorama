@@ -252,11 +252,12 @@ export function makeWonders(G) {
     }
     const k = hare, fox = G.fox();
     const spook = G.people().concat(G.dogs()).find(v => !v.hide && Math.hypot(v.x - k.x, v.y - k.y) < 30);
-    if (fox && !fox.chase && !k.flee && Math.hypot(fox.x - k.x, fox.y - k.y) < 78 && rand() < dt * 0.6) { fox.chase = k; k.flee = 9; G.moment('chase', k.x, k.y - 10, 'The fox has seen the hare.'); }
+    // Leave time to get back under cover between chases, and to eat if the baker has left a crust.
+    if (fox && !fox.chase && !fox.bakery && !(G.clock() < fox.restUntil) && !k.flee && Math.hypot(fox.x - k.x, fox.y - k.y) < 78 && rand() < dt * 0.6) { fox.chase = k; k.flee = 9; G.moment('chase', k.x, k.y - 10, 'The fox has seen the hare.'); }
     if (spook && !k.flee) { k.flee = 3; k.from = spook; }
     if (k.flee > 0) {
       k.flee -= dt;
-      if (k.flee <= 0) { k.flee = 0; k.wait = 2; if (fox && fox.chase === k) { fox.chase = null; } k.from = null; }
+      if (k.flee <= 0) { k.flee = 0; k.wait = 2; if (fox && fox.chase === k) { fox.chase = null; fox.restUntil = G.clock()+28; } k.from = null; }
     }
     const run = k.flee > 0;
     if (k.p >= 1) {                                       // between bounds

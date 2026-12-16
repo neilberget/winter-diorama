@@ -2,6 +2,7 @@
 
 Part of the working notes for this project; `CLAUDE.md` at the top of the repository is the index. A section named in quotes may be in another file of `docs/dev/`: the table in `CLAUDE.md` says which.
 
+- `diorama.candles()` lists ice cups with owner, position, colour and stage. `send('candle')` asks an eligible villager to start the next job. `music()` reports the skating cue, bar, tempo and friendship phrases. `wildlife()` shows ties, crumbs, the fox's target, following birds and doorstep visits. The gift shot in `memory().shot` can pass through approach, recipient, discovery and night.
 - `window.diorama.friends()` lists the people in each pair by number and name, the days met and current score, and any shared decorating progress. `send('decorate')` invites an eligible pair to do the next job and returns the name of the one who asked, or null.
 - `window.diorama.ribbons()` gives the children's patterns and all existing bows, their makers, any stars and who is working on them. `send('stars')` asks an eligible child to make a gift. It needs a pattern from a previous day, a friend and another suitable garland.
 - `window.diorama.habits()` reports people's tastes, favourites, snowball records and completed skating lessons, the herd's remembered grazing places and each deer's position and state. `mitten` means it has come close enough to greet the walker.

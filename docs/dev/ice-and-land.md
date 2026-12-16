@@ -17,6 +17,12 @@ Saved as `ice` beside `items`: runs of cells (a start and a length). A save with
 
 Who goes by the shape: routing (`blockG` 2, set in `changed()`), `bankOf`, `poke` and the crack a touch makes, `canPlace` (nothing is put down on ice, and a round pond not on top of anything), the skaters (`steer` and `skate` in `folk.js`: a heading, turned each frame toward going round at the `ring` depth, away from others and off a bank ahead; one skater for every 130 cells), hockey (`span`; `iceSync` makes a hockey pond with no room a rink again, and `rink` to `hockey` in `life.js` asks `w.rink`), fishing (`hole`), the sauna's site, the night's reflections (`sky.drawIce`, over the box and faded by depth), the pike (a pond 14 deep) and the snowmen's dance (27), and Watch's rules for what hides what (`flatOf` in `kiosk.js`).
 
+## The lantern skate
+
+`ice-lights.js` tries eighteen places round the real bank and keeps clear of the bench, buildings, neighbours and water. On a pond of 260 cells or more, a child may try a pail after three completed skates if the approach has a path or enough foot traffic. After nine, skating alone is enough. The child's curiosity comes from the world, pond and person numbers. The first pail freezes overnight. A villager must actually reach it to kindle it the following evening. Friends favour bringing their own lights. The cups come alight between 16.3 and 21 hours unless a storm blows in.
+
+`iceSync` checks both the snow anchor and the reflection point. Repainting the bank can take a cup away. Lanterns share the existing light pools. The overhead streaks are clipped to the ice. A real skater on a lit pond cues the slower village tune, which plays to the end of a four-bar phrase.
+
 ## The lie of the land
 
 In `src/land.js`, handed `{ WW, WH, CELL, level }` by `main.js` (`level` is the box of the starting plots). `land.shape(worldN, landKind)` makes it, once the world's number is known: in `load()`, before anything that asks about slopes (what is buried, for one), or at start-up for a new world. `landKind` is which shape of land the world has, saved as `land`: `SHAPE` (1) for a world begun now, and 0 for a save with none, which is every world from before and is flat: then `land.on` is false and everything below gives nothing, so such a world plays exactly as it did.

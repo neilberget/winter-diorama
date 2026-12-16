@@ -245,6 +245,8 @@ export function makeWalker(G, { DZ, ground, recs }) {
     if (me.tow && high(me.x, me.y) > 2.5) return { label: 'Sled down', act: push };
     const child = play.replyTo();
     if (child) return { label: 'Throw one back', act: () => throwBack(child) };
+    const lantern = !play.carry && !me.tow && G.candles.offer(me);
+    if (lantern) return lantern;
     const target = play.nearby();
     if (target) return { label: target.label, target };
     if (deep()) return { label: 'Shovel', act: scoop };
@@ -353,6 +355,7 @@ export function makeWalker(G, { DZ, ground, recs }) {
       if (ride) return 'A and D to steer.';
       if (play.resting) return '';
       if (play.carry === 'wood') return 'Carry the log to a fire ring.';
+      if (me.held === 'lantern' && G.candles.carrying(me)) return 'Find a clear stretch of bank to leave your light.';
       if (ball) return ripe() ? (pile ? 'Big enough. Roll it up to the rest.' : 'Big enough. E to stand it here.') : 'Roll it about in open snow until it is big enough.';
       if (lostHere()) return 'Somebody is out looking for ' + lostHere().v.name + '. E to say so.';
       if (me.tow) return high(me.x, me.y) > 2.5 ? 'E to sled down.' : 'There is a sled on the rope behind you. Pull it up the hill.';
@@ -432,7 +435,7 @@ export function makeWalker(G, { DZ, ground, recs }) {
       if (ball) { roll(dt); me.prop = ball; }
       if (play.skating) me.pose = 'skate';
       else if (me.pose === 'skate') api.turn(face.x,face.y);
-      me.held = play.carry || (shovel > now ? 'shovel' : !me.kid && G.light().night > 0.3 ? 'lantern' : null);
+      me.held = play.carry || (shovel > now ? 'shovel' : (!me.kid && G.light().night > .3 || !ball && !me.tow && G.candles.carrying(me)) ? 'lantern' : null);
       draw();
       me.z = 0;
     }

@@ -33,6 +33,8 @@
     "habits": "node tools/habits.mjs",
     "lessons": "node tools/lessons.mjs",
     "friends": "node tools/friends.mjs",
+    "director": "node tools/director.mjs",
+    "lanterns": "node tools/lanterns.mjs",
     "stars": "node tools/friends.mjs stars",
     "lab": "node tools/friends.mjs lab",
     "bydark": "node tools/bydark.mjs",

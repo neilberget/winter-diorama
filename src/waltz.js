@@ -37,6 +37,13 @@ export const TUNE2 = [
 ];
 // D major pentatonic: placing things plays one of these, low on the left of the field and high on the right
 export const PENTA = [62, 64, 66, 69, 71, 74, 76, 78, 81, 83];
+// The tune belongs to the two people, whichever one came up to the other.
+export function friendTune(world, a, b) {
+  const pick = rng(world ^ Math.imul(Math.min(a,b)+1, 7919) ^ Math.imul(Math.max(a,b)+1, 3943));
+  const i = 1 + Math.floor(5 * pick()), j = i + 1 + Math.floor(3 * pick());
+  const notes = [PENTA[i], PENTA[j], PENTA[i + (pick() < .5 ? -1 : 0)]];
+  return pick() < .5 ? notes : notes.reverse();
+}
 export const note = x => PENTA[Math.max(0, Math.min(9, Math.floor(x * 10)))];
 
 // Learn the two waltzes' intervals once. Give a transition more weight where the beat,

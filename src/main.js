@@ -6,6 +6,8 @@ import { FOXI, BIRD, TIT, hillD, onHill, hillAt, hillTorch, HILL_TORCH, pondR, s
 import { STYLES, STYLE_NAMES, LIGHT_SETS, LIGHT_NAMES, SAIL_N, SAIL_R, sails, panes, openDoor } from './cabins.js';
 import { WORKS, workForm, BELL, BARN_LAMP, STALLS, BENCHES, FORGE, stall, bench } from './works.js';
 import { makeFolk, FIRE_LOAD } from './folk.js';
+import { wildlife } from './wildlife.js';
+import { iceLights, wax } from './ice-lights.js';
 import { friendships, readRibbon } from './neighbours.js';
 import { LIFE, MOMENTS, FINDS, FORM_COUNT, SHOPS } from './life.js';
 import { Snd } from './audio.js';
@@ -153,6 +155,7 @@ let people = [], dogs = [], falling = [], marks = [], lifeT = 2;
 const LIFE_SPEED = location.hash === '#fast' ? 20 : 1;    // #fast runs every lifecycle twenty times quicker, for exploring
 
 let birds = [], fox = null, foxT = 3, birdT = 2;
+const trust = wildlife(() => sky.day, () => { dirty = true; });
 const wood = grazing(() => { dirty = true; });
 let herd = [], herdT = 12, sparks = [], notes = [], splats = [];
 const PRINT_LIFE = 45;
@@ -880,6 +883,7 @@ function iceSync() {
   const { made } = ice.sync();
   for (const p of items) if (p.type === 'pond' && p.form === 'hockey' && !p.ice.span) { p.form = 'rink'; p.age = 0; p.puck = null; applyLook(p); }      // no room for the goals any more
   changed();
+  candles.sync();
   return made;
 }
 function newPond(p) {
@@ -970,6 +974,7 @@ function pick(x, y) {
 function removeItem(it) {
   if (it.type === 'pond') { ice.clear(it); Snd.remove(pan(it.x)); iceSync(); return; }      // a pond goes with its ice
   it.dead = true;
+  trust.remove(it);
   items.splice(items.indexOf(it), 1);
   if (it.type === 'cabin') folk.leave(it);
   burst(it.x, it.y, it.flat ? 0 : 8);
@@ -1386,7 +1391,7 @@ function save() {
   if (closing) return false;                               // a show starting over: its scene is gone, and must stay gone
   try {
     localStorage.setItem(Worlds.key, JSON.stringify({
-      memory: memory.keep(), grazing: wood.keep(), friends: friends.keep(),
+      memory: memory.keep(), grazing: wood.keep(), wildlife: trust.keep(), friends: friends.keep(), candles: candles.keep(),
       v: 1, flakes, best, seedN, housed, time, seen, world: worldN, land: landKind || undefined, plan: planKind || undefined, shown: Math.round(showFor) || undefined, sky: sky.keep(), wonders: wonders.keep(), sleigh: sleigh.keep(), unlocked: [...unlocked], claimed: [...claimed], posted, granted: [...granted], sent, diary, put: put.d === sky.day ? put : undefined, mid: { day: mid.day, done: mid.done, last: mid.last || undefined, spent: mid.spent || undefined },
       // (a cabin adds which design it is and who lives there; a tree its kind, if one was chosen; anything, the lights strung on it, and when, while they are news)
       items: items.map(i => [i.type, i.x, i.y, i.seed, i.form, Math.round(i.age), i.uses, ...(i.type === 'cabin' ? [{ style: i.style, folk: i.folk, toys: i.toys, lights: i.lights || undefined, hung: i.hung }] : i.style !== undefined || i.lights ? [{ style: i.style, lights: i.lights || undefined, hung: i.hung }] : [])]), found: [...found],
@@ -1424,7 +1429,9 @@ function load() {
       if (type === 'cabin' && it.folk) for (const [who] of it.folk) housed = Math.max(housed, who + 1);
       got.push(it);
     } else got.push(null);
-    friends.restore(d.friends, new Set(got.flatMap(i => i?.folk?.map(m => m[0]) || [])));
+    const residents = new Set(got.flatMap(i => i?.folk?.map(m => m[0]) || []));
+    friends.restore(d.friends, residents);
+    trust.restore(d.wildlife, residents, got);
     if (Array.isArray(d.bare)) for (const k of d.bare) if (Number.isInteger(k) && got[k]) got[k].bare = true;
     if (Array.isArray(d.bareSpans)) for (const pair of d.bareSpans) {
       if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(i => Number.isInteger(i) && got[i])) continue;
@@ -1448,6 +1455,7 @@ function load() {
     if (d.world) worldN = d.world;
     wood.restore(d.grazing);
     memory.restore(d.memory, items.filter(it => it.type === 'pine').map(it => (it.x - 4 * CW) / (2 * CW)));
+    candles.restore(d.candles, items);
     landKind = d.land | 0;                                 // (a scene from before the land had a shape is flat, as it was)
     planKind = d.plan | 0;                                 // (and one from before ways wound is built toward the ladder it was begun under)
     land.shape(worldN, landKind);                          // (before anything that asks where the ground is level: what is buried, for one)
@@ -1550,7 +1558,19 @@ function bankOf(p, x, y, out) {
   return { x: p.x + Math.cos(th) * rx * rr, y: p.y + Math.sin(th) * ry * rr };
 }
 function addMark(kind, x, y) { marks.push({ kind, x: Math.round(x), y: Math.round(y), age: 0 }); if (marks.length > 24) marks.shift(); }
+const candles = iceLights({
+  ice, owned, blocked, onPath, wearAt, items: () => items, ponds: () => ponds, world: () => worldN,
+  clock: () => clock, hour: () => time, day: () => sky.day, storm: () => sky.storm,
+  touched() { dirty = true; },
+  gift(b) { Snd.bead(pan(b.x), 4); jot(7, 'You left an ice lantern for the skaters.'); say('A light of your own on the bank.'); }
+});
 const folk = makeFolk({
+  candles, wild:trust,
+  scraps(w,v) {
+    if (hash2(w.seed,worldN+v.who) < .22) return;
+    const x = w.x + w.stand[0], y = w.y + 7;
+    if (owned(x,y) && !blocked(x,y) && !ice.at(x,y)) w.scraps = {x,y,at:clock,day:sky.day,who:v.who};
+  },
   memory, friends, hook, canLight, wearAt, unstrung, strings: () => strings, lightsOpen: () => unlocked.has('lights'),
   decorate({ ends: [a,b], set }, v, o) { return b ? !hang(a, b, set, [v.who, o.who]) : lightUp(a, set, true); },
   trim(s) { s.key = ''; changed(); dirty = true; Snd.bead(pan(s.mx), s.paper.set - 1); },
@@ -2052,8 +2072,22 @@ function showMid() {
 const personAt = (x, y) => people.find(v => !v.hide && Math.abs(v.x - x) <= 5 && y >= v.y - 12 && y <= v.y + 2) || null;
 
 /* ---------- the fox: turns up once there are six trees, leaves if the cover goes ---------- */
+function fresh(w) { return !w.dead && w.scraps?.day === sky.day; }
 function foxGoal() {
-  fox.hops = 0; fox.route = null;
+  fox.hops = 0; fox.route = null; fox.bakery = null;
+  // Try a new doorstep by chance. A familiar oven draws the fox back
+  // even before the baker finishes, once each morning.
+  const bakeries = works.filter(w => w.type === 'bakery');
+  const favourite = w => trust.favourite('bakery',w.seed);
+  const known = bakeries.find(w => favourite(w) && fresh(w) && w.scraps.who===favourite(w).who);
+  const bakery = known || bakeries.find(w => fresh(w) && (clock-w.scraps.at>24 || rand()<.52)) ||
+    bakeries.find(w => w.checked !== sky.day && w.keeper && favourite(w)?.who === w.keeper.who);
+  if (bakery) {
+    fox.bakery = bakery; fox.nap = false;
+    fox.tx = bakery.x + bakery.stand[0]; fox.ty = bakery.y + 7;
+    bakery.checked = sky.day;
+    return;
+  }
   const den = items.find(i => i.type === 'rock' && i.form === 'den');
   fox.nap = !!den && rand() < 0.3;                       // now and then it goes home for a nap
   if (fox.nap) { fox.tx = den.x + 4; fox.ty = den.y + 2; return; }
@@ -2074,7 +2108,7 @@ function updateFox(dt) {
     }
     return;
   }
-  if (fox.chase) { fox.tx = fox.chase.x; fox.ty = fox.chase.y; fox.route = null; fox.hops = 0; fox.pause = Math.min(fox.pause, 0); fox.nap = false; }
+  if (fox.chase) { fox.bakery = null; fox.tx = fox.chase.x; fox.ty = fox.chase.y; fox.route = null; fox.hops = 0; fox.pause = Math.min(fox.pause, 0); fox.nap = false; }
   if (!want && !fox.leaving) { fox.leaving = true; fox.tx = fox.x < (bb.x0 + bb.x1) / 2 ? bb.x0 - 150 : bb.x1 + 150; fox.ty = fox.y; fox.pause = Math.min(fox.pause, 0.4); }
   else if (want && fox.leaving) { fox.leaving = false; foxGoal(); }
   if (fox.p < 1) {
@@ -2090,7 +2124,14 @@ function updateFox(dt) {
   if (fox.chase && d < 14) return;                       // never quite
   if (d < 2 || fox.hops > 220 || (d < 7 && blocked(fox.tx, fox.ty))) {
     if (fox.leaving) { fox = null; foxT = 6; return; }
-    const napped = fox.nap;
+    const napped = fox.nap, w = fox.bakery;
+    if (w && fresh(w) && d < 2 && Math.hypot(w.scraps.x-fox.x,w.scraps.y-fox.y)<2) {
+      const {who} = w.scraps;
+      const learnt = trust.remember('bakery',w.seed,who);
+      if (learnt?.score >= 60) jot(6,'The fox came back for ' + NAMES[who % NAMES.length] + '’s crusts.','crusts');
+      w.scraps = null;
+      burst(fox.x,fox.y-2,3,[217,163,79]);
+    }
     if (d < 2) earn(napped ? 2 : 1, fox.x, fox.y - 9, 'fox');
     foxGoal(); fox.pause = napped ? 8 + rand() * 6 : 2 + rand() * 4;                // stops to listen
     return;
@@ -2136,7 +2177,7 @@ function approach(d, me, dt) {
   d.dir = dx < 0 ? -1 : 1;
   d.facing = -Math.atan2(2 * dy, dx);
   d.img = deer(d.stag, 'up', d.dir);
-  if (d.look.time < 3 - wood.value(d.goal.t) * .018) return true;
+  if (d.look.time < 3 - (d.goal.t ? wood.value(d.goal.t) * .018 : 0)) return true;
   if (!d.curious) {
     d.curious = true;
     if (!d.stayed) { d.stayed = true; d.wait = Math.max(d.wait, 11); }
@@ -2158,24 +2199,67 @@ function flee(d) {
   d.run = true; d.route = null; d.wait = 0; d.goal = d.gate; d.stops = 0;
   d.mitten = d.curious = false; d.facing = null;
 }
+let dawnVisit = -1;
+function dawnDoor() {
+  if (time >= 7 || sky.storm > .5 || dawnVisit === sky.day) return;
+  for (const id of [0,1,2]) {
+    const tie = trust.favourite('deer',id);
+    const friend = tie && people.find(v => v.who === tie.who && v.hide && folk.asleep(v));
+    if (!friend) continue;
+    const door = folk.doorOf(friend.c);
+    for (const dx of [18,-18,24,-24]) {
+      const x = door.x+dx, y = door.y+6;
+      if (owned(x,y) && !blocked(x,y) && !ice.at(x,y)) return {x,y,friend,id};
+    }
+  }
+}
+function recognise(d,dt) {
+  const familiar = trust.favourite('deer',d.id)?.who;
+  let nearest, gap = 72;
+  for (const v of people) if (!v.hide) {
+    const dist = Math.hypot(v.x-d.x,v.y-d.y);
+    // A doe leaving the doorstep can cross its friend's path of its own accord.
+    if (dist < (v.who === familiar ? 5 : 30) && !(v.who === d.visiting && !v.foe && !v.sled)) {
+      trust.remember('deer',d.id,v.who,false);
+      return true;
+    }
+    if (dist < gap && !v.foe && !v.ice && !v.sled) { nearest = v; gap = dist; }
+  }
+  if (dogs.some(v=> !v.hide && Math.hypot(v.x-d.x,v.y-d.y)<30)) return true;
+  if (d.near !== nearest) { d.near = nearest; d.calm = 0; }
+  if (nearest && d.calm < 1.5 && (d.calm+=dt) >= 1.5) {
+    const t = trust.remember('deer',d.id,nearest.who);
+    if (t?.score >= 60 && familiar !== nearest.who)
+      jot(6,'The ' + (d.stag ? 'stag' : 'doe') + ' knows ' + nearest.name + '’s step now.','deer-friend');
+  }
+}
 function updateDeer(dt) {
   if (!herd.length) {
     herdT -= dt;
     if (herdT > 0) return;
-    herdT = 20;
+    herdT = time < 7 ? 2 : 20;
+    const door = trees.length >= 8 && dawnDoor();
     const right = (time > 6.3 && time < 10) || (time > 15 && time < 18.6);
-    if (trees.length < 8 || !right) return;
-    const gate = deerGate(), n = 1 + Math.floor(rand() * 2.4), first = grazeSpot(gate);
+    if (trees.length < 8 || (!right && !door)) return;
+    const gate = deerGate(), n = door ? 1 : 1 + Math.floor(rand() * 2.4), first = door || grazeSpot(gate);
     if (!first) return;
+    if (door) {
+      dawnVisit = sky.day;
+      // On a big map come out of the nearest cover while it is still dark.
+      const distance = o => Math.hypot(o.x-door.x,o.y-door.y);
+      const tree = trees.filter(t=>distance(t)>65 && distance(t)<210).sort((a,b)=>distance(a)-distance(b))[0];
+      if (tree && distance(gate)>220) { gate.x = tree.x; gate.y = tree.y+4; }
+    }
     for (let k = 0; k < n; k++) herd.push({ x: gate.x + (k ? (gate.x < WW / 2 ? -1 : 1) * 14 * k : 0), y: gate.y + k * 5, z: 0, imgF: null, small: true, sh: true, box: null, born: -9, ax: 8, ay: 14, dir: 1,
-      stag: k === 1 || (n === 1 && rand() < 0.4), gate, lag: k * 2.2, stops: 2 + Math.floor(rand() * 2), goal: { x: first.x + k * 12, y: first.y + (k % 2) * 6, t: first.t }, route: null, wait: 0, run: false, img: deer(false, 'up', 1) });
+      id: door?.id ?? k, visiting: door?.friend.who, stag: (door?.id ?? k) === 1, gate, lag: k * 2.2, stops: 2 + Math.floor(rand() * 2), goal: door || { x: first.x + k * 12, y: first.y + (k % 2) * 6, t: first.t }, route: null, wait: 0, run: false, img: deer(false, 'up', 1) });
     moment('deer', bb.x0 + 20, gate.y, 'Deer, at the edge of the trees.');
     return;
   }
   const me = walkerNow();
   for (const d of herd) {
     if (d.lag > 0) { d.lag -= dt; continue; }
-    const scare = !d.run && people.concat(dogs).find(v => !v.hide && Math.hypot(v.x - d.x, v.y - d.y) < 30);
+    const scare = !d.run && recognise(d,dt);
+    if (d.goal.friend?.c.dead) flee(d);
     if (scare || (!d.run && me && Math.hypot(d.x - me.x, 2 * (d.y - me.y)) < 7)) {
       for (const o of herd) if (Math.hypot(o.x - d.x, o.y - d.y) < 90) flee(o);
       moment('startle', d.x, d.y - 14, 'Off they go.');
@@ -2185,11 +2269,23 @@ function updateDeer(dt) {
       const up = Math.sin(clock * 0.8 + d.gate.y + d.x) > 0.55;
       d.img = deer(d.stag, up ? 'up' : 'graze', d.dir);
       d.mitten = false; d.facing = null;
+      const pal = d.goal.friend;
+      if (pal) {
+        const x = pal.hide ? pal.c.x : pal.x, y = pal.hide ? pal.c.y : pal.y;
+        d.dir = x < d.x ? -1 : 1;
+        d.facing = -Math.atan2(2*(y-d.y),x-d.x);
+        d.img = deer(d.stag,'up',d.dir);
+        if (!pal.hide && !d.welcomed && Math.hypot(x-d.x,y-d.y)<36) {
+          d.welcomed = true;
+          speak(pal,'Morning, you.',2.5);
+          d.wait = 5;
+        }
+      }
       if (!(me && d.wait > 0 && !herd.some(o => o !== d && o.curious) && approach(d, me, dt))) {
         d.look = null; d.curious = false; d.sniff = 0;
       }
       if (d.wait <= 0) {
-        if (!d.greeted) wood.record(d.goal.t, .65);
+        if (!d.greeted && d.goal.t) wood.record(d.goal.t, .65);
         d.stayed = d.greeted = false;
         const next = --d.stops > 0 && grazeSpot(d.gate, d.goal.t);
         d.goal = next ? { x: next.x + rand() * 8, y: next.y + rand() * 4, t: next.t } : d.gate;
@@ -2198,7 +2294,7 @@ function updateDeer(dt) {
       continue;
     }
     if (!d.route) d.route = routeTo(d, d.goal.x, d.goal.y);
-    const ox = d.x, oy = d.y, [px, py] = d.route[0], l = Math.hypot(px - d.x, py - d.y), sp = (d.run ? 42 : 9) * dt;
+    const ox = d.x, oy = d.y, [px, py] = d.route[0], l = Math.hypot(px - d.x, py - d.y), sp = (d.run ? 42 : d.goal.friend ? 18 : 9) * dt;
     if (l <= sp) { d.x = px; d.y = py; d.route.shift(); } else { d.x += (px - d.x) / l * sp; d.y += (py - d.y) / l * sp; }
     if (Math.abs(px - ox) > 0.5) d.dir = px < ox ? -1 : 1;
     tread(d, ox, oy, 0.6);
@@ -2206,7 +2302,11 @@ function updateDeer(dt) {
     d.img = deer(d.stag, Math.floor(clock * (d.run ? 8 : 4)) % 2 ? 'step' : 'up', d.dir);
     if (!d.route.length) {
       if (d.goal === d.gate) d.gone = true;
-      else { d.wait = 8 + rand() * 9; earn(1, d.x, d.y - 14, 'deer'); }
+      else if (d.goal.friend) {
+        const pal = d.goal.friend;
+        d.wait = 24;
+        if (pal.hide) jot(7,'A ' + (d.stag ? 'stag' : 'doe') + ' waited outside ' + pal.name + '’s door.','dawn-door');
+      } else { d.wait = 8 + rand() * 9; earn(1, d.x, d.y - 14, 'deer'); }
     }
   }
   if (herd.some(d => d.gone)) { herd = herd.filter(d => !d.gone); if (!herd.length) herdT = 45 + rand() * 60; }
@@ -2278,6 +2378,16 @@ const tableOpen = f => (f.form === 'stocked' || f.form === 'busy') && !f.dead;
 function titSpot(f, b, up) {
   const taken = (x, y) => tits.some(o => o !== b && !o.exit && Math.abs(o.tx - x) < 3 && Math.abs(o.ty - y) < 2), r = rand();
   if (!up && clock > (f.shy || 0)) {
+    const keeper = trust.favourite('feeder',f.seed);
+    if (keeper && !tits.some(o=>o!==b && !o.exit && o.f===f && o.s.following)) {
+      const pal = people.find(v=>v.who===keeper.who && !v.hide && v.walking && !v.ice && !v.sled);
+      if (pal && Math.hypot(pal.x-f.x,pal.y-f.y)<65) {
+        const x = pal.x-7*pal.dir, y = pal.y+2;
+        if (!blocked(x,y) && !ice.at(x,y) && owned(x,y) && !taken(x,y) &&
+            !cats.concat(dogs).some(c=>!c.hide && Math.hypot(c.x-x,c.y-y)<16))
+          return {x,y,on:f,peck:true,following:pal};
+      }
+    }
     if (r < 0.5) for (const [dx, dy] of f.roost) if (!taken(f.x + dx, f.y + dy)) return { x: f.x + dx, y: f.y + dy, on: f, peck: true };
     if (r < 0.72) { const x = f.x + Math.round((rand() - 0.5) * 18), y = f.y + 2 + Math.round(rand() * 3); if (!taken(x, y) && Math.abs(x - f.x) > 1) return { x, y, on: f, peck: true }; }
   }
@@ -2314,7 +2424,7 @@ function updateTits(dt, t) {
   }
   for (const f of open) {
     if (clock < (f.shy || 0) - 1) continue;
-    const puss = cats.find(c => !c.hide && Math.hypot(c.x - f.x, c.y - f.y) < 15), who = puss || people.find(v => !v.hide && Math.hypot(v.x - f.x, v.y - f.y) < 10) || dogs.find(d => !d.hide && Math.hypot(d.x - f.x, d.y - f.y) < 14);
+    const puss = cats.find(c => !c.hide && Math.hypot(c.x - f.x, c.y - f.y) < 15), who = puss || people.find(v => !v.hide && Math.hypot(v.x - f.x, v.y - f.y) < 10 && trust.favourite('feeder',f.seed)?.who!==v.who) || dogs.find(d => !d.hide && Math.hypot(d.x - f.x, d.y - f.y) < 14);
     if (who && scatter(f, 3) && puss) moment('stalk', f.x, f.y - 14, 'The cat is under the bird table. The birds have noticed.');
   }
   for (const b of tits) {
@@ -2325,7 +2435,11 @@ function updateTits(dt, t) {
       b.img = Math.floor(t * 14) % 2 ? TIT.up : TIT.down;
       if (b.p < 1) continue;
       if (b.exit) { b.gone = true; continue; }
-      b.pause = (b.s.peck ? 1 : 2.2) + rand() * 3;
+      b.pause = b.s.following ? .45 : (b.s.peck ? 1 : 2.2) + rand() * 3;
+      if (b.s.following && !b.s.following.hide && b.f.followDay!==sky.day) {
+        b.f.followDay = sky.day;
+        jot(5,'A little bird hopped after ' + b.s.following.name + ' in the snow.','following');
+      }
       if (b.s.on === b.f) { moment('tits', b.f.x, b.f.y - 16, 'Small birds have found the bird table.'); b.f.idle = 0; if (clock >= titPay) { titPay = clock + 60 + rand() * 40; earn(1, b.x, b.y - 8, 'birds'); } }
     } else if (b.f.dead || !tableOpen(b.f) || (b.s.on.dead || b.s.on.fall)) {
       const f = open[Math.floor(rand() * open.length)];
@@ -2393,6 +2507,8 @@ function update(dt) {
   if (sky.star && sky.star.t < 0.1) { const p = ponds.find(p => p.form !== 'drifted' && p.x > camX && p.x < camX + LW && p.y > camY && p.y < camY + LH); if (p) moment('star', p.x, p.y - 10, 'Something fell, in the ice.'); }
   sleigh.update(dt);                                     // before the people, so that passengers sit where it is now
   folk.update(dt);
+  candles.update();
+  Snd.skating(candles.all().some(l => l.stage === 'lit') && people.some(v => v.ice && v.at?.candles && candles.active(v.at)));
   stock.update(dt);
   updateFox(dt);
   wonders.update(dt);
@@ -2507,6 +2623,10 @@ const RINGS = 6;
 let lightsNow = [];                                      // LIGHTS, plus the ones that move or go on and off: windows, fires, hand lanterns
 function gatherLights(t) {
   lightsNow = LIGHTS.slice();
+  for (const l of candles.all()) if (l.stage === 'lit') {
+    const c = rgbOf(wax[l.hue]).map(n => n * (.66 + .04*Math.sin(t*5+l.x)));
+    lightsNow.push({x:l.x,y:l.y,rx:25,ry:13,up:5,c});
+  }
   for (const c of cabins) if (c.win) c.panes.forEach(([x, y, w, h], i) => {
     const k = c.win[i].k;
     if (k < 0.05 || c.y - 66 + y + h < c.y - 16) return;  // upstairs windows do not reach the snow
@@ -2518,6 +2638,8 @@ function gatherLights(t) {
     if (it.form === 'lit') lightsNow.push({ x: it.x, y: it.y - 1, rx: 74 + 2 * Math.sin(t * 8), ry: 37 + Math.sin(t * 8), c: [215 * f, 120 * f, 14 * f], n: 11 });
     else if (it.form === 'embers') lightsNow.push({ x: it.x, y: it.y - 1, rx: 26, ry: 13, c: [120 * f, 44 * f, 8] });
   }
+  const me = walkerNow();
+  if (me?.held === 'lantern') lightsNow.push({carrier:me,x:me.x+me.dir*4,y:me.y,rx:19,ry:10,c:[126,85,31]});
   for (const v of people) if (!v.hide && (v.held === 'lantern' || v.held === 'pole')) lightsNow.push({ carrier: v, x: v.x + v.dir * 4, y: v.y, rx: 22, ry: 11, c: v.ringed ? [36, 24, 7] : [140, 90, 26] });      // (a crowd of them round the midwinter tree would bleach the snow)
   for (const m of snowmen) if (m.form === 'watchman' && !m.away) lightsNow.push({ x: m.x + 5, y: m.y + 1, rx: 22, ry: 11, c: [128, 86, 26] });      // the lantern he was given
   for (const w of works) if (w.type === 'smithy' && w.form === 'built') { const k = 0.3 + 0.7 * (w.lit || 0); lightsNow.push({ x: w.x - w.ax + FORGE[0], y: w.y + 5, rx: 26, ry: 13, c: [170 * k, 84 * k, 18 * k] }); }      // the forge: banked low, until the smith comes in
@@ -2684,6 +2806,11 @@ function render() {
   const vis = e => e.x > x0 && e.x < x1 && e.y > y0 && e.y < y1;
   const list = [];
   for (const it of items) if (!it.flat && !it.away && vis(it)) list.push(it);
+  for (const l of candles.all()) if (vis(l)) list.push(l);
+  for (const w of works) if (fresh(w)) {
+    const {x,y} = w.scraps;
+    R(ctx,x-3,y,3,2,'#ae6235'); R(ctx,x+2,y-1,2,1,'#b7743d'); R(ctx,x,y+2,1,1,'#cb9253');
+  }
   for (const s of strings) if (s.x < x1 && s.x + s.img.width > x0 && s.y > y0 && s.y - s.ay < y1) list.push(s);
   for (const e of wonders.entities()) if (vis(e)) list.push(e);
   for (const e of sleigh.entities()) if (vis(e)) list.push(e);
@@ -2788,6 +2915,16 @@ function render() {
     }
   }
 
+  // Broken streaks of candlelight, clipped to the ice on this side of each bank.
+  for (const l of candles.all()) if (l.stage === 'lit' && vis(l)) {
+    for (let i=0; i<12; i++) {
+      const x=Math.round(l.ix+(l.ix-l.x)*i*.12+Math.sin(i*5+t*2)), y=Math.round(l.iy+(l.iy-l.y)*i*.18);
+      if (!ice.at(x,y)) continue;
+      ctx.globalAlpha=(1-i/12)*.42;
+      R(ctx,x-2,y,i%2 ? 3 : 5,1,wax[l.hue]);
+    }
+    ctx.globalAlpha=1;
+  }
   // everything standing on the snow, back to front
   for (const e of list) {
     let col = lit;
@@ -3158,7 +3295,7 @@ function hello(v) {
 }
 function patDog(d) { Snd.bark(pan(d.x)); d.zoom = 2.2; d.za = 0; d.zx = d.x - 14; d.zy = d.y; return true; }
 function patCat(k) { k.state = k.state === 'pile' ? 'pile' : 'bolt'; k.dir = -k.dir; Snd.boop(pan(k.x)); return true; }
-function callFox(x, y) { fox.pause = 1.2; fox.img = FOXI[x < fox.x ? 1 : 0]; const a = Math.atan2(fox.y - y, fox.x - x) || 1; fox.route = null; fox.tx = clamp(fox.x + Math.cos(a) * 70, 6, WW - 6); fox.ty = clamp(fox.y + Math.sin(a) * 30, 12, WH - 4); fox.nap = false; return true; }
+function callFox(x, y) { fox.bakery = null; fox.pause = 1.2; fox.img = FOXI[x < fox.x ? 1 : 0]; const a = Math.atan2(fox.y - y, fox.x - x) || 1; fox.route = null; fox.tx = clamp(fox.x + Math.cos(a) * 70, 6, WW - 6); fox.ty = clamp(fox.y + Math.sin(a) * 30, 12, WH - 4); fox.nap = false; return true; }
 function startDeer() { for (const o of herd) flee(o); return true; }
 function shoo(b) { const p = freePerch(b.at); fly(b, p, p ? null : away(b)); return true; }
 function shooTit(tit) { if (tit.s.on === tit.f) scatter(tit.f, 4); else titTo(tit, titSpot(tit.f, tit, true) || tit.s); return true; }
@@ -3187,7 +3324,7 @@ function visit(it, role, me) {
       it.sniff = 1.6;
       if (!it.greeted) {
         it.greeted = true; it.wait = Math.max(it.wait, 3);
-        wood.record(it.goal.t, 1);
+        if (it.goal.t) wood.record(it.goal.t, 1);
         moment('nose', it.x, it.y - 14, 'A cold nose against your mitten.');
       }
       return true;
@@ -3906,6 +4043,7 @@ const scene3 = {
   lights(t) { gatherLights(t); return lightsNow; },
   sky,
   hand: it => handFor(it),
+  candles, fresh,
   // a child who is being looked for, and where they are (null: nobody is); you have found them; and a child to come
   // and help with the snowman you have begun (src/folk.js: `lost`, `foundByYou`, `lendHat`)
   lost: () => folk.lost(),
@@ -4078,6 +4216,11 @@ if (Worlds.many()) say(Worlds.name() + '.', 4000);
 
 // A small handle for the test drivers in tools/. Only there under `npm run dev`; the built game does not have it.
 if (import.meta.env.DEV) window.diorama = {
+  wildlife: () => ({ties:trust.keep(), crumbs:works.filter(fresh).map(w=>w.scraps),
+    fox:fox && {x:fox.x,y:fox.y,bakery:fox.bakery?.seed}, following:tits.flatMap(b=>b.s.following ? [b.s.following.who] : []),
+    deer:herd.map(d=>({id:d.id,x:d.x,y:d.y,wait:d.wait,run:d.run,door:d.goal.friend?.who,welcome:d.welcomed}))}),
+  music: () => Snd.playingNow(),
+  candles: () => candles.all().map(({x,y,stage,who,hue})=>({x,y,stage,who,hue})),
   friends: () => friends.keep().map(p => ({ ...p, names: [p.a,p.b].map(id => NAMES[id % NAMES.length]) })),
   ribbons: () => ({
     patterns: people.filter(v => v.me[9]).map(v => ({ who: v.who, name: v.name, ...v.me[9] })),
