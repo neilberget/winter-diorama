@@ -2,6 +2,7 @@
 
 Part of the working notes for this project; `CLAUDE.md` at the top of the repository is the index. A section named in quotes may be in another file of `docs/dev/`: the table in `CLAUDE.md` says which.
 
+- `window.diorama.habits()` reports people's tastes, favourites and snowball records, the herd's remembered grazing places and each deer's position and state. `mitten` means it has come close enough to greet the walker.
 - `window.diorama.memory()` gives the planted pitches, score, past outings, diary recollection, playback state, upcoming outings and the director's current outing shot if there is one. Its `inFrame` and `complete` flags let a check distinguish anticipation from arriving at the end.
 - The game exposes `window.diorama` (`toPage`, `lookAt`, `info`, `step`, `items`, `moments`, `ride`, `stock`, `watch`) for these scripts, under `npm run dev` only.
 - `window.diorama.walk(true)` goes down into the scene (awaited: three.js is loaded then), `walk(false)` comes back up, `walk()` says where the walker is, the camera and how many models are made. `walk3d.pose({ x, y, yaw, pitch, dist })` puts the walker and camera somewhere, and `walk3d.buildAll()` makes every model that is waiting.

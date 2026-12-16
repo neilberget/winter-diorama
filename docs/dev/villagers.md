@@ -6,6 +6,12 @@ Part of the working notes for this project; `CLAUDE.md` at the top of the reposi
 
 Each villager runs a generator (`life` in `folk.js`) that yields once a frame: wait indoors, come out, pick a job from `options()` by weight, carry it out, perhaps another, go home. A job is a generator that reads as a list of steps (`walk`, `bend`, `swing`, `rest`). Rules for jobs: check the target again at the start (someone may have taken it between choosing and setting out), claim it with `it.by` and release it in `finally` (never yield in a `finally`), and pass the target to `walk` so a shovelled item ends the job. Household progress lives in items, not people: `pine:felled` with `uses` logs left, `woodpile` with `uses` pieces stacked, `fire` with `uses` armfuls laid. `woodpile` and `fire` are ordinary items that only people make; `changed()` gives each to its nearest cabin (`c.pile`, `c.fire`; neighbours share a fire). `mayFell` keeps the wood from being cut down. A job can also be cut short from outside: while someone is walking with nothing in `v.carry` and no `v.at`, the sleigh may call them away (see "Asking someone along"). So a walk that must not be abandoned needs one of those set first, and anything a job has claimed must be let go in its `finally`, as above.
 
+## Favourites and rematches
+
+`habits.js` models optional outings as a multi-armed bandit. The reward combines a stable individual taste, how much they enjoy company and what actually happened. A tumble can put someone off the hill. A run with you can win them back. `enjoyed` updates the estimate when they have had a turn, with less weight for more turns on the same day. The activity's usual draw in `options` gets a multiplier between one half and two. A child starts with a little encouragement to try a favourite of a grown-up at home. After two days of trying it their own estimate stands alone. A favourite needs two different days and a score above 24 out of 100. It can appear in the diary, chat, Watch or the line when you point at someone.
+
+In a snowball fight children can recognise a previous playmate by person number. A raised mitten can draw an early dodge. Each child learns how often a quick throw or a feint pays off from the actual landings, with at least a 15% chance of trying either. The two children share a temporary score for their round. A late ball carries the identity of the old round so it cannot train the next one. Throws to the walker are separate.
+
 ## Asking someone along
 
 A job can set `other.asked = { off, doing, run }` on someone indoors; `life()` picks it up next. See `together`, `sledRide`, `knock`. With `now` set as well, someone out of doors drops what they were on the way to, provided their hands are empty (`sleighCall`); the dropped job's `finally` runs as usual.
@@ -37,6 +43,8 @@ Someone on skis has `v.ski` set, which swaps the walking poses for the ski ones 
 ## Other movers
 
 The fox appears with six trees, deer with eight (`updateDeer`: always in by the same gate, so they wear a game trail), birds with every three grown pines. All but the birds find their way with `routeTo` and leave wear with `tread`/`addWear`.
+
+The herd learns which patches of the wood are quiet. Finishing a stop raises the value of that patch, being startled nearby lowers it, and a greeting is especially memorable. `grazeSpot` draws from trees that are still standing and away from the houses. Each patch covers 48 by 32 map pixels. The gate stays where it was. In Walk, a clear approach and a few seconds of stillness let one deer come closer. Familiar places shorten that pause. A greeting extends the stop only once.
 
 ## Rare nights
 

@@ -4,6 +4,8 @@ Part of the working notes for this project; `CLAUDE.md` at the top of the reposi
 
 What nobody has yet looked at, heard or played, by feature. When you check one of these, take it off the list; when you build something, add what you could not check.
 
+Try waiting by a grazing deer on a real phone, including near a slope or in dense trees. In a long village game, check how often family habits are noticeable and whether the children ask for rematches too often. The browser checks use a desktop with simulated time.
+
 The village waltz and Watch timing have had scripted checks in Chrome. Listen to the transitions between waltzes, the balance with the carollers and the final snowfall on a real TV. Check the camera pacing over a long session, especially on a phone and where a lamplighter has a long way between posts.
 
 Check the frame rate on a phone with 27 occupied cabins and dense woods, especially during a walk or when the village gathers for midwinter. The placement and reload checks in `npm run purse -- land` run in desktop Chrome.

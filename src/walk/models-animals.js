@@ -74,7 +74,7 @@ function deer(b, { n: stag, pose }) {
   for (const s of sides) b.box(-3.91,2.09,s*1.41,1.71,2.04,.96,coat);
   b.box(-1,2.33,0,6.2,.73,3.7,w).box(-5.49,4.39,0,1.29,1.23,1.36,w);
   for (const s of sides) for (const [x,y] of [[-4.25,5],[-3.2,4.53],[-2,5.1]]) b.box(x,y,s*1.84,.55,.48,.09,'#dbc09b');
-  const x = down ? 5.15 : 4.25, y = down ? .78 : 7.54;
+  const sniff = pose === 'sniff', x = down ? 5.15 : sniff ? 6.04 : 4.25, y = down ? .78 : sniff ? 3.45 : 7.54;
   limb(b,2.1,4.72,x,y+1.23,0,2.1,2.21,coat);
   b.box(x,y,0,2.73,2.25,2.38,coat).box(x+1.52,y-.22,0,1.39,1.22,1.65,w);
   b.box(x+2.13,y-.18,0,.69,.68,1.28,ink);

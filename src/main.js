@@ -9,6 +9,7 @@ import { makeFolk, FIRE_LOAD } from './folk.js';
 import { LIFE, MOMENTS, FINDS, FORM_COUNT, SHOPS } from './life.js';
 import { Snd } from './audio.js';
 import { makeMemory } from './memory.js';
+import { pleasures, favourite, grazing } from './habits.js';
 import { findRoute } from './route.js';
 import { makeSky, WEATHERS } from './sky.js';
 import { makeWonders } from './wonders.js';
@@ -148,6 +149,7 @@ let people = [], dogs = [], falling = [], marks = [], lifeT = 2;
 const LIFE_SPEED = location.hash === '#fast' ? 20 : 1;    // #fast runs every lifecycle twenty times quicker, for exploring
 
 let birds = [], fox = null, foxT = 3, birdT = 2;
+const wood = grazing(() => { dirty = true; });
 let herd = [], herdT = 12, sparks = [], notes = [], splats = [];
 const PRINT_LIFE = 45;
 let puffs = [], plops = [], bits = [], prints = [], trail = [], tracks = [], flakesFx = [], sparkles = [], pops = [];
@@ -771,7 +773,7 @@ function moment(key, x, y, words, who) {
   const M = MOMENTS[key] || {};
   if (found.has('moment:' + key)) { if (M.again && firstOn[key] !== sky.day) tell(M.aw, M.again, who); return; }      // (not "again" on the day it first happened)
   found.add('moment:' + key); dirty = true; notesStale = true; firstOn[key] = sky.day;
-  if (M.diary) tell(6, M.diary, who);
+  if (M.diary) tell(M.weight || 6, M.diary, who);
   say(words, 6000);
   Snd.arrive();
   earn(3, x, y, 'notes');
@@ -1310,9 +1312,10 @@ function diaryTick() {
   if (e && (watching || dayWeight(e) >= 3)) say(diaryLine(e), 9000);
 }
 // Who somebody is, in a line: "Kaisa the baker, fetching water. Lit the lamps yesterday." (`fresh`: the last of it only
-// while it is news, for Watch's caption, which comes round to the same people again and again)
+// while it is news, for Watch). A favourite fills the gap between news. A greeting still gives their history.
 function whoNow(v, fresh) {
-  const h = v.me ? folk.past(v, fresh) : '';
+  const love = v.me && favourite(v);
+  const h = v.me && (folk.past(v, fresh || !!love) || (love ? 'loves ' + pleasures[love][0] : ''));
   return called(v) + (v.doing ? ', ' + v.doing : '') + '.' + (h ? ' ' + h[0].toUpperCase() + h.slice(1) + '.' : '');
 }
 // and when it is them you have touched: "Kaisa the baker, who lit the lamps yesterday."
@@ -1326,7 +1329,7 @@ function save() {
   if (closing) return false;                               // a show starting over: its scene is gone, and must stay gone
   try {
     localStorage.setItem(Worlds.key, JSON.stringify({
-      memory: memory.keep(),
+      memory: memory.keep(), grazing: wood.keep(),
       v: 1, flakes, best, seedN, housed, time, seen, world: worldN, land: landKind || undefined, plan: planKind || undefined, shown: Math.round(showFor) || undefined, sky: sky.keep(), wonders: wonders.keep(), sleigh: sleigh.keep(), unlocked: [...unlocked], claimed: [...claimed], posted, granted: [...granted], sent, diary, put: put.d === sky.day ? put : undefined, mid: { day: mid.day, done: mid.done, last: mid.last || undefined, spent: mid.spent || undefined },
       // (a cabin adds which design it is and who lives there; a tree its kind, if one was chosen; anything, the lights strung on it, and when, while they are news)
       items: items.map(i => [i.type, i.x, i.y, i.seed, i.form, Math.round(i.age), i.uses, ...(i.type === 'cabin' ? [{ style: i.style, folk: i.folk, toys: i.toys, lights: i.lights || undefined, hung: i.hung }] : i.style !== undefined || i.lights ? [{ style: i.style, lights: i.lights || undefined, hung: i.hung }] : [])]), found: [...found],
@@ -1373,6 +1376,7 @@ function load() {
       pathF[r * PGW + c] = pathF[r * PGW + c + 1] = pathF[(r + 1) * PGW + c] = pathF[(r + 1) * PGW + c + 1] = 1;
     }
     if (d.world) worldN = d.world;
+    wood.restore(d.grazing);
     memory.restore(d.memory, items.filter(it => it.type === 'pine').map(it => (it.x - 4 * CW) / (2 * CW)));
     landKind = d.land | 0;                                 // (a scene from before the land had a shape is flat, as it was)
     planKind = d.plan | 0;                                 // (and one from before ways wound is built toward the ladder it was begun under)
@@ -2038,8 +2042,49 @@ function deerGate() {
 }
 function grazeSpot(gate, not) {
   const wild = trees.filter(t => t !== not && !cabins.some(c => Math.hypot(c.x - t.x, c.y - t.y) < 70));
-  const t = wild.length ? wild[Math.floor(rand() * wild.length)] : null;
+  const t = wild.length && wood.choose(wild, rand());
   return t && { x: clamp(t.x + (t.x < gate.x ? 9 : -9), 8, WW - 8), y: clamp(t.y + 4, 14, WH - 6), t };
+}
+// When you stop a little way off, one of them can close the last few steps.
+// The first visit takes patience. Back in a familiar clearing the pause is shorter.
+function approach(d, me, dt) {
+  const dx = me.x - d.x, dy = me.y - d.y, gap = Math.hypot(dx, 2 * dy);
+  if (gap < 7 || gap > 38 || me.z > 1 || me.riding || me.sled || me.prop || me.held || !walk.clear(d.x, d.y, me.x, me.y)) return false;
+  // Leave the approach to the nearer deer if it stands between you.
+  for (const o of herd) if (o !== d && o.lag <= 0 && !o.run) {
+    const t = clamp(((o.x - d.x) * dx + 4 * (o.y - d.y) * dy) / (gap * gap), 0, 1);
+    if (Math.hypot(o.x - d.x - t * dx, 2 * (o.y - d.y - t * dy)) < 8) return false;
+  }
+  if (!d.look || Math.hypot(me.x - d.look.x, 2 * (me.y - d.look.y)) > .8) {
+    d.look = { x: me.x, y: me.y, time: 0 };
+    d.curious = false; d.sniff = 0;
+  }
+  d.look.time += dt;
+  if (d.look.time < .65) return true;
+  d.dir = dx < 0 ? -1 : 1;
+  d.facing = -Math.atan2(2 * dy, dx);
+  d.img = deer(d.stag, 'up', d.dir);
+  if (d.look.time < 3 - wood.value(d.goal.t) * .018) return true;
+  if (!d.curious) {
+    d.curious = true;
+    if (!d.stayed) { d.stayed = true; d.wait = Math.max(d.wait, 11); }
+  }
+  if (Math.abs(gap - 11) > .01) {
+    const step = clamp(gap - 11, -dt * 6, dt * 6) / gap, ox = d.x, oy = d.y;
+    if (step < 0 && !walk.clear(ox, oy, ox + dx * step, oy + dy * step)) return false;
+    d.x += dx * step; d.y += dy * step; tread(d, ox, oy, .6);
+    d.img = deer(d.stag, Math.floor(clock * 3) % 2 ? 'step' : 'up', d.dir);
+  }
+  if (Math.abs(gap - 11) < .4) {
+    d.mitten = true;
+    if (d.sniff > 0) { d.sniff -= dt; d.facing += .18; d.img = deer(d.stag, 'sniff', d.dir); }
+  }
+  return true;
+}
+function flee(d) {
+  if (!d.run && d.goal.t && Math.hypot(d.goal.t.x - d.x, d.goal.t.y - d.y) < 45) wood.record(d.goal.t, -1);
+  d.run = true; d.route = null; d.wait = 0; d.goal = d.gate; d.stops = 0;
+  d.mitten = d.curious = false; d.facing = null;
 }
 function updateDeer(dt) {
   if (!herd.length) {
@@ -2055,18 +2100,25 @@ function updateDeer(dt) {
     moment('deer', bb.x0 + 20, gate.y, 'Deer, at the edge of the trees.');
     return;
   }
+  const me = walkerNow();
   for (const d of herd) {
     if (d.lag > 0) { d.lag -= dt; continue; }
     const scare = !d.run && people.concat(dogs).find(v => !v.hide && Math.hypot(v.x - d.x, v.y - d.y) < 30);
-    if (scare) {
-      for (const o of herd) if (Math.hypot(o.x - d.x, o.y - d.y) < 90) { o.run = true; o.route = null; o.wait = 0; o.goal = o.gate; o.stops = 0; }
+    if (scare || (!d.run && me && Math.hypot(d.x - me.x, 2 * (d.y - me.y)) < 7)) {
+      for (const o of herd) if (Math.hypot(o.x - d.x, o.y - d.y) < 90) flee(o);
       moment('startle', d.x, d.y - 14, 'Off they go.');
     }
     if (d.wait > 0) {
       d.wait -= dt;
       const up = Math.sin(clock * 0.8 + d.gate.y + d.x) > 0.55;
       d.img = deer(d.stag, up ? 'up' : 'graze', d.dir);
+      d.mitten = false; d.facing = null;
+      if (!(me && d.wait > 0 && !herd.some(o => o !== d && o.curious) && approach(d, me, dt))) {
+        d.look = null; d.curious = false; d.sniff = 0;
+      }
       if (d.wait <= 0) {
+        if (!d.greeted) wood.record(d.goal.t, .65);
+        d.stayed = d.greeted = false;
         const next = --d.stops > 0 && grazeSpot(d.gate, d.goal.t);
         d.goal = next ? { x: next.x + rand() * 8, y: next.y + rand() * 4, t: next.t } : d.gate;
         d.route = null;
@@ -3032,7 +3084,7 @@ function hello(v) {
 function patDog(d) { Snd.bark(pan(d.x)); d.zoom = 2.2; d.za = 0; d.zx = d.x - 14; d.zy = d.y; return true; }
 function patCat(k) { k.state = k.state === 'pile' ? 'pile' : 'bolt'; k.dir = -k.dir; Snd.boop(pan(k.x)); return true; }
 function callFox(x, y) { fox.pause = 1.2; fox.img = FOXI[x < fox.x ? 1 : 0]; const a = Math.atan2(fox.y - y, fox.x - x) || 1; fox.route = null; fox.tx = clamp(fox.x + Math.cos(a) * 70, 6, WW - 6); fox.ty = clamp(fox.y + Math.sin(a) * 30, 12, WH - 4); fox.nap = false; return true; }
-function startDeer() { for (const o of herd) { o.run = true; o.route = null; o.wait = 0; o.goal = o.gate; o.stops = 0; } return true; }
+function startDeer() { for (const o of herd) flee(o); return true; }
 function shoo(b) { const p = freePerch(b.at); fly(b, p, p ? null : away(b)); return true; }
 function shooTit(tit) { if (tit.s.on === tit.f) scatter(tit.f, 4); else titTo(tit, titSpot(tit.f, tit, true) || tit.s); return true; }
 
@@ -3054,7 +3106,16 @@ function visit(it, role, me) {
     case 'dog': it.pet = .75; return patDog(it);
     case 'cat': it.pet = 2.5; Snd.boop(P); return;
     case 'fox': return it === fox && callFox(me.x, me.y);
-    case 'deer': return startDeer();
+    case 'deer':
+      if (!herd.includes(it)) return false;
+      if (!it.mitten) return startDeer();
+      it.sniff = 1.6;
+      if (!it.greeted) {
+        it.greeted = true; it.wait = Math.max(it.wait, 3);
+        wood.record(it.goal.t, 1);
+        moment('nose', it.x, it.y - 14, 'A cold nose against your mitten.');
+      }
+      return true;
     case 'bird': return it.f ? it.p >= 1 && shooTit(it) : it.at && shoo(it);
     case 'horse': return sleigh.poke(it.x, it.y);
     case 'hare': case 'bear': case 'visitor': return wonders.poke(me.x, me.y, it);
@@ -3403,7 +3464,7 @@ const MOMENT_PIC = {
   snowball: () => person(8, true, 'throw', 0, 1), mist: () => look('pine', 'grown', 3).img, storm: () => look('pine', 'grown', 12).img,
   dugout: () => person(4, false, 'scoop', 0, 1), aurora: () => look('pine', 'young', 2).img, star: () => look('lantern', 'twin', 1).img, carols: () => person(1, false, 'front', 2, 1, 'book'), sleigh: () => look('gifts', 'wrapped', 1).img,
   walk: () => look('snowman', 'dapper', 2).img, together: () => person(6, false, 'side', 0, 1), sled: () => sled(1), cat: () => cat(1, 'sit', 1), bathe: () => person(2, false, 'bath', 0, 1), hare: () => hare('sit', 1), chase: () => FOXI[0],
-  bear: () => bear('soak', 1), pike: () => person(3, false, 'front', 2, 1, 'pike'), wave: () => person(9, false, 'up', 0, 1), splat: () => person(2, true, 'throw', 0, 1), knock: () => look('cabin', 'new', 3, 0, 1).img, squirrel: () => squirrel(0, 1), box: () => FIND_PIC.box, deer: () => deer(true, 'up', 1), startle: () => deer(false, 'step', 1),
+  bear: () => bear('soak', 1), pike: () => person(3, false, 'front', 2, 1, 'pike'), wave: () => person(9, false, 'up', 0, 1), splat: () => person(2, true, 'throw', 0, 1), knock: () => look('cabin', 'new', 3, 0, 1).img, squirrel: () => squirrel(0, 1), box: () => FIND_PIC.box, deer: () => deer(true, 'up', 1), startle: () => deer(false, 'step', 1), nose: () => deer(false, 'sniff', 1),
   toll: () => BELL, dance: () => person(11, false, 'up', 0, 1), plunge: () => person(6, false, 'lie', 0, 1), ride: () => horse(0, 'stand', 1),
   stock: () => stockPic('sheep', 0, 'stand', 1), feed: () => person(3, false, 'side', 2, 1, 'hay'), perch: () => stockPic('goat', 0, 'stand', 1),
   water: () => person(3, false, 'side', 2, 1, 'pail'), wish: () => look('well', 'wishing', 1).img, tits: () => look('feeder', 'busy', 1).img, stalk: () => cat(0, 'sit', 1), loft: () => look('oak', 'treehouse', 3).img,
@@ -3938,6 +3999,8 @@ if (Worlds.many()) say(Worlds.name() + '.', 4000);
 
 // A small handle for the test drivers in tools/. Only there under `npm run dev`; the built game does not have it.
 if (import.meta.env.DEV) window.diorama = {
+  habits: () => ({ people: people.map(v => ({ name: v.name, who: v.who, tastes: v.me[6], favourite: favourite(v), snow: v.me[7] })),
+    grazing: wood.keep(), herd: herd.map(d => ({ x: d.x, y: d.y, wait: d.wait, run: d.run, curious: d.curious, mitten: d.mitten, sniff: d.sniff })) }),
   memory: () => ({ ...memory.keep(), score: memory.score, line: memory.recall(), playing: Snd.playing(),
     shot: kiosk.outing(), outings: [...memory.active.values()].map(a => ({ kind: a.kind, who: a.v.name, left: a.due - clock, x: a.place.x, y: a.place.y })) }),
   // walk in 3D (true), come back up (false); with no answer, where the walker is and what the 3D view is doing

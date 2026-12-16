@@ -93,8 +93,11 @@ try {
     ['water', 'water', [['well', 575, 330, 41, 'roofed']]],
     ['hill', 'hill', [['hill', 555, 330, 41, 'run']]]
   ]) {
-    const home = ['cabin', 500, 330, 3, kind === 'hill' ? 'homestead' : 'new', 0, 0, { style: 0 }];
-    await g.start({ ...demoSave({ items: [home, ...place.map(i => [...i, 0, 0])] }), time: kind === 'lamps' ? 16 : 10 });
+    // Either side of the climb should be the same distance from the door.
+    // Start early enough that the sleigh can't claim the director's attention.
+    const hill = kind === 'hill';
+    const home = ['cabin', hill ? 555 : 500, hill ? 291 : 330, 3, hill ? 'homestead' : 'new', 0, 0, { style: 0 }];
+    await g.start({ ...demoSave({ items: [home, ...place.map(i => [...i, 0, 0])] }), time: hill ? 8.5 : kind === 'lamps' ? 16 : 10 });
     const scene = await g.ev(`(() => {
       const d = window.diorama, who = d.send('${job}');
       d.weather('clear'); d.watch(true);
@@ -102,7 +105,7 @@ try {
       for (; t < 36; t += 0.25) {
         d.step(0.25);
         const m = d.memory(), s = m.shot;
-        if (s?.kind !== '${kind}' || !s.inFrame) continue;
+        if (s?.kind !== '${kind}' || s.who !== who || !s.inFrame) continue;
         if (!s.complete) before = true;
         else if (m.past[s.kind].count >= ${place.length} && ++after >= 5) break;
       }

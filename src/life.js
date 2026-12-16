@@ -374,6 +374,7 @@ export const MOMENTS = {
   snowball: { name: 'Snowball fight', clue: 'Two children out at once, usually.', diary: 'The first snowball fight.' },
   deer: { name: 'Deer', clue: 'Eight trees, early or late in the day.', diary: 'Deer came to the edge of the trees.' },
   startle: { name: 'A startled deer', clue: 'They do not care for company.' },
+  nose: { name: 'A cold nose', weight: 8, clue: 'Out walking, stand still a few steps from a grazing deer.', diary: 'A deer came right up and sniffed your mitten.' },
   mist: { name: 'Morning mist', clue: 'Some nights end in it.', diary: 'Mist lay over the snow in the morning.', again: 'A misty morning.', aw: 2 },
   storm: { name: 'Blizzard', clue: 'Snow, and then a good deal more.', diary: 'The first blizzard blew in.', again: 'A blizzard blew in.', aw: 4 },
   dugout: { name: 'Digging out', clue: 'A path, a snowfall, and someone who has to get by.', diary: '% dug the path out after the snow.' },

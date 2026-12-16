@@ -9,6 +9,7 @@ No framework, and one runtime dependency: three.js, for walking in 3D only, and 
 | `index.html`, `src/style.css` | The page: canvas, top bar (Music, Sound, Notes, Card, New, Open, Watch, time slider), field notes panel (the diary is its second page), the card panel, the two worlds panels, purse, status line, the row of kinds, tray of tools |
 | `src/main.js` | The game. One file, in labelled sections (below) |
 | `src/folk.js` | Villagers and dogs: households, the jobs they choose between and carry out (their own, and the village's building work), lit windows, what each person is remembered for (`did`, `past`) |
+| `src/habits.js` | Learned preferences for outings, children's snowball games and the herd's grazing spots |
 | `src/sky.js` | `makeSky`: weather kinds and their easing, moon phase, aurora, mist, what ponds reflect |
 | `src/wonders.js` | `makeWonders`: buried finds and the hidden spring, hare, squirrel, pike, and the rare nights (sleigh, snowmen walking, bear) |
 | `src/sleigh.js` | `makeSleigh`: the horse and sleigh that comes by: which days, where it stops, the rounds it takes, the seats |

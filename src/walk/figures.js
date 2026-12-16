@@ -162,7 +162,7 @@ export function figure(material) {
     const low = push ? 1-THREE.MathUtils.smoothstep(e.prop.s || e.prop.r*.9,.9,3.5) : 0;
     const reach = walk && !push && !seated && !carry ? (e.warming ? 1 : e.reach || 0) : 0;
     const lean = bend ? .89 : push ? .38+low*(kid ? .42 : .6) : shovel && !f ? .62 : chop && f ? .46 :
-      onSwing ? 0 : seated ? -.09 : ski || skate ? .18 : .07*Math.abs(step)+reach*.24;
+      onSwing ? 0 : seated ? -.09 : ski || skate ? .18 : .07*Math.abs(step)+reach*(e.offering ? .06 : .24);
     const tilt = Math.abs(step)*.62;
     const height = seated ? .81 : climbing ? leg : ski || skate ? leg+.32 : leg*Math.cos(tilt)+Math.sin(tilt)*.93;
     hips.position.set(0,bath ? .33-neck : fallen ? 2.07 : height,fallen ? 2.4 : 0);
@@ -195,6 +195,9 @@ export function figure(material) {
       else if (climbing) { pitch = -2.14+.48*stride; out = 0; }
       else if (fallen) { pitch = 0; out = e.sweep == null ? (e.dir < 0 ? .95 : 1.76) : .29+2.08*e.sweep; }
       else if (raised && !carry) { pitch = -.32; out = 2.59; }
+      else if (reach && e.offering) {
+        if (i === 0) { pitch = (kid ? -1.59 : -1.12)*reach; out = -.2*reach; }
+      }
       else if (reach && (e.warming || i === 1)) { pitch = -1.58*reach; out = -.2*reach; }
       else if (ski) { pitch = -.72+.52*stride; out = .31; }
       else if (skate && !carry) { pitch = .46*stride; out = 1.08; }

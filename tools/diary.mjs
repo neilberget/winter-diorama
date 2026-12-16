@@ -88,6 +88,9 @@ try {
     const save = doingsSave();
     const sq = save.items.find(i => i[0] === 'square'); sq[4] = 'rising'; sq[6] = 11;
     save.found = [...(save.found || []), 'moment:water'];
+    // The test jumps from the morning to bedtime in seconds. A sleigh still
+    // finishing its round can otherwise speak over the line about the square.
+    save.sleigh = { last: 0, visits: 1 };
     await g.start(save);
     await g.lookAt(545, 330); await g.wait(300);
     let d = await diary();
@@ -155,8 +158,10 @@ try {
     await g.ev('window.diorama.watch(false)');
 
     // and all of it is there when the page is opened again
-    const was = await diary();
+    // While we wait for autosave, somebody can finish another job. Freeze
+    // the world at the point of comparison and keep it there through pagehide.
     await g.wait(2600);
+    const was = await g.ev('window.diorama.hold(true); window.diorama.diary()');
     const kept = await g.savedGame();
     check('the diary is in the save', Array.isArray(kept.diary) && kept.diary.length === was.lines.length, kept.diary);
     await g.ev('location.reload()');

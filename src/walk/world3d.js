@@ -348,7 +348,11 @@ export function makeWorld3D(G, canvas) {
     r.role = frame.type;
     const dir = e.dir || frame.dir, dx = e.x - (r.x ?? e.x), dz = (y - (r.y ?? y))*DZ, d = Math.hypot(dx,dz);
     // A pause keeps the last heading, unless the animal actually turns to look at something.
-    if (d > .012 && d < 12) {
+    if (e.facing != null && frame.type === 'deer') {
+      const prev = r.holder.rotation.y, delta = e.facing - prev;
+      r.holder.rotation.y += Math.atan2(Math.sin(delta), Math.cos(delta)) * .3;
+      r.moved = true;
+    } else if (d > .012 && d < 12) {
       const a = -Math.atan2(dz, dx), prev = r.holder.rotation.y;
       const delta = Math.atan2(Math.sin(a-prev), Math.cos(a-prev));
       r.holder.rotation.y = r.moved ? prev + delta * Math.min(1, .31 + d*.19) : a;
@@ -1111,7 +1115,7 @@ export function makeWorld3D(G, canvas) {
       follow = null;
     },
     // what there is to do where the walker stands (a label for the button), doing it, and a line about it
-    route: (m, x, y) => groundPlan.route(m, x, y, true),
+    route: (m, x, y) => groundPlan.route(m, x, y, true), clear: groundPlan.clear,
     offer: () => walker.offer(), act: () => walker.touch(), hint: () => walker.hint(), busy: () => walker.busy(), pile: () => walker.pile(),
     state: () => walker.state(), face: (x, y) => walker.turn(x, y), driftBy: (x, y, r) => G.driftAt(x, y, r),
     // where somebody's head is on the page (null if it is out of the picture): for the words over it

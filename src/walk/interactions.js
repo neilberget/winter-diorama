@@ -23,7 +23,7 @@ const goods = { bakery: 'loaf', store: 'parcel', inn: 'kettle' };
 const building = it => it.form === 'site' || it.form === 'rising';
 
 export function interactions(G, { DZ, ground, recs }, me, face) {
-  let rest, wood, holding, reach = 0, warm = 0, skates = false;
+  let rest, wood, holding, reach = 0, span = .52, warm = 0, skates = false;
   const distance = (x,y) => Math.hypot(x-me.x, (y-me.y)*DZ);
   const openSeat = it => {
     const k = it.index * 2;
@@ -47,6 +47,7 @@ export function interactions(G, { DZ, ground, recs }, me, face) {
     switch (role) {
       case 'lantern': return darkLamp(it) ? 'Light it' : 'Put it out';
       case 'fort': return it.form === 'wall' && !it.by ? 'Build up the wall' : 'Pat the snow';
+      case 'deer': if (it.mitten) return 'Hold out a mitten'; break;
       case 'person': if (it === replyTo()) return 'Throw one back'; break;
       case 'well': return it.form === 'wishing' ? 'Make a wish' : 'Draw water';
       case 'stall': return it.index ? 'Pick up a parcel' : 'Try the bread';
@@ -223,7 +224,7 @@ export function interactions(G, { DZ, ground, recs }, me, face) {
   function use(t) {
     const { item, role } = t, pan = G.pan(item.x);
     if (stops[role] && (role !== 'rock' || item.form === 'seat' && !item.sat)) { sit(t); return; }
-    if (!G.still) reach = .52;
+    if (!G.still) reach = span = role === 'deer' && item.mitten ? 1.6 : .52;
     if (role === 'pond') {
       skates = !skates;
       G.Snd.swish(pan);
@@ -272,7 +273,9 @@ export function interactions(G, { DZ, ground, recs }, me, face) {
     if (!ice) skates = false;
     reach = Math.max(0,reach-dt);
     warm = moving ? 0 : Math.max(0,warm-dt);
-    me.reach = Math.sin(Math.PI*reach/.52);
+    // A mitten held out for a deer stays there until it lifts its nose.
+    me.reach = Math.sin(Math.PI*Math.min(reach,span-reach,.26)/.52);
+    me.offering = reach > 0 && span > .52;
     me.warming = warm > 0;
   }
   return {
@@ -285,7 +288,7 @@ export function interactions(G, { DZ, ground, recs }, me, face) {
     get skating() { return skates; },
     clear() {
       release(); me.returnTo = null; wood = holding = null; skates = false;
-      reach = warm = me.reach = 0; me.warming = false;
+      reach = warm = me.reach = 0; me.warming = me.offering = false;
     }
   };
 }

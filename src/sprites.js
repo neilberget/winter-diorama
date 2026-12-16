@@ -382,6 +382,7 @@ const DEER = { b: '#8f6f54', B: '#5f4838', w: '#e6dccb', l: '#b08e6e', e: '#6f53
 const deerRows = {
   up: ['..........e...', '..........bbe.', '..........bbbk', '..........bb..', '..bbbbbbbbbb..', 'wbblbblbbbb...', '.bbbblbbbb....', '.bwwwwwwbb....', '.b.b...b.b....', '.B.B...B.B....'],
   step: ['..........e...', '..........bbe.', '..........bbbk', '..........bb..', '..bbbbbbbbbb..', 'wbblbblbbbb...', '.bbbblbbbb....', '.bwwwwwwbb....', '..bb....bb....', '..BB....BB....'],
+  sniff: ['..............', '..............', '..........e...', '..........bbe.', '..bbbbbbbbbbbk', 'wbblbblbbbb...', '.bbbblbbbb....', '.bwwwwwwbb....', '.b.b...b.b....', '.B.B...B.B....'],
   graze: ['..............', '..............', '..............', '..............', '..bbbbbbbbb...', 'wbblbblbbbbb..', '.bbbblbbbbbbb.', '.bwwwwwwb.bbe.', '.b.b...b.bbbb.', '.B.B...B.B..k.']
 };
 export function deer(stag, pose, dir) {
@@ -389,6 +390,7 @@ export function deer(stag, pose, dir) {
     const c0 = sprite(deerRows[pose], DEER), c = mk(16, 14), g = c.getContext('2d');
     g.drawImage(c0, 1, 4);
     if (stag) {
+      if (pose === 'sniff') g.translate(0, 2);
       if (pose === 'graze') { R(g, 13, 8, 1, 2, DEER.a); R(g, 14, 9, 1, 1, DEER.a); }
       else { R(g, 11, 1, 1, 3, DEER.a); R(g, 13, 2, 1, 2, DEER.a); R(g, 10, 1, 1, 1, DEER.a); R(g, 14, 1, 1, 2, DEER.a); R(g, 12, 2, 1, 1, DEER.a); }
     }

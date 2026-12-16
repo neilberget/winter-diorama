@@ -2,13 +2,15 @@
 
 Part of the working notes for this project; `CLAUDE.md` at the top of the repository is the index. A section named in quotes may be in another file of `docs/dev/`: the table in `CLAUDE.md` says which.
 
-Changes are checked by driving the real game in headless Chrome and looking at screenshots. The waltz also has checks that run in Node alone.
+Changes are checked by driving the real game in headless Chrome and looking at screenshots. The waltz and the learning models also have checks that run in Node alone.
 
 ```sh
 npm run dev                 # must be running
 npm run snap                # demo scene at midday -> tools/out/snap.png
 npm run waltz               # composition, diary playback, old saves, camera timing and phone layouts on its own build
 node tools/waltz.mjs score  # just the music and memory checks, without Chrome
+npm run habits              # deer in Walk, the family swing, old homes, snowball games and a reload on its own build
+node tools/habits.mjs model # just the learning checks, without Chrome
 npm run snap dusk           # or dawn, day, night  -> tools/out/snap-dusk.png
 npm run zoom                # pinching in and out, the keys, and Watch keeping its own distance -> tools/out/zoom-*.png, frames a second at each; fails if any check does
 npm run village             # six households through a day -> tools/out/village-*.png, and what everyone did

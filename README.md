@@ -29,6 +29,7 @@ Then open the address Vite prints (http://localhost:5173 by default). `npm run b
 - Paths: with the Path tool, drag to lay a path; the Shovel digs it up again. Villagers plan their walks to use paths and move faster on them.
 - Trails: wherever people, dogs, deer and the fox keep walking, the snow packs down into a visible trail. The more worn it is, the quicker it is to walk and the more traffic it draws; unused ones slowly snow over. Trails are saved.
 - Three pines bring a cardinal (one more for every three grown pines, and for each ancient pine or nesting oak, up to eight). A cabin brings people. Six trees bring a fox; eight bring deer, early and late in the day.
+- Deer learn where they can graze in peace. In Walk, try standing still a few steps from one with its head down. Let it come to you.
 - The world is bigger than the screen. Scroll with the trackpad or mouse wheel, hold W A S D, drag with the right or middle button, drag with the Move tool, or use two fingers on a touch screen.
 - Zoom in and out by pinching (on a trackpad or a touch screen), Ctrl or Cmd with the wheel, or the + and - keys. All the way out, the whole map is in view.
 - Walk (top left) takes you down into the clearing in 3D, as a child of the village. W A S D or the arrows to walk, Shift to run, drag to look round, the wheel to come closer or stand back, a tap to walk somewhere (or over to something, to touch it), E to touch whatever is in front of you, C to change clothes, Escape to come back up. The village goes on as ever round you, and your footprints and trails are still there when you come back up.
@@ -69,6 +70,8 @@ Nothing you place stays as you placed it. Every item has a form and an age, and 
 - They give themselves things to do. They fell pines (only while there are plenty), carry the logs home one by one, split them on the block and stack them; build a fire ring in the yard, lay a fire, light it at dusk and sit round it; string lights on pines near the house; replant stumps; skate, fish, call on neighbours, and stop to talk when they meet. After dark they carry lanterns.
 - They dig out paths, relight lanterns, go carolling from door to door, walk out in pairs, and sit in the hot spring once it has been found.
 - Children build snow forts, ride sleds, roll their own snowmen, make snow angels, ride the swing, and have snowball fights with each other or with whoever walks by.
+- Some children take after the grown-ups at home. Some go their own way. A favourite takes a couple of days to emerge, and it can change. Ask them about it, or look for a family resemblance in the diary.
+- When two children meet again, they remember their last snowball fight. Watch for the raised mitten and the little pause before a throw.
 - Unfinished work stays in the scene (logs still to carry, a half-laid fire), and whoever is free next takes it up.
 - On a fine day some of them go out on skis, in a long loop past the stakes and back, and the tracks stay for a while. At dusk one of them goes round with a light on a pole, lighting the street lamps one by one. Of an evening they look in at the inn, if the village has one.
 - Where a pond has goals on it the children play hockey, and a child with a treehouse is up it. Children throw coins into a wishing well.
@@ -109,6 +112,7 @@ Listen for a little hammer once someone becomes the smith, or the sleigh bell yo
 - `index.html`, `src/style.css`: the page and the controls
 - `src/main.js`: the game (placing, trails, fox, deer, birds, light and shadow, drawing)
 - `src/folk.js`: the villagers, their jobs, and their dogs
+- `src/habits.js` keeps the villagers’ tastes, snowball games and the herd’s grazing preferences in each local save
 - `src/sky.js`: weather, the moon, northern lights, reflections in the ice
 - `src/wonders.js`: what is buried, wild visitors, and the rare nights
 - `src/sleigh.js`: the horse and sleigh that comes by, and the rounds it takes
