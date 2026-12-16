@@ -12,6 +12,12 @@ Each villager runs a generator (`life` in `folk.js`) that yields once a frame: w
 
 In a snowball fight children can recognise a previous playmate by person number. A raised mitten can draw an early dodge. Each child learns how often a quick throw or a feint pays off from the actual landings, with at least a 15% chance of trying either. The two children share a temporary score for their round. A late ball carries the identity of the old round so it cannot train the next one. Throws to the walker are separate.
 
+## Skating lessons
+
+A grown-up who enjoyed the ice on an earlier day can invite the first child at home. On a later day the pupil may take a later arrival to the same pond, looking first at home and then nearby. Each child learns once. This uses the order in which people arrived. People keep their ages.
+
+The teacher claims `p.lesson` so other skaters can still use the pond. Both walk to the same bank and wait for one another. The leader steers around the painted contour and keeps the last 13 ground pixels of the route for the follower. Both get their usual turn skating independently afterwards. The pupil remembers the teacher, day, pond seed, direction and tune after following for 90 ground pixels. Removing the pond or a house before that point cancels the lesson. A pupil skating there again takes the same direction, drawing further into the pond for the high notes.
+
 ## Asking someone along
 
 A job can set `other.asked = { off, doing, run }` on someone indoors; `life()` picks it up next. See `together`, `sledRide`, `knock`. With `now` set as well, someone out of doors drops what they were on the way to, provided their hands are empty (`sleighCall`); the dropped job's `finally` runs as usual.

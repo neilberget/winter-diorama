@@ -73,13 +73,17 @@ try {
   await ev('diorama.walk(true)');
   const visit = await ev(`(() => {
     const d = diorama, w = d.walk3d, deer = ${JSON.stringify(deer)};
-    w.pose({ x:deer.x-24, y:deer.y+3, yaw:.12, pitch:.15, dist:44 });
-    w.face(24,-6); w.buildAll();
+    // Stand to one side. On the trail west of the first deer the next one
+    // can run straight into the walker and send the whole herd home.
+    const side = deer.y < 303 ? -12 : 12;
+    w.pose({ x:deer.x-6, y:deer.y+side, yaw:.12, pitch:.15, dist:44 });
+    w.face(6,-2*side); w.buildAll();
     d.walkStep(1);
     const before = d.habits().herd[0];
     d.walkStep(6);
     return {before, after:d.habits().herd, offer:w.offer()};
   })()`);
+  assert.ok(visit.before && visit.after.length, JSON.stringify(visit));
   console.log('Standing still at dawn', visit.before.x, visit.after[0].x, visit.offer);
   assert.equal(visit.before.x, deer.x);
   assert.equal(visit.offer?.label, 'Hold out a mitten');

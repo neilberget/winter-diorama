@@ -18,6 +18,10 @@ export const learn = (value, reward, rate) => Math.round(value + rate * (100 * c
 
 // An entry is [value, days tried, last day]. An old household starts with no opinions.
 export function readTastes(me) {
+  const l = me[8];
+  if (l != null && !([l.teacher, l.pond, l.day].every(n => Number.isSafeInteger(n) && n >= 0)
+    && (l.way === 1 || l.way === -1) && Array.isArray(l.notes) && l.notes.length === 3
+    && l.notes.every(n => Number.isInteger(n) && n >= 62 && n <= 83))) me[8] = null;
   const game = me[7];
   if (game != null && !(Array.isArray(game) && game.length === 3 && game.every(Number.isSafeInteger)
     && Math.abs(game[0]) <= 100 && Math.abs(game[1]) <= 100 && game[2] >= 0)) me[7] = null;

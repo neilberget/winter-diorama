@@ -67,6 +67,16 @@ function nextNote(rand, prev, from, beat, chord) {
   return choices.find(c => c.sum > r).n;
 }
 
+// A teacher borrows one note from the village, then finds a little turn of
+// their own. Keep the three notes with the pupil, even if the grove changes.
+export function skatingTune(world, who, pine) {
+  const rand = rng(world + Math.imul(who + 1, 7919));
+  const first = pine?.[who % pine.length] ?? [74, 78, 81][Math.floor(rand() * 3)];
+  const a = first < 72 ? first + 12 : first;
+  const b = nextNote(rand, a, 0, 1, 'D');
+  return [a, b, nextNote(rand, b, b - a, 2, 'D')];
+}
+
 // A grove planted with one drag often sounds the same note many times. Fold repeats.
 // After ten pines, answer a short phrase in the same way we answer a full one.
 export function motif(pines, world) {

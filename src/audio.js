@@ -9,6 +9,7 @@ let musicOn = true, sfxOn = true, night = false;
 let doorBell = false, tunes = 1, gale = 0;
 let barN = 0, nextT = 0, windT = 0, lastChirp = -1, lastCoin = -1;
 let memory, requested = false, villageAt = -Infinity, local = null, intro = -1;
+let lesson = null;
 const strikes = [];
 
 const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
@@ -120,7 +121,7 @@ function pump() {
   while (nextT < now + 0.4) {
     if (requested) {
       barN = Math.floor(barN / 48) * 48 + 16;
-      intro = 0; villageAt = nextT; requested = false;
+      intro = 0; villageAt = nextT; requested = false; lesson = null;
     }
     if (intro >= 0) {
       // The sound of planting, on its own for two bars before the same notes come back as bells.
@@ -131,6 +132,13 @@ function pump() {
         tone('sine', mtof(n), t + 0.01, 0.01, 0.034, 1.4, musicG, musicWet, -0.12);
       }
       if (++intro === 2) intro = -1;
+    } else if (lesson) {
+      // Let the waltz wait two bars. The smaller voice answers an octave up.
+      const reply = lesson.reply;
+      if (!reply) lesson.start = nextT;
+      lesson.notes.forEach((m, i) => bell(reply ? m : m - 12, nextT + i * BEAT, reply ? .56 : .7, musicG, musicWet, reply ? .22 : -.22));
+      if (reply) lesson = null;
+      else lesson.reply = true;
     } else bar(barN++, nextT);
     nextT += BEAT * 3;
   }
@@ -200,6 +208,11 @@ function hammer(t, first, pan, dest, wet, v) {
 export const Snd = {
   start,
   listen(m) { memory = m; },
+  lesson(notes) {
+    if (!musicOn || ac?.state !== 'running' || requested || intro >= 0 || lesson) return;
+    const cue = lesson = { notes, reply: false, start: Infinity };
+    return () => (ac.currentTime - cue.start) / BEAT;
+  },
   waltz() { if (musicOn && memory?.score) requested = true; },
   queued() { return requested || (ac && ac.currentTime < villageAt); },
   playing() { return !!ac && musicOn && ac.currentTime >= villageAt && ac.currentTime - villageAt < 54 * BEAT; },
@@ -211,7 +224,7 @@ export const Snd = {
   setMusic(on) {
     musicOn = on;
     if (!on) {
-      requested = false; intro = -1; villageAt = -Infinity; strikes.length = 0;
+      requested = false; intro = -1; lesson = null; villageAt = -Infinity; strikes.length = 0;
       if (local) barN = Math.floor(barN / 48) * 48 + 16;
     }
     if (ac) setBus(musicG, musicWet, on, 0.3);

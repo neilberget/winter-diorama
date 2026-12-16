@@ -71,6 +71,7 @@ Nothing you place stays as you placed it. Every item has a form and an age, and 
 - They dig out paths, relight lanterns, go carolling from door to door, walk out in pairs, and sit in the hot spring once it has been found.
 - Children build snow forts, ride sleds, roll their own snowmen, make snow angels, ride the swing, and have snowball fights with each other or with whoever walks by.
 - Some children take after the grown-ups at home. Some go their own way. A favourite takes a couple of days to emerge, and it can change. Ask them about it, or look for a family resemblance in the diary.
+- A skater can teach a child a turn on the pond. Listen for three notes, then the child's answer an octave higher. Come back another day and you may see that child showing someone else the same turn.
 - When two children meet again, they remember their last snowball fight. Watch for the raised mitten and the little pause before a throw.
 - Unfinished work stays in the scene (logs still to carry, a half-laid fire), and whoever is free next takes it up.
 - On a fine day some of them go out on skis, in a long loop past the stakes and back, and the tracks stay for a while. At dusk one of them goes round with a light on a pole, lighting the street lamps one by one. Of an evening they look in at the inn, if the village has one.
@@ -106,6 +107,24 @@ All sound is synthesised in the browser with Web Audio; there are no audio files
 Try planting pines across the clearing. Once you have played five notes, the village plays them back as the opening of its own waltz. A run of the same note counts once. If the tune is still short after ten pines, the village finishes the phrase. Watch can plant the tune too. Older villages start with the pines still standing.
 
 Listen for a little hammer once someone becomes the smith, or the sleigh bell you dug out of the snow. The carollers and the fiddler learn the tune, and the village plays it again when the last snow of a show comes down. You can hear it any time under **Notes → Diary → Play waltz** with Music on.
+
+## How the village learns
+
+The simulation runs in JavaScript in the browser. Each world keeps its own small tables of estimates in its save. There is no training service or model download.
+
+| Part | What it learns | What the game supplies |
+| --- | --- | --- |
+| [Villagers](src/habits.js) | A running reward estimate for each of nine pastimes | Available jobs, a taste for company or solitude, and the outcome of each outing |
+| [Snowball fights](src/folk.js) | How often quick throws and feints work for each child | The throws, dodges and result at landing |
+| [Deer](src/habits.js) | Which parts of the wood have been peaceful, across up to 32 patches | Trees to visit, encounters with the walker and things that startle the herd |
+| [Watch](src/memory.js) | How much earlier or later each kind of outing finishes than predicted | Walking distance, an estimate of the time spent there and the camera rules |
+| [Music](src/waltz.js) | Which melodic intervals occur in the two written waltzes, and in what context | A phrase from the pines, harmony, rhythm and a seed for each village |
+
+For example, a child's first successful feint moves its score from 0 to 30. With quick throws still at 0, the chance of a feint goes from 50% to 62%. The game always gives each throw at least a 15% chance. The child can discover when a favourite trick stops working.
+
+The [diary](src/memory.js) uses written sentences filled in from events, dates and person numbers. A skating pupil follows a short trail of the teacher's positions. Later the pupil uses the same three notes to steer on that pond and can teach the turn to another child. The save keeps those notes and who taught whom.
+
+Run `node tools/habits.mjs model` or `node tools/waltz.mjs score` for the numerical checks. With Chrome installed, `npm run lessons` also follows a family through two lessons and a reload.
 
 ## Layout
 

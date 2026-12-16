@@ -36,4 +36,6 @@ Only successful plantings in `tryPlace` contribute. The pitch uses the same pan 
 
 The second pass of the music uses the local tune once it exists. The originals retain their first pass, alternating after the buried music box is found. A request from the diary, the last planting or the final snowfall starts on the next bar with two bars of pine notes. The carollers and hall fiddle use the local melody too. The five notes in the diary light on the Web Audio clock unless reduced motion is on.
 
+A skating teacher borrows a pitch from the pine tune when there is one. The same interval model chooses two more notes from a seed based on the teacher and world. The music box takes two bars for the teacher and pupil to trade the little phrase. The pupil answers an octave up and remembers those exact pitches, even if the grove changes.
+
 The diary footer and Watch captions draw from the same saved memories. Each kind of activity keeps its earliest and latest participants by number, so two people with the same name stay distinct. A line can recall something else the same person did earlier. The footer gives recent outings with the player priority. All of this stays in the browser.

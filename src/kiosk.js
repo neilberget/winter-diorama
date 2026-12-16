@@ -718,14 +718,14 @@ export function makeKiosk(G) {
     let best = null, high = -Infinity;
     for (const a of G.memory.active.values()) {
       if (a.v.hide || a.place.dead) continue;
-      const travel = seenFrom(cam, a.place, 48) ? 0 : 2 + Math.hypot(cam.x - a.place.x, cam.y - a.place.y) / 45;
+      const travel = seenFrom(cam, a.focus, 48) ? 0 : 2 + Math.hypot(cam.x - a.focus.x, cam.y - a.focus.y) / 45;
       const spare = a.due - G.clock() - travel;
       if (spare < 1.5 || spare > 12) continue;
-      const weight = (a.kind === 'water' ? 0 : 2) - Math.abs(spare - 5) / 4 - (a.kind === lastOuting ? 4 : 0);
+      const weight = (a.pupil ? 6 : a.kind === 'water' ? 0 : 2) - Math.abs(spare - 5) / 4 - (a.kind === lastOuting ? 4 : 0);
       if (weight > high) { high = weight; best = a; }
     }
     if (!best) return;
-    take({ s: 7, what: 'outing', o: best.place, up: 0, outing: best, since: now });
+    take({ s: 7, what: 'outing', o: best.focus, up: 0, outing: best, since: now });
     shot.len = 40;
     lastOuting = best.kind;
     scout = now + 55;
@@ -740,7 +740,12 @@ export function makeKiosk(G) {
       } else return G.clock() - a.end < 3;
     } else if (a.v.hide || next !== a || G.clock() > a.due + 10) return false;
     // Frame the approach, then let the last few steps play out in a still shot.
-    const { v, place, kind } = shot.outing;
+    const { v, focus: place, kind, pupil } = shot.outing;
+    if (pupil && !pupil.hide && v.ice) {
+      aim = frameOn((v.x + pupil.x) / 2, (v.y + pupil.y) / 2 - 8);
+      top = 25;
+      return true;
+    }
     const dx = v.x - place.x, dy = v.y - place.y;
     const share = clamp((Math.hypot(dx, dy) - 24) / 160, 0, 0.36);
     aim = frameOn(place.x + dx * share, place.y + dy * share - (kind === 'hill' ? 0 : 10));
@@ -749,6 +754,7 @@ export function makeKiosk(G) {
   }
   function outingCaption(a) {
     if (a.end !== undefined) return G.memory.story(a.kind);
+    if (a.pupil) return a.v.name + ' is showing ' + a.pupil.name + ' a turn on the ice.';
     const earlier = G.memory.past[a.kind];
     if (earlier && earlier.first[0] < G.day() && shot.age > 4) return G.memory.story(a.kind);
     return G.about(a.v);

@@ -1555,7 +1555,7 @@ const folk = makeFolk({
   hat(it) { if (it.form === 'fresh') { setForm(it, 'dapper'); changed(); dirty = true; } },
   jot, tell, movedIn, touched() { dirty = true; },        // the diary, and who is remembered for what (under "the diary", above)
   heart: (x, y) => notes.push({ kind: 'heart', x, y, age: 0, ph: 0 }),
-  note: (x, y) => notes.push({ kind: 'note', x: x + (rand() - 0.5) * 6, y, age: 0, ph: rand() * 6 }),
+  note: (x, y, ink) => notes.push({ kind: 'note', x: x + (rand() - 0.5) * 6, y, age: 0, ph: rand() * 6, ink }),
   // a child has looked up, and made up their mind
   walker: () => walkerNow(),                             // whoever is out walking in the 3D view, if you are
   atYou(v) { splats.push({ x0: v.x - camX, y0: v.y - 8 - camY, x: cur.x + (rand() - 0.5) * 30, y: cur.y + (rand() - 0.5) * 20 - 14, t: 0, seed: Math.floor(rand() * 999) }); Snd.toss(pan(v.x)); },
@@ -2862,7 +2862,10 @@ function render() {
     const x = Math.round(n.x + Math.sin(n.age * 3 + n.ph) * 2), y = Math.round(n.y);
     ctx.globalAlpha = Math.min(1, (2.2 - n.age) * 1.2) * 0.9;
     if (n.kind === 'heart') { R(ctx, x, y, 2, 1, '#e2574c'); R(ctx, x + 3, y, 2, 1, '#e2574c'); R(ctx, x, y + 1, 5, 1, '#e2574c'); R(ctx, x + 1, y + 2, 3, 1, '#c2483c'); R(ctx, x + 2, y + 3, 1, 1, '#c2483c'); }
-    else { R(ctx, x, y + 3, 2, 2, '#fff0c0'); R(ctx, x + 2, y, 1, 4, '#fff0c0'); R(ctx, x + 3, y, 1, 2, '#fff0c0'); }
+    else {
+      const ink = n.ink || '#fff0c0';
+      R(ctx, x, y + 3, 2, 2, ink); R(ctx, x + 2, y, 1, 4, ink); R(ctx, x + 3, y, 1, 2, ink);
+    }
   }
   ctx.globalAlpha = 1;
   wonders.over(ctx);
@@ -3999,7 +4002,7 @@ if (Worlds.many()) say(Worlds.name() + '.', 4000);
 
 // A small handle for the test drivers in tools/. Only there under `npm run dev`; the built game does not have it.
 if (import.meta.env.DEV) window.diorama = {
-  habits: () => ({ people: people.map(v => ({ name: v.name, who: v.who, tastes: v.me[6], favourite: favourite(v), snow: v.me[7] })),
+  habits: () => ({ people: people.map(v => ({ name: v.name, who: v.who, tastes: v.me[6], favourite: favourite(v), snow: v.me[7], lesson: v.me[8] })),
     grazing: wood.keep(), herd: herd.map(d => ({ x: d.x, y: d.y, wait: d.wait, run: d.run, curious: d.curious, mitten: d.mitten, sniff: d.sniff })) }),
   memory: () => ({ ...memory.keep(), score: memory.score, line: memory.recall(), playing: Snd.playing(),
     shot: kiosk.outing(), outings: [...memory.active.values()].map(a => ({ kind: a.kind, who: a.v.name, left: a.due - clock, x: a.place.x, y: a.place.y })) }),

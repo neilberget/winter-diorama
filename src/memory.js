@@ -5,10 +5,11 @@ import { PENTA, note, motif, compose } from './waltz.js';
 
 const verbs = {
   lamps: 'lit a street lamp', water: 'drew water from the well', hill: 'rode down the hill',
-  smith: 'became the smith', hat: 'brought a hat for your snowman', sledpair: 'rode down the hill with you'
+  smith: 'became the smith', hat: 'brought a hat for your snowman', sledpair: 'rode down the hill with you',
+  lesson: 'gave a skating lesson'
 };
 // Estimated time after the approach, including the climb and ride in the case of a hill.
-const work = { lamps: 1, water: 3.2, hill: 7 };
+const work = { lamps: 1, water: 3.2, hill: 7, lesson: 9 };
 
 export function makeMemory({ clock, day, world, name, changed }) {
   let pines = [], score = null;
@@ -29,12 +30,13 @@ export function makeMemory({ clock, day, world, name, changed }) {
     h.count++;
     changed(fresh);
   }
-  function begin(kind, v, place, x, y) {
+  function begin(kind, v, place, x, y, pupil) {
     // Learn the residual over a straight walk at a typical pace. Paths, drifts,
     // a queue at the top and the shape of the village all affect the estimate.
-    const seconds = Math.hypot(x - v.x, y - v.y) / (v.kid ? 10 : 9) + work[kind];
+    const walk = o => Math.hypot(x - o.x, y - o.y) / (o.kid ? 10 : 9);
+    const seconds = Math.max(walk(v), pupil ? walk(pupil) : 0) + work[kind];
     const start = clock(), due = start + Math.max(1, seconds + (past[kind]?.delay || 0));
-    active.set(v, { kind, v, place, start, seconds, due });
+    active.set(v, { kind, v, place, start, seconds, due, pupil, focus: pupil ? { x, y } : place });
   }
   function finish(v) {
     const a = active.get(v);
@@ -44,6 +46,11 @@ export function makeMemory({ clock, day, world, name, changed }) {
     a.end = clock();
     remember(a.kind, v);
     const h = past[a.kind];
+    if (a.pupil) {
+      const l = v.me[8];
+      h.pupil = a.pupil.who;
+      h.learnt = l ? [l.day, l.teacher] : null;
+    }
     // A single blizzard or a long wait for the player shouldn't spoil tomorrow's shot.
     const error = clamp(a.end - a.start - a.seconds, -5, 8);
     h.delay += (error - h.delay) / Math.min(h.count + 1, 6);
@@ -52,6 +59,10 @@ export function makeMemory({ clock, day, world, name, changed }) {
     const h = past[kind];
     if (!h) return '';
     const [then, first] = h.first, [now, last] = h.last;
+    if (kind === 'lesson') {
+      const start = h.learnt ? name(h.learnt[1]) + ' showed ' + name(last) + ' a skating turn on day ' + (h.learnt[0] + 1) + '. ' : '';
+      return start + 'On day ' + (now + 1) + ', ' + name(last) + ' taught ' + name(h.pupil) + (start ? ' the same turn.' : ' a turn on the ice.');
+    }
     // A person can turn up in more than one thread, even if neither detail
     // won a line in the diary. Tie the two together by identity, never by name.
     for (const other of ['hat', 'sledpair', 'smith', 'hill', 'lamps', 'water']) {
@@ -85,8 +96,10 @@ export function makeMemory({ clock, day, world, name, changed }) {
     const valid = a => Array.isArray(a) && a.length === 2 && a.every(n => Number.isSafeInteger(n) && n >= 0);
     for (const kind of Object.keys(data?.past || {})) {
       const h = data.past[kind];
+      if (kind === 'lesson' && !(Number.isSafeInteger(h?.pupil) && h.pupil >= 0 && (h.learnt == null || valid(h.learnt)))) continue;
       if (Object.hasOwn(verbs, kind) && valid(h?.first) && valid(h.last) && Number.isSafeInteger(h.count) && h.count > 0)
         past[kind] = { first: h.first, last: h.last, count: h.count, delay: Number.isFinite(h.delay) ? clamp(h.delay, -5, 8) : 0 };
+      if (kind === 'lesson' && past.lesson) Object.assign(past.lesson, { pupil: h.pupil, learnt: h.learnt });
     }
   }
   return { plant, remember, begin, finish, cancel: v => active.delete(v), active, story, recall, past,

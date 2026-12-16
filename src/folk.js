@@ -16,6 +16,7 @@ import { hash2 } from './util.js';
 import { pleasures, readTastes, inclination, favourite, example, experience, feintChance, landed } from './habits.js';
 import { person, dog as dogSprite, cat as catSprite, NAMES, TRADES, treeLights, HH as HILL_H } from './sprites.js';
 import { Snd } from './audio.js';
+import { BEAT, skatingTune } from './waltz.js';
 import { WORKS, SEATS, STALLS } from './works.js';
 import { SHOPS } from './life.js';
 
@@ -34,7 +35,7 @@ export function makeFolk(W) {
 
   /* ---------- who lives where ---------- */
   // `me` is their entry in the cabin's list of who lives there, which is what is saved: [who, child, calling, turns taken,
-  // the thing they are most remembered for, the latest thing worth a mention, tastes, snowball games]
+  // the thing they are most remembered for, the latest thing worth a mention, tastes, snowball games, skating lesson]
   function newPerson(c, me) {
     const [who, kid] = me;
     readTastes(me);
@@ -234,6 +235,7 @@ export function makeFolk(W) {
     for (const p of W.ponds()) if (near(p) || W.gapTo(p, c.x, c.y) < 200) {
       const on = W.people().filter(o => o !== v && o.at === p).length, room = Math.max(1, Math.min(9, Math.floor(p.ice.n / 130)));
       if (p.form === 'fishing' && !v.kid) add(1.5, 'ice fishing', () => fish(v, p));
+      if (day && on + 2 <= room && pupilFor(v, p)) add(v.kid ? 26 : 16, 'giving a skating lesson', () => teach(v, p), 'ice');
       if (h < 20.3 && on < room) add((on ? 1.2 : 3) * (eve ? 0.5 : 1) * Math.min(1, 0.4 + p.ice.n / 500), 'out skating', () => skate(v, p), 'ice');
     }
     for (const p of W.ponds()) if (p.form === 'hockey' && p.ice.span && (near(p) || W.gapTo(p, c.x, c.y) < 200) && h > 7.5 && h < 17.2) {
@@ -794,7 +796,15 @@ export function makeFolk(W) {
     let dx, dy;
     if (to) { dx = to.x - v.x; dy = (to.y - v.y) * 2; }
     else {
-      const [gx, gy] = W.lean(v.x, v.y), k = Math.max(-1, Math.min(1, (I.ring - W.deep(v.x, v.y)) / 5)) * 1.1;
+      // The higher the note, the further in from the edge. Let steering round
+      // the corners so the same little weave fits a pond of any shape.
+      let ring = I.ring;
+      if (sk.notes) {
+        const pitch = sk.notes[Math.floor(sk.time / (3 * BEAT)) % 3];
+        ring *= 1 + Math.max(-.34, Math.min(.34, (pitch - 75) * .085));
+        sk.time += v.dt;
+      }
+      const [gx, gy] = W.lean(v.x, v.y), k = Math.max(-1, Math.min(1, (ring - W.deep(v.x, v.y)) / 5)) * 1.1;
       if (gx || gy) { dx = -gy * sk.way + gx * k; dy = gx * sk.way + gy * k; } else { dx = Math.cos(sk.a); dy = Math.sin(sk.a); }
       for (const o of W.people()) if (o !== v && o.ice && o.at === p) {
         const ex = v.x - o.x, ey = (v.y - o.y) * 2, l = Math.hypot(ex, ey);
@@ -807,28 +817,134 @@ export function makeFolk(W) {
     if (Math.abs(Math.cos(sk.a)) > 0.3) v.dir = Math.cos(sk.a) < 0 ? -1 : 1;
     glide(v);
   }
-  function* skate(v, p) {
+  // A grown-up who has enjoyed the ice can bring the first child in the
+  // household. Leave the next lesson for that child, on a later day.
+  function pupilFor(v, p) {
+    const l = v.me[8], ice = v.me[6]?.ice;
+    if (p.dead || p.lesson || p.ice.deep < 8 || W.storm() > .5 || asleep(v)) return;
+    if (v.kid) {
+      if (!l || l.day >= W.day() || l.pond !== p.seed) return;
+    } else if (!ice || ice[0] <= 0 || (ice[1] === 1 && ice[2] >= W.day())) return;
+    if (W.people().some(o => o.me[8]?.pond === p.seed && o.me[8].day === W.day())) return;
+    const free = o => o.kid && !o.me[8] && o.hide && !o.asked && !o.guest && !asleep(o);
+    const family = v.c.vils.filter(o => o.kid);
+    if (!v.kid) return family.length && free(family[0]) ? family[0] : null;
+    return family.find(o => o.who > v.who && free(o)) ||
+      W.people().find(o => o.who > v.who && free(o) && dist(o.c, p) < 180);
+  }
+  function* teach(v, p) {
+    const pupil = pupilFor(v, p);
+    if (!pupil || W.people().filter(o => o.at === p).length + 2 > Math.min(9, Math.floor(p.ice.n / 130))) return;
+    const b = W.bank(p, v.x, v.y), l = v.me[8];
+    const pair = p.lesson = {
+      lead: v, pupil, b, back: W.bank(p, v.x, v.y, 9), ready: 0, trail: [], length: 0, way: l?.way ?? (v.who % 2 ? 1 : -1),
+      notes: l?.notes ?? skatingTune(W.world(), v.who, W.memory.score?.pine),
+      sig: p.ice.sig, until: W.clock() + 55, doing: 'learning a turn from ' + v.name,
+      get dead() { return this.off || p.dead || p.ice.sig !== this.sig || W.clock() > this.until ||
+        v.c.dead || pupil.c.dead || summoned(v) || summoned(pupil); },
+      run: () => skate(pupil, p, pair)
+    };
+    pupil.asked = pair;
+    W.memory.begin('lesson', v, p, b.x, b.y, pupil);
+    try { yield* skate(v, p, pair); }
+    finally {
+      pair.off = true;
+      if (p.lesson === pair) p.lesson = null;
+      if (pupil.asked === pair) pupil.asked = null;
+      W.memory.cancel(v);
+    }
+  }
+  function learntTurn(pair, p) {
+    const { lead, pupil, way, notes } = pair, l = lead.me[8];
+    pair.done = true;
+    pupil.me[8] = { day: W.day(), teacher: lead.who, pond: p.seed, way, notes };
+    W.memory.finish(lead);
+    did(pupil, 'learnt a turn on the ice from ' + lead.name, 7);
+    did(lead, 'showed ' + pupil.name + ' a turn on the ice', 7);
+    W.jot(l ? 9 : 7, l ? NAMES[l.teacher % NAMES.length] + ' taught ' + lead.name + ' a skating turn on day ' + (l.day + 1) + '. Today ' + lead.name + ' taught it to ' + pupil.name + '.'
+      : lead.name + ' showed ' + pupil.name + ' a turn on the ice.');
+    W.speak(pupil, 'Look! I can do it!', 2.5);
+    W.heart(pupil.x, pupil.y - 14);
+  }
+  // Leave a short trail on the actual contour of the ice. Follow by distance,
+  // so a slow turn at a narrow point doesn't bring the two on top of one another.
+  function* lesson(v, p, sk, pair) {
+    const { lead, pupil, b, trail } = pair, first = v === lead;
+    pair.ready++;
+    while (pair.ready < 2) {
+      if (pair.dead) return false;
+      lookAt(v, first ? pupil : lead); pose(v, 'side', 2); yield;
+    }
+    if (first) W.speak(v, lead.me[8] ? NAMES[lead.me[8].teacher % NAMES.length] + ' showed me this!' : 'Follow my tracks!', 2);
+    let out = false, beat, sung = -1;
+    while (!pair.done) {
+      if (pair.dead) return false;
+      if (first) {
+        const x = v.x, y = v.y;
+        if (!out && W.deep(x, y) >= 2.2) out = true;
+        if ((out && W.deep(x, y) <= 0) || (!out && pair.length > 20)) return false;
+        steer(v, p, sk, out ? null : { x: b.ix, y: b.iy });
+        const step = Math.hypot(v.x - x, (v.y - y) * 2);
+        if (step > 0) {
+          pair.length += step;
+          trail.push({ x: v.x, y: v.y, a: sk.a, dir: v.dir, s: pair.length, time: sk.time });
+        }
+      } else if (pair.length < 13) {
+        if (!toward(v, b.x, b.y, 9 * v.dt)) walkPose(v, b.x - v.x, b.y - v.y);
+        else { lookAt(v, lead); pose(v, 'side', 2); }
+      } else {
+        while (trail.length > 1 && trail[1].s <= pair.length - 13) trail.shift();
+        const q = trail[0];
+        v.x = q.x; v.y = q.y; v.dir = q.dir; sk.a = q.a; sk.time = q.time; glide(v);
+        if (!out && W.deep(v.x, v.y) > 2) {
+          out = true;
+          const start = W.clock();
+          beat = Snd.lesson(pair.notes) || (() => (W.clock() - start) / BEAT);
+        }
+        // You can see the handover even with the sound turned off.
+        if (beat && sung < 5 && beat() >= sung + 1) {
+          const singer = ++sung < 3 ? lead : pupil;
+          W.note(singer.x, singer.y - (singer.kid ? 12 : 15), singer === lead ? '#516289' : '#b35941');
+          W.gold(singer.x, singer.y);
+        }
+        if (out && q.s >= 90 && W.deep(v.x, v.y) > 0) learntTurn(pair, p);
+      }
+      yield;
+    }
+    v.doing = 'out skating';
+    return true;
+  }
+  function* skate(v, p, pair) {
     v.at = p;
     try {
-      yield* laceUp(v, p);
-      if (p.dead) return;
-      const b = W.bank(p, v.x, v.y);
-      if (!(yield* walk(v, b.x, b.y, p))) return;
+      if (!pair) yield* laceUp(v, p);
+      if (p.dead || pair?.off) return;
+      const b = pair ? (v === pair.lead ? pair.b : pair.back) : W.bank(p, v.x, v.y);
+      if (!(yield* walk(v, b.x, b.y, pair || p))) return;
       W.firstSkate(v);
       p.idle = 0;
       const sk = { a: Math.atan2((b.iy - v.y) * 2, b.ix - v.x), way: (v.who + (p.seed || 0)) % 6 ? 1 : -1, ph: rand() * 6.283 };
-      for (let t = 0; t < 2.5 && W.deep(v.x, v.y) < 2.2; t += v.dt) { if (p.dead) return; steer(v, p, sk, { x: b.ix, y: b.iy }); yield; }      // off the bank and onto the ice
+      const turn = pair || (v.me[8]?.pond === p.seed && v.me[8]);
+      if (turn) { sk.way = turn.way; sk.notes = turn.notes; sk.time = 0; }
+      if (pair) {
+        if (!(yield* lesson(v, p, sk, pair))) return;
+      } else {
+        for (let t = 0; t < 2.5 && W.deep(v.x, v.y) < 2.2; t += v.dt) { if (p.dead) return; steer(v, p, sk, { x: b.ix, y: b.iy }); yield; }      // off the bank and onto the ice
+      }
       for (let t = 0, len = 19 + rand() * 15, sw = 4; t < len; t += v.dt) {
         if (p.dead || !(W.deep(v.x, v.y) > 0)) return;       // (the ice may be dug out from under them)
         if ((sw -= v.dt) < 0) { sw = 5 + rand() * 2; Snd.swish(W.pan(v.x)); }
         steer(v, p, sk); yield;
       }
-      enjoyed(v, 'ice', togetherAt(v, p));
+      enjoyed(v, 'ice', togetherAt(v, p), pair ? .25 : 0);
       const e = W.bank(p, v.x, v.y);                       // and off at the nearest bank
       for (let t = 0; t < 14 && Math.hypot(e.x - v.x, (e.y - v.y) * 2) > 1.2; t += v.dt) { if (p.dead) return; steer(v, p, sk, e); yield; }
       p.uses++; p.idle = 0;
       W.earn(p.form === 'fresh' || p.form === 'drifted' ? 5 : 7, v.x, v.y - 12);
-    } finally { v.at = null; v.ice = false; }
+    } finally {
+      if (pair && !pair.done) pair.off = true;
+      v.at = null; v.ice = false;
+    }
   }
   // If there is a boulder on the bank that people have taken to sitting on, that is where skates go on.
   function* laceUp(v, p) {
@@ -2490,6 +2606,7 @@ export function makeFolk(W) {
       const mid = W.mid().to;
       if (W.storm() > 0.5) return { turn, ask: 'Some weather!', say: 'No day to be out.' };
       if (mid >= 0 && mid <= 3 && rand() < 0.6) return { turn, ask: 'Is it midwinter yet?', say: mid === 0 ? 'Tonight! Bring a lantern.' : mid === 1 ? 'Tomorrow night.' : mid + ' more days.' };
+      if (v.me[8] && v.met % 2 === 1) return { turn, ask: 'Do you skate?', say: NAMES[v.me[8].teacher % NAMES.length] + ' taught me a turn. I still hum the tune.' };
       const love = favourite(v);
       if (love && (v.met || 1) % 2) {
         const elder = example(v, love), [what, line] = pleasures[love];
@@ -2592,6 +2709,15 @@ export function makeFolk(W) {
       lights: [0, 'off to look at the new lights', v => tellLights(v)], race: [1, 'racing you to the hill', v => hillWith(v, of('hill'))]
     }[what];
     if (what === 'lost') return startHunt(true) ? hunt.kid.name : null;      // (a child wanders off, wherever the clock stands)
+    if (what === 'lesson') {
+      for (const p of W.ponds()) {
+        const v = W.people().find(o => o.hide && !o.guest && !o.asked && pupilFor(o, p));
+        if (!v) continue;
+        v.asked = { doing: 'giving a skating lesson', run: () => teach(v, p) };
+        return v.name;
+      }
+      return null;
+    }
     const v = JOBS && W.people().find(o => o.hide && !o.guest && !o.asked && !asleep(o) && !!o.kid === !!JOBS[0]);
     if (!v) return null;
     v.asked = { off: false, doing: JOBS[1], run: () => JOBS[2](v) };

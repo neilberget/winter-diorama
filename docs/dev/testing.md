@@ -11,6 +11,7 @@ npm run waltz               # composition, diary playback, old saves, camera tim
 node tools/waltz.mjs score  # just the music and memory checks, without Chrome
 npm run habits              # deer in Walk, the family swing, old homes, snowball games and a reload on its own build
 node tools/habits.mjs model # just the learning checks, without Chrome
+npm run lessons             # two skating lessons, the melody, Watch, reloads, cancellation and unprompted play
 npm run snap dusk           # or dawn, day, night  -> tools/out/snap-dusk.png
 npm run zoom                # pinching in and out, the keys, and Watch keeping its own distance -> tools/out/zoom-*.png, frames a second at each; fails if any check does
 npm run village             # six households through a day -> tools/out/village-*.png, and what everyone did
