@@ -32,6 +32,8 @@
     "waltz": "node tools/waltz.mjs",
     "habits": "node tools/habits.mjs",
     "lessons": "node tools/lessons.mjs",
+    "friends": "node tools/friends.mjs",
+    "lab": "node tools/friends.mjs lab",
     "bydark": "node tools/bydark.mjs",
     "ponds": "node tools/ponds.mjs",
     "land": "node tools/land.mjs"

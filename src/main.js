@@ -6,6 +6,7 @@ import { FOXI, BIRD, TIT, hillD, onHill, hillAt, hillTorch, HILL_TORCH, pondR, s
 import { STYLES, STYLE_NAMES, LIGHT_SETS, LIGHT_NAMES, SAIL_N, SAIL_R, sails, panes, openDoor } from './cabins.js';
 import { WORKS, workForm, BELL, BARN_LAMP, STALLS, BENCHES, FORGE, stall, bench } from './works.js';
 import { makeFolk, FIRE_LOAD } from './folk.js';
+import { friendships } from './neighbours.js';
 import { LIFE, MOMENTS, FINDS, FORM_COUNT, SHOPS } from './life.js';
 import { Snd } from './audio.js';
 import { makeMemory } from './memory.js';
@@ -120,6 +121,9 @@ let camX = 0, camY = 0, camSet = false;
 const items = [];
 let works = [], trees = [], conifers = [], cabins = [], ponds = [], springs = [], cats = [], lanterns = [], snowmen = [], feeders = [], hills = [], LIGHTS = [], birdRoom = 0;
 let strings = [];                                        // lights hung from one thing to another (see "lights" below)
+const friends = friendships();
+let bareSpans = [];                                     // remember where the player took a string down
+const unstrung = (a, b) => bareSpans.some(([l,r]) => (l === a && r === b) || (l === b && r === a));
 const counts = {};
 let seedN = 1, tool = 'pine', ghost = null, housed = 0, stumps = 0;
 let clock = 0, time = 9.5, playing = true;
@@ -657,6 +661,7 @@ function changed() {
   for (const it of items) if (it.form === 'festive' && !it.lights) LIGHTS.push({ x: it.x, y: it.y, rx: 20, ry: 10, c: [104, 66, 22] });
   for (const it of items) if (it.lights && canLight(it)) LIGHTS.push(it.box ? { x: it.x, y: it.y + 3, rx: (it.box.w >> 1) + 10, ry: 13, c: bulbGlow(it.lights, 0.3) } : { x: it.x, y: it.y, rx: it.form === 'ancient' ? 28 : 20, ry: it.form === 'ancient' ? 14 : 10, c: bulbGlow(it.lights, 0.36) });
   strings = strings.filter(strand);
+  bareSpans = bareSpans.filter(([a,b]) => !a.dead && !b.dead);
   for (const s of strings) LIGHTS.push({ x: s.mx, y: s.my, rx: Math.max(14, s.img.width * 0.5), ry: 9, c: bulbGlow(s.set, 0.26) });
   for (const it of items) if (it.type === 'yule' && it.form === 'lit') LIGHTS.push({ x: it.x, y: it.y + 2, rx: 50, ry: 25, c: [206, 146, 52] });      // the midwinter tree, every candle on it
   for (const it of works) if (it.type === 'belfry' && it.form === 'built') LIGHTS.push({ x: it.x, y: it.y + 2, rx: 26, ry: 13, c: [120, 82, 26] });      // the lamp in the belfry
@@ -1053,12 +1058,14 @@ const rgbOf = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 function bulbGlow(set, k) { const cols = LIGHT_SETS[(set - 1) % LIGHT_SETS.length].map(rgbOf); return [0, 1, 2].map(i => cols.reduce((n, c) => n + c[i], 0) / cols.length * k); }
 // Put a set of lights on something (0 takes them down). A grown pine with lights on it is a decorated pine, whoever
 // did the decorating, so that is the form it takes, and it goes back to a plain one when they come off.
-function lightUp(it, set) {
+function lightUp(it, set, neighbours = false) {
   if (!canLight(it)) return false;
+  if (neighbours && (it.lights || it.bare || it.form === 'festive')) return false;
   const pine = it.type === 'pine';
   if (!set && !it.lights && !(pine && it.form === 'festive')) return false;      // nothing to take down
   it.lights = set;
-  hungNow(it, !!set);
+  it.bare = !set;
+  hungNow(it, !!set && !neighbours);
   if (pine && set && it.form === 'grown') setForm(it, 'festive');
   else if (pine && !set && it.form === 'festive') setForm(it, 'grown');
   else { applyLook(it); if (!still) it.shake = clock; }
@@ -1085,35 +1092,54 @@ function strand(s) {
   if (!A0 || !B0) return false;
   const [A, B] = A0.x <= B0.x ? [A0, B0] : [B0, A0], key = [A.x, A.y, B.x, B.y, s.set, Math.max(s.a.y, s.b.y)].join();
   if (s.key === key) return true;
-  const len = Math.hypot(B.x - A.x, B.y - A.y), sag = Math.round(Math.min(10, 2 + len * 0.07)), top = Math.min(A.y, B.y), w = B.x - A.x + 1, h = Math.abs(B.y - A.y) + sag + 3;
+  const len = Math.hypot(B.x - A.x, B.y - A.y), sag = Math.round(Math.min(10, 2 + len * 0.07)), top = Math.min(A.y, B.y), w = B.x - A.x + 1, h = Math.abs(B.y - A.y) + sag + (s.ribbon ? 7 : 3);
   const img = mk(w, h), g = img.getContext('2d'), cols = LIGHT_SETS[(s.set - 1) % LIGHT_SETS.length], glow = [], n = Math.ceil(len * 1.5);
   let lx = -9, ly = -9, k = 0, run = 0;
   for (let i = 0; i <= n; i++) {
     const t = i / n, x = Math.round((B.x - A.x) * t), y = Math.round(A.y + (B.y - A.y) * t + Math.sin(t * Math.PI) * sag) - top;
     if (x === lx && y === ly) continue;
     lx = x; ly = y;
-    R(g, x, y, 1, 1, '#454a60');
+    if (s.ribbon) {
+      R(g, x, y, 1, x % 3 ? 2 : 3, '#244f44');
+      R(g, x, y - (x % 4 ? 0 : 1), 1, 1, x % 4 ? '#478164' : '#e2eced');
+    } else R(g, x, y, 1, 1, '#454a60');
     if (++run % 4 === 2 && i > 1 && i < n - 1) { R(g, x, y + 1, 1, 1, cols[k % cols.length]); glow.push([x, y + 1, cols[k % cols.length], 0, k++]); }
+  }
+  if (s.ribbon) {
+    const x = w >> 1, y = Math.round((A.y + B.y) / 2) - top + sag;
+    for (const side of [-1,1]) {
+      R(g, x + side * 2 - 1, y - 1, 3, 3, '#a13238');
+      R(g, x + side * 2, y, 1, 1, '#fa7762');
+      R(g, x + side, y + 2, 1, 2, '#ce443c');
+      R(g, x + side * 2, y + 4, 1, 1, '#9a3036');
+    }
+    R(g, x, y, 1, 2, '#ffd57c');
+    glow.push([x, y, '#ffd57c', 0, k]);
   }
   const base = Math.max(s.a.y, s.b.y);
   Object.assign(s, { key, type: 'string', x: A.x, y: base, z: 0, ax: 0, ay: base - top, img, imgF: null, glow, small: false, sh: false, box: null, born: -9, mx: (A.x + B.x) / 2, my: (s.a.y + s.b.y) / 2 });
   return true;
 }
 // Hang a string between two things, or change the colours of the one that is there. Says why not, if not.
-function hang(a, b, set) {
+function hang(a, b, set, ribbon = false) {
   const A = a !== b && hook(a, b.x), B = A && hook(b, a.x);
   if (!A || !B) return 'A string wants something at each end: a tree, a lantern or a building.';
   if (Math.hypot(A.x - B.x, A.y - B.y) > STRING_MAX) return 'That is too far for one string.';
   if (Math.abs(A.x - B.x) < 6) return 'Those two are too close to hang anything between.';
   const old = strings.find(s => (s.a === a && s.b === b) || (s.a === b && s.b === a));
+  if (ribbon && (old || a.bare || b.bare || unstrung(a, b) || strings.some(s => s.a === a || s.b === a || s.a === b || s.b === b))) return 'Someone got there first.';
   if (old) { old.set = set; old.key = ''; hungNow(old, true); }
   else if (strings.length >= STRINGS_MAX) return 'That is all the string there is.';
-  else strings.push(hungNow({ a, b, set }, true));
+  else strings.push(hungNow({ a, b, set, ribbon }, !ribbon));
+  bareSpans = bareSpans.filter(([l,r]) => !(l === a && r === b || l === b && r === a));
   Snd.bead(pan((A.x + B.x) / 2), set - 1);
   changed();
   return '';
 }
-function unhang(s) { strings.splice(strings.indexOf(s), 1); Snd.remove(pan(s.mx)); changed(); }
+function unhang(s) {
+  bareSpans.push([s.a, s.b]);
+  strings.splice(strings.indexOf(s), 1); Snd.remove(pan(s.mx)); changed(); dirty = true;
+}
 // What the Lights tool would take hold of at a spot: the nearest thing forward whose picture is within a pixel or two.
 function lightAt(x, y) {
   let hit = null;
@@ -1329,11 +1355,13 @@ function save() {
   if (closing) return false;                               // a show starting over: its scene is gone, and must stay gone
   try {
     localStorage.setItem(Worlds.key, JSON.stringify({
-      memory: memory.keep(), grazing: wood.keep(),
+      memory: memory.keep(), grazing: wood.keep(), friends: friends.keep(),
       v: 1, flakes, best, seedN, housed, time, seen, world: worldN, land: landKind || undefined, plan: planKind || undefined, shown: Math.round(showFor) || undefined, sky: sky.keep(), wonders: wonders.keep(), sleigh: sleigh.keep(), unlocked: [...unlocked], claimed: [...claimed], posted, granted: [...granted], sent, diary, put: put.d === sky.day ? put : undefined, mid: { day: mid.day, done: mid.done, last: mid.last || undefined, spent: mid.spent || undefined },
       // (a cabin adds which design it is and who lives there; a tree its kind, if one was chosen; anything, the lights strung on it, and when, while they are news)
       items: items.map(i => [i.type, i.x, i.y, i.seed, i.form, Math.round(i.age), i.uses, ...(i.type === 'cabin' ? [{ style: i.style, folk: i.folk, toys: i.toys, lights: i.lights || undefined, hung: i.hung }] : i.style !== undefined || i.lights ? [{ style: i.style, lights: i.lights || undefined, hung: i.hung }] : [])]), found: [...found],
-      strings: strings.map(s => s.hung === undefined ? [items.indexOf(s.a), items.indexOf(s.b), s.set] : [items.indexOf(s.a), items.indexOf(s.b), s.set, s.hung]),
+      bare: items.flatMap((it, i) => it.bare ? [i] : []),
+      bareSpans: bareSpans.map(([a,b]) => [items.indexOf(a), items.indexOf(b)]),
+      strings: strings.map(s => [items.indexOf(s.a), items.indexOf(s.b), s.set, ...(s.ribbon ? [s.hung, 1] : s.hung === undefined ? [] : [s.hung])]),
       paths2: Array.from(pathF.keys()).filter(i => pathF[i]),
       ice: ice.keep(),                                     // the painted ice, as runs of cells (each pond in `items` is the sheet under it)
       // trails: cells worn enough to matter, each as cell * 32 + how worn (0 to 31)
@@ -1365,7 +1393,13 @@ function load() {
       if (type === 'cabin' && it.folk) for (const [who] of it.folk) housed = Math.max(housed, who + 1);
       got.push(it);
     } else got.push(null);
-    for (const [a, b, set, hung] of d.strings || []) if (got[a] && got[b] && got[a] !== got[b]) { const s = { a: got[a], b: got[b], set: set | 0 || 1 }; if (+hung) s.hung = +hung; strings.push(s); }
+    friends.restore(d.friends, new Set(got.flatMap(i => i?.folk?.map(m => m[0]) || [])));
+    if (Array.isArray(d.bare)) for (const k of d.bare) if (Number.isInteger(k) && got[k]) got[k].bare = true;
+    if (Array.isArray(d.bareSpans)) for (const pair of d.bareSpans) {
+      if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(i => Number.isInteger(i) && got[i])) continue;
+      bareSpans.push(pair.map(i => got[i]));
+    }
+    for (const [a, b, set, hung, ribbon] of d.strings || []) if (got[a] && got[b] && got[a] !== got[b]) { const s = { a: got[a], b: got[b], set: set | 0 || 1, ribbon: ribbon === 1 }; if (+hung) s.hung = +hung; strings.push(s); }
     // ice: as it was painted; or, in a scene from before ice was painted, each pond's old round shape, from its seed
     if (Array.isArray(d.ice)) ice.restore(d.ice); else for (const it of got) if (it && it.type === 'pond') ice.stamp(it.x, it.y, it.seed);
     for (const n of d.wear || []) { const i = (n / 32) | 0; if (i >= 0 && i < wear.length) setWear(i, (n & 31) / 31 * 2); }
@@ -1481,7 +1515,8 @@ function bankOf(p, x, y, out) {
 }
 function addMark(kind, x, y) { marks.push({ kind, x: Math.round(x), y: Math.round(y), age: 0 }); if (marks.length > 24) marks.shift(); }
 const folk = makeFolk({
-  memory,
+  memory, friends, hook, canLight, wearAt, unstrung, strings: () => strings, lightsOpen: () => unlocked.has('lights'),
+  decorate({ ends: [a,b], set }) { return b ? !hang(a, b, set, true) : lightUp(a, set, true); },
   items: () => items, people: () => people, cabins: () => cabins, ponds: () => ponds, trees: () => trees, snowmen: () => snowmen, lanterns: () => lanterns,
   works: () => works, day: () => sky.day, world: () => worldN, pathSpot, street: () => pathN > 0 && lanterns.some(l => onPath(l.x, l.y, 13)), market: () => marketOn(), tables: () => feeders.filter(tableOpen), bounds: () => bb,
   skiTrack, scatter: f => scatter(f, 4), tits: f => tits.filter(b => b.f === f && !b.exit).length,
@@ -1679,7 +1714,7 @@ const kiosk = makeKiosk({
   arm(s) { armed = s; armedUntil = performance.now() + 2600; },      // a plot's outline and price, as when a sign is pointed at
   canPlace, place: (type, x, y, style) => tryPlace(x, y, true, type, style), offPaths,
   ice: (fx, fy, x, y) => strokeIce(fx, fy, x, y, false), iceRoom: () => iceCap() - ice.cells(),      // painting a pond, as the Pond tool does, and how much more ice the land holds
-  canLight, lightUp, hang: (a, b, set) => !hang(a, b, set), hook, strings: () => strings, onPath, pathSpot, pathLine, lay: (x0, y0, x1, y1) => stroke(x0, y0, x1, y1, false),
+  canLight, lightUp, unstrung, hang: (a, b, set) => !hang(a, b, set), hook, strings: () => strings, onPath, pathSpot, pathLine, lay: (x0, y0, x1, y1) => stroke(x0, y0, x1, y1, false),
   doorOf: c => ({ x: c.x + c.dx, y: c.y + 6 }), bank: bankOf,
   warm: () => wonders.warm(), hidden: () => wonders.hidden(), lead: () => wonders.lead(), dig: (x, y) => wonders.dig(x, y),
   // going down into 3D to follow somebody about (see walkOn): stroll(v) goes down to them, or over to them if down
@@ -4002,6 +4037,7 @@ if (Worlds.many()) say(Worlds.name() + '.', 4000);
 
 // A small handle for the test drivers in tools/. Only there under `npm run dev`; the built game does not have it.
 if (import.meta.env.DEV) window.diorama = {
+  friends: () => friends.keep().map(p => ({ ...p, names: [p.a,p.b].map(id => NAMES[id % NAMES.length]) })),
   habits: () => ({ people: people.map(v => ({ name: v.name, who: v.who, tastes: v.me[6], favourite: favourite(v), snow: v.me[7], lesson: v.me[8] })),
     grazing: wood.keep(), herd: herd.map(d => ({ x: d.x, y: d.y, wait: d.wait, run: d.run, curious: d.curious, mitten: d.mitten, sniff: d.sniff })) }),
   memory: () => ({ ...memory.keep(), score: memory.score, line: memory.recall(), playing: Snd.playing(),

@@ -653,6 +653,8 @@ export function makeWorld3D(G, canvas) {
   // Strings of lights hung from one thing to another: a wire with a sag in it and a bulb every few pixels, as in 2D, but
   // hanging in the air between the two. A hook is a point on the picture; its height is how far it is above the thing's foot.
   const wires = new Map(), wireMat = new THREE.LineBasicMaterial({ color: new THREE.Color().setStyle('#454a60', SRGB) });
+  const bowMat = VERTEX.clone();
+  bowMat.emissive.setStyle('#651d13', SRGB);   // a little light from the bulbs either side
   function removeWire(obj) {
     scene.remove(obj);
     for (const item of obj.children) item.geometry.dispose();
@@ -668,7 +670,19 @@ export function makeWorld3D(G, canvas) {
       if (w && w.key === key) continue;
       if (w) removeWire(w.obj);
       const a = new THREE.Vector3(A.x, s.a.y - A.y + heightAt(s.a.x, s.a.y), s.a.y * DZ), b = new THREE.Vector3(B.x, s.b.y - B.y + heightAt(s.b.x, s.b.y), s.b.y * DZ);
-      const len = a.distanceTo(b), sag = Math.min(12, 2 + len * 0.07), n = Math.max(8, Math.ceil(len)), pts = [], bulbs = [];
+      // Hook a garland higher on the trunk or extend the finial on a low
+      // lantern. Leave room for the tails of the bow and a passing woolly hat.
+      const spruce = s.ribbon && parts();
+      if (spruce) for (const [p, it] of [[a, s.a], [b, s.b]]) {
+        const lift = 20 + heightAt(it.x, it.y) - p.y;
+        if (lift <= 0) continue;
+        if (it.type === 'lantern') {
+          spruce.box(p.x, p.y - .25, p.z, .78, lift + .6, .78, '#343449');
+          spruce.box(p.x, p.y + lift, p.z, 1.25, 1.25, 1.25, '#e5b05b');
+        }
+        p.y += lift;
+      }
+      const len = a.distanceTo(b), sag = Math.min(s.ribbon ? 4 : 12, 2 + len * 0.07), n = Math.max(8, Math.ceil(len)), pts = [], bulbs = [];
       const set = G.lightSets[(s.set - 1) % G.lightSets.length];
       for (let i = 0; i <= n; i++) {
         const t = i / n, p = new THREE.Vector3().lerpVectors(a, b, t);
@@ -678,6 +692,23 @@ export function makeWorld3D(G, canvas) {
       }
       const obj = new THREE.Group();
       obj.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), wireMat));
+      if (spruce) {
+        const angle = -Math.atan2(b.z - a.z, b.x - a.x);
+        for (let i = 1; i < pts.length; i += 2) {
+          const p = pts[i];
+          spruce.box(p.x, p.y - .6, p.z, 2.7, 1.1, 1.1, { t:'#769781', s:i % 4 === 1 ? '#295849' : '#3e7459' }, [0, angle, i % 4 === 1 ? .24 : -.24]);
+        }
+        const mid = pts[n >> 1], bow = parts();
+        for (const side of [-1,1]) {
+          bow.box(side * 1.6, -1, 0, 2.4, 2, 1.7, { t:'#ed7866', s:'#bb3533' }, [0,0,side * .18]);
+          bow.box(side * 1.65, -3.5, 0, 1.05, 3.6, .65, '#b93431', [0,0,side * .36]);
+        }
+        bow.box(0,-.65,0,1.3,1.4,2.1,'#efb852');
+        const knot = new THREE.Mesh(bow.geometry(), bowMat);
+        knot.position.copy(mid); knot.rotation.y = angle;
+        obj.add(new THREE.Mesh(spruce.geometry(), VERTEX), knot);
+        for (const bulb of bulbs) bulb[1] -= .65;
+      }
       obj.add(strand(strandGeometry(bulbs)));
       scene.add(obj);
       wires.set(s, { key, obj });

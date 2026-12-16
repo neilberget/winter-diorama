@@ -18,6 +18,14 @@ A grown-up who enjoyed the ice on an earlier day can invite the first child at h
 
 The teacher claims `p.lesson` so other skaters can still use the pond. Both walk to the same bank and wait for one another. The leader steers around the painted contour and keeps the last 13 ground pixels of the route for the follower. Both get their usual turn skating independently afterwards. The pupil remembers the teacher, day, pond seed, direction and tune after following for 90 ground pixels. Removing the pond or a house before that point cancels the lesson. A pupil skating there again takes the same direction, drawing further into the pond for the high notes.
 
+## Friends and decorations
+
+`meet` counts the first shared encounter of a day between people from different cabins. A passing chat, a visit to somebody who is in, a shared fire, a lesson, a snowball game or putting up lights can count. `friendships()` in `src/neighbours.js` moves the score 45% of the way towards the encounter's reward. The second day earns a line in their histories. When choosing whom to visit or invite, `closest` discounts a score by three points per day apart, up to thirty. Each person remembers up to four neighbours. A weaker tie can give way to a new acquaintance.
+
+With Lights open, a friend at home and a fine afternoon, `plans` can offer a joint job. The first success sets the colours for those two houses, taking a cue from any eaves the player has dressed. Other friends from the same houses can continue it. There's room for one job per day, one tree and one garland per pair of houses. Trees with an owl or a nest are left alone. A span needs two unused hooks and a path or sufficiently worn trail under its middle.
+
+`dressTogether` reserves both houses and the work with a shared task. The helper goes out by `asked`. Both have to arrive before the four seconds of work begin. Moving a house or an anchor, calling everyone away or losing either person cancels the job. Check the path again before hanging a garland. Only a finished job advances the project. Release the reservations even on cancellation.
+
 ## Asking someone along
 
 A job can set `other.asked = { off, doing, run }` on someone indoors; `life()` picks it up next. See `together`, `sledRide`, `knock`. With `now` set as well, someone out of doors drops what they were on the way to, provided their hands are empty (`sleighCall`); the dropped job's `finally` runs as usual.

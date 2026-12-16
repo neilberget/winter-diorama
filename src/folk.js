@@ -17,6 +17,7 @@ import { pleasures, readTastes, inclination, favourite, example, experience, fei
 import { person, dog as dogSprite, cat as catSprite, NAMES, TRADES, treeLights, HH as HILL_H } from './sprites.js';
 import { Snd } from './audio.js';
 import { BEAT, skatingTune } from './waltz.js';
+import { decoration, overPath } from './neighbours.js';
 import { WORKS, SEATS, STALLS } from './works.js';
 import { SHOPS } from './life.js';
 
@@ -59,7 +60,9 @@ export function makeFolk(W) {
     if (!dog && c.form !== 'new' && !c.cat) { c.cat = { ...BASE, c, kind: Math.floor(hash2(c.seed, 35) * 5), x: c.x + c.dx, y: c.y + 5, ax: 4, ay: 6, dir: 1, hide: true, state: 'in', t: 12, sat: 0, img: catSprite(0, 'sit', 1) }; }
     if (dog && !c.dog.told) { c.dog.told = true; W.later(() => W.moment('dog', c.x + c.dx + 12, c.y, 'A dog has moved in.')); }
   }
-  function leave(c) { for (const v of c.vils || []) v.gen.return(); }          // the cabin is gone: let go of anything reserved
+  function leave(c) {
+    for (const v of c.vils || []) { v.gen.return(); W.friends.forget(v.who); }
+  }
   // What somebody is remembered for, which is the line of history when you point at them. Two things are kept, each
   // with its day: the one of most note (`w` of 6 or more: the first to do a thing, a calling, the last stone of the
   // tower), and the latest of any note at all (they lit the lamps, they kept the store). Words are a past tense with
@@ -92,6 +95,22 @@ export function makeFolk(W) {
     else W.jot(5, v.name + ' has taken a liking to ' + what + '.', 'favourite');
   }
   const togetherAt = (v, place) => W.people().some(o => o !== v && o.at === place && !o.walking && !o.hide);
+  function meet(v, other, reward) {
+    if (!other || v.c === other.c || v.c.dead || other.c.dead) return;
+    const p = W.friends.meet(v.who, other.who, W.day(), reward);
+    if (!p) return;
+    W.touched();
+    if (p.days === 2) {
+      did(v, 'made friends with ' + other.name, 6);
+      did(other, 'made friends with ' + v.name, 6);
+      W.jot(6, v.name + ' and ' + other.name + ' have made friends.', 'friends');
+    }
+  }
+  function friend(v) {
+    const p = W.friends.closest(v.who, W.day());
+    return p && W.people().find(o => o.who === (p.a === v.who ? p.b : p.a));
+  }
+  const atHome = o => o.hide && !o.guest && !o.asked && !asleep(o);
 
   /* ---------- pictures ---------- */
   function pose(v, name, f, sweep) {
@@ -221,6 +240,11 @@ export function makeFolk(W) {
     if (W.aurora() > 0.6 && !asleep(v) && rand() < 0.6) { add(1, 'watching the sky', () => skywatch(v)); return out; }
     if (rite && !asleep(v)) { add(1, 'off to the midwinter tree', () => midwinter(v)); return out; }      // midwinter: everybody, and nothing else
     if (W.fireworks() && !asleep(v) && rand() < 0.85) { add(1, 'watching the fireworks', () => fireWatch(v)); return out; }
+    const pal = friend(v);
+    if (pal && h > 11 && h < 19.7 && atHome(pal) && near(pal.c)) {
+      if (plans(v, pal)) add(32, 'putting up lights with ' + pal.name, () => dressTogether(v, pal));
+      else if (W.friends.closest(v.who, W.day()).last < W.day()) add(7, 'calling on ' + pal.name, () => call(v, pal.c));
+    }
     if (carol ? carol.join && carol.all.length < 7 && near(carol.lead, 300) : W.tonight() === 'carols' && !v.kid && h > 17.5 && h < 20 && W.cabins().length > 1 && W.people().filter(o => !o.hide || !asleep(o)).length > 2)
       add(carol ? 60 : 90, 'out carolling', () => carolling(v));
     const ride = W.sleigh().call();                      // the horse is standing, and there is a seat
@@ -301,7 +325,7 @@ export function makeFolk(W) {
     if (f && f.form === 'laid' && eve && !f.by) add(60, 'lighting the bonfire', () => lightFire(v, f));
     if (h > 8 && h < 20) {
       const strung = items.filter(i => i.type === 'pine' && i.form === 'festive' && near(i, 95)).length;
-      const t = strung < 3 && W.trees().filter(o => o.type === 'pine' && o.form === 'grown' && !o.by && near(o, 88)).sort((a, b) => dist(a, c) - dist(b, c))[0];
+      const t = strung < 3 && W.trees().filter(o => o.type === 'pine' && o.form === 'grown' && !o.bare && !o.by && near(o, 88)).sort((a, b) => dist(a, c) - dist(b, c))[0];
       if (t) add(strung ? 3 : 9, 'hanging lights on a pine', () => hangLights(v, t));
     }
     // the village's own work: carry on with what is going up, or pace out the next thing; and the sauna, once there is one
@@ -350,7 +374,10 @@ export function makeFolk(W) {
     if (h > 20.6) { add(1, 'out for some air', () => stroll(v), 'stroll'); return out; }
     for (const s of W.snowmen()) if (near(s)) add(1, 'admiring a snowman', () => visit(v, s, 8, s.form === 'dapper' || s.form === 'family' ? 3 : 2));
     for (const l of W.lanterns()) if (near(l)) add(0.7, 'seeing to a lantern', () => visit(v, l, 5, 2));
-    for (const o of W.cabins()) if (o !== c && near(o)) add(1.2, 'calling on a neighbour', () => call(v, o));
+    for (const o of W.cabins()) if (o !== c && near(o)) {
+      const visiting = pal && pal.c === o && atHome(pal);
+      add(visiting ? 3 : 1.2, visiting ? 'calling on ' + pal.name : 'calling on a neighbour', () => call(v, o));
+    }
     add(1.5, 'out for a stroll', () => stroll(v), 'stroll');
     return out;
   }
@@ -378,6 +405,8 @@ export function makeFolk(W) {
     while (!toward(v, d.x, o.y + 1, 8 * v.dt)) { pose(v, 'back', Math.floor(W.clock() * 5) % 2); o.door = 1; yield; }
     v.hide = true; v.guest = o;                          // in for a while
     v.room = Math.floor(rand() * o.panes.length); v.roomT = 3;
+    const pal = friend(v), host = pal && pal.c === o && atHome(pal) ? pal : o.vils.find(atHome);
+    if (host) meet(v, host, .85);
     try { for (let t = 8 + rand() * 8; t > 0 && !o.dead; t -= v.dt) yield; } finally { v.guest = null; }
     v.hide = false; o.door = 1; Snd.door(W.pan(o.x));
     while (!toward(v, d.x, d.y, 8 * v.dt)) { pose(v, 'front', Math.floor(W.clock() * 5) % 2); yield; }
@@ -746,7 +775,10 @@ export function makeFolk(W) {
       let settled = false;
       for (let t = 0, c = 3 + rand() * 6; t < stay && !f.dead && f.form === 'lit' && !asleep(v) && !summoned(v); t += v.dt) {
         pose(v, s[2], 2); if (s[2] === 'sit') v.z = 1;
-        if (!settled && t > 8) { settled = true; enjoyed(v, 'fire', togetherAt(v, f)); }
+        if (!settled && t > 8) {
+          settled = true; enjoyed(v, 'fire', togetherAt(v, f));
+          meet(v, W.people().find(o => o.c !== v.c && o.at === f && o.by && dist(v, o) < 22), .75);
+        }
         if ((c -= v.dt) < 0) { c = 6 + rand() * 9; v.bubble = 2; Snd.murmur(W.pan(v.x), v.who); }
         if (W.people().filter(o => o.at === f && o.by).length >= 3) W.moment('bonfire', f.x, f.y - 18, 'Everyone is round the fire.');
         yield;
@@ -755,9 +787,74 @@ export function makeFolk(W) {
     W.earn(4, v.x, v.y - 12);
   }
 
+  /* Two neighbours bring out a box of lights. One holds the far end. */
+  function plans(v, o) {
+    const p = W.friends.closest(v.who, W.day());
+    if (!p || !atHome(o) || W.storm() > .5 || ![p.a,p.b].includes(o.who)) return;
+    const project = W.friends.project(p, v.c, o.c);
+    const plan = decoration(W, project, v.c, o.c);
+    if (plan) return { ...plan, project };
+  }
+  function* dressTogether(v, o) {
+    const plan = plans(v, o);
+    if (!plan) return;
+    const { project: p, ends, kind, set } = plan, [a,b] = ends;
+    const start = W.clock(), homes = [v.c, o.c], fixed = [...new Set([...homes, ...ends])].map(it => [it, it.x, it.y]);
+    const task = {
+      ready: 0, doing: 'putting up lights with ' + v.name, run: () => holdEnd(o, v, true),
+      get dead() { return this.off || W.clock() - start > 55 || summoned(v) || summoned(o) ||
+        fixed.some(([it,x,y]) => it.dead || it.fall || it.x !== x || it.y !== y) || ends.some(it => it.bare); }
+    };
+    function* holdEnd(who, mate, helper) {
+      const end = helper && b ? b : a, side = b ? (helper ? -1 : 1) : (helper ? 1 : -1);
+      const x = end.x + side * (end.type === 'cabin' ? 14 : 6), y = end.y + (end.type === 'cabin' ? 5 : 2);
+      who.at = end; who.carry = helper ? null : 'box';
+      try {
+        if (!(yield* walk(who, x, y, task))) return;
+        task.ready++;
+        while (task.ready < 2 && !task.dead) { lookAt(who, mate); pose(who, 'side', 2); yield; }
+        if (task.dead) return;
+        who.carry = null;
+        lookAt(who, end);
+        if (helper) {
+          while (!task.dead) { pose(who, 'upback', 0); yield; }
+        } else {
+          W.cue((a.x + (b || a).x) / 2, (a.y + (b || a).y) / 2 - 12, 6);
+          W.speak(v, b ? 'Hold that end!' : 'A little higher?', 1.8);
+          for (let t = 0; t < 4; t += v.dt) {
+            if (task.dead) return;
+            pose(v, t % 1.3 < .4 ? 'bend' : 'upback', 0); yield;
+          }
+          if (task.dead || !W.friends.keep().includes(p) || ends.some(it => it.form === 'nest' || it.form === 'owl')) return;
+          if ((b && !overPath(W, ends)) || !W.decorate(plan)) return;
+          p.set = set; p.lit = W.day();
+          if (kind !== 'home') p[kind] = true;
+          meet(v, o, 1);
+          const what = b ? 'tied a red bow over the path' : kind === 'tree' ? (a.type === 'oak' ? 'trimmed an oak' : 'trimmed a pine') : 'put lights on the eaves';
+          did(v, what + ' with ' + o.name);
+          did(o, what + ' with ' + v.name);
+          const match = kind === 'home' && homes.every(h => h.lights === set);
+          W.jot(b ? 8 : 6, v.name + ' and ' + o.name + (match ? ' now have matching lights on their eaves.' : ' ' + what + '.'));
+          W.speak(o, 'There!', 2);
+          for (let t = 0; t < 3 && !task.dead; t += v.dt) { pose(v, 'back', 2); yield; }
+        }
+      } finally { task.off = true; who.carry = null; who.at = null; }
+    }
+    for (const h of homes) h.decorating = task;
+    for (const it of ends) it.by = v;
+    o.asked = task;
+    try { yield* holdEnd(v, o, false); }
+    finally {
+      task.off = true;
+      if (o.asked === task) o.asked = null;
+      for (const h of homes) h.decorating = null;
+      for (const it of ends) if (it.by === v) it.by = null;
+    }
+  }
+
   /* lights on a pine: round the tree a turn at a time, from the ground up */
   function* hangLights(v, tree) {
-    if (tree.by || tree.dead || tree.form !== 'grown') return;
+    if (tree.by || tree.bare || tree.dead || tree.form !== 'grown') return;
     tree.by = v; v.carry = 'box';
     try {
       const r = Math.max(6, tree.hw - 2);
@@ -768,7 +865,7 @@ export function makeFolk(W) {
         v.carry = null; v.dir = -side;
         tree.lightsAll = tree.lightsAll || treeLights(tree.img, tree.seed);
         for (let t = 0; t < 1.6; t += v.dt) {
-          if (tree.dead || tree.form !== 'grown') return;
+          if (tree.dead || tree.bare || tree.form !== 'grown') return;
           tree.deco = Math.max(tree.deco || 0, (k + t / 1.6) / 5);
           pose(v, k < 2 ? 'side' : 'upback', k < 2 ? 2 : 0); yield;
         }
@@ -777,6 +874,7 @@ export function makeFolk(W) {
       }
       v.carry = null;
       tree.deco = 0; tree.lightsAll = null;
+      if (tree.dead || tree.bare || tree.form !== 'grown') return;
       W.setForm(tree, 'festive');
       W.earn(4, tree.x, tree.y - tree.h - 4);
       if (!(yield* walk(v, tree.x - r - 6, tree.y + 8, tree))) return;      // step back and look at it
@@ -859,6 +957,7 @@ export function makeFolk(W) {
     pair.done = true;
     pupil.me[8] = { day: W.day(), teacher: lead.who, pond: p.seed, way, notes };
     W.memory.finish(lead);
+    meet(lead, pupil, 1);
     did(pupil, 'learnt a turn on the ice from ' + lead.name, 7);
     did(lead, 'showed ' + pupil.name + ' a turn on the ice', 7);
     W.jot(l ? 9 : 7, l ? NAMES[l.teacher % NAMES.length] + ' taught ' + lead.name + ' a skating turn on day ' + (l.day + 1) + '. Today ' + lead.name + ' taught it to ' + pupil.name + '.'
@@ -2314,6 +2413,7 @@ export function makeFolk(W) {
       yield* brawl(v, o, 6);
       if (round.get(v) + round.get(o) > 0 && !o.hide && o.foe === v) {
         const close = Math.abs(round.get(v) - round.get(o)) <= 1;
+        meet(v, o, close ? 1 : .6);
         for (const kid of [v, o]) enjoyed(kid, 'snow', true, close ? .1 : round.get(kid) ? -.2 : -.75);
         if (close) W.speak(o, 'Best of three?', 2.2);
       }
@@ -2605,6 +2705,8 @@ export function makeFolk(W) {
     if (turn === 2) {
       const mid = W.mid().to;
       if (W.storm() > 0.5) return { turn, ask: 'Some weather!', say: 'No day to be out.' };
+      const pal = friend(v);
+      if (pal && v.met % 2 === 0) return { turn, ask: 'Who lives nearby?', say: 'My friend ' + pal.name + '. We look in on each other.' };
       if (mid >= 0 && mid <= 3 && rand() < 0.6) return { turn, ask: 'Is it midwinter yet?', say: mid === 0 ? 'Tonight! Bring a lantern.' : mid === 1 ? 'Tomorrow night.' : mid + ' more days.' };
       if (v.me[8] && v.met % 2 === 1) return { turn, ask: 'Do you skate?', say: NAMES[v.me[8].teacher % NAMES.length] + ' taught me a turn. I still hum the tune.' };
       const love = favourite(v);
@@ -2667,9 +2769,10 @@ export function makeFolk(W) {
     for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
       const a = all[i], b = all[j];
       if (!a.walking || !b.walking || a.kid || b.kid || a.wait > 0 || b.wait > 0 || a.held === 'log' || b.held === 'log' || Math.hypot(a.x - b.x, a.y - b.y) > 11) continue;
-      const key = a.name + '|' + b.name, at = W.clock();
+      const key = Math.min(a.who, b.who) + '|' + Math.max(a.who, b.who), at = W.clock();
       if (at - (recent.get(key) ?? -99) < 75) continue;
       recent.set(key, at);
+      meet(a, b, .6);
       a.wait = b.wait = 3.4; a.bubble = 1.5; b.talk = 1.6;
       lookAt(a, b); lookAt(b, a);
       Snd.murmur(W.pan(a.x), a.who);
@@ -2709,6 +2812,15 @@ export function makeFolk(W) {
       lights: [0, 'off to look at the new lights', v => tellLights(v)], race: [1, 'racing you to the hill', v => hillWith(v, of('hill'))]
     }[what];
     if (what === 'lost') return startHunt(true) ? hunt.kid.name : null;      // (a child wanders off, wherever the clock stands)
+    if (what === 'decorate') {
+      for (const v of W.people()) {
+        const o = atHome(v) && friend(v);
+        if (!o || !plans(v, o)) continue;
+        v.asked = { doing: 'putting up lights with ' + o.name, run: () => dressTogether(v, o) };
+        return v.name;
+      }
+      return null;
+    }
     if (what === 'lesson') {
       for (const p of W.ponds()) {
         const v = W.people().find(o => o.hide && !o.guest && !o.asked && pupilFor(o, p));

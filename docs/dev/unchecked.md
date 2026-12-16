@@ -4,6 +4,8 @@ Part of the working notes for this project; `CLAUDE.md` at the top of the reposi
 
 What nobody has yet looked at, heard or played, by feature. When you check one of these, take it off the list; when you build something, add what you could not check.
 
+Watch the friendships over a long game in a crowded village. See whether there is still enough unlit country between decorated streets, and whether the bow is easy to spot on a phone in Walk.
+
 Listen to the skating tune against the waltz on speakers. Chrome checks the scheduled pitches and beat with its output muted. Try watching a lesson in real time on a crowded, hand-painted rink and see whether the two voices are easy to follow.
 
 Try waiting by a grazing deer on a real phone, including near a slope or in dense trees. In a long village game, check how often family habits are noticeable and whether the children ask for rematches too often. The browser checks use a desktop with simulated time.

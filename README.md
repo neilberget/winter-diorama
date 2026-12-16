@@ -71,6 +71,7 @@ Nothing you place stays as you placed it. Every item has a form and an age, and 
 - They dig out paths, relight lanterns, go carolling from door to door, walk out in pairs, and sit in the hot spring once it has been found.
 - Children build snow forts, ride sleds, roll their own snowmen, make snow angels, ride the swing, and have snowball fights with each other or with whoever walks by.
 - Some children take after the grown-ups at home. Some go their own way. A favourite takes a couple of days to emerge, and it can change. Ask them about it, or look for a family resemblance in the diary.
+- Two neighbours who keep meeting can become friends. Once Lights is open, look for one bringing a box and the other holding an end. A few days later you may find matching eaves, a tree trimmed in the same colours and a red bow over the path between them. Take the lights down and they'll leave them down.
 - A skater can teach a child a turn on the pond. Listen for three notes, then the child's answer an octave higher. Come back another day and you may see that child showing someone else the same turn.
 - When two children meet again, they remember their last snowball fight. Watch for the raised mitten and the little pause before a throw.
 - Unfinished work stays in the scene (logs still to carry, a half-laid fire), and whoever is free next takes it up.
@@ -115,6 +116,7 @@ The simulation runs in JavaScript in the browser. Each world keeps its own small
 | Part | What it learns | What the game supplies |
 | --- | --- | --- |
 | [Villagers](src/habits.js) | A running reward estimate for each of nine pastimes | Available jobs, a taste for company or solitude, and the outcome of each outing |
+| [Friends](src/neighbours.js) | Which neighbours each person enjoys seeing, weighted towards recent encounters | Encounters on different days, invitations and opportunities to decorate together |
 | [Snowball fights](src/folk.js) | How often quick throws and feints work for each child | The throws, dodges and result at landing |
 | [Deer](src/habits.js) | Which parts of the wood have been peaceful, across up to 32 patches | Trees to visit, encounters with the walker and things that startle the herd |
 | [Watch](src/memory.js) | How much earlier or later each kind of outing finishes than predicted | Walking distance, an estimate of the time spent there and the camera rules |
@@ -125,6 +127,8 @@ For example, a child's first successful feint moves its score from 0 to 30. With
 The [diary](src/memory.js) uses written sentences filled in from events, dates and person numbers. A skating pupil follows a short trail of the teacher's positions. Later the pupil uses the same three notes to steer on that pond and can teach the turn to another child. The save keeps those notes and who taught whom.
 
 Run `node tools/habits.mjs model` or `node tools/waltz.mjs score` for the numerical checks. With Chrome installed, `npm run lessons` also follows a family through two lessons and a reload.
+
+In `npm run lab -- 4 7`, four villages live through seven days in a private Chrome profile. They start with two homes, a path and Lights unlocked. The villagers choose their own outings. The report shows when friendships form, when the first decorations appear and what each street looks like at the end.
 
 ## Layout
 

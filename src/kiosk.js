@@ -541,14 +541,14 @@ export function makeKiosk(G) {
   function wantedLights() {
     if (!G.has('lights')) return null;
     const hue = it => 1 + it.seed % 6, homes = G.cabins(), S = G.strings(), ends = l => S.filter(s => s.a === l || s.b === l).length;
-    const work = G.works().find(w => !w.lights && G.canLight(w));
+    const work = G.works().find(w => !w.lights && !w.bare && G.canLight(w));
     if (work) return { on: [work], set: hue(work) };
-    const dark = homes.filter(c => !c.lights);
-    if (dark.length && homes.length - dark.length < Math.ceil(homes.length / 3)) return { on: [dark[0]], set: hue(dark[0]) };
-    const posts = G.lanterns().filter(l => l.form === 'post' && ends(l) < 2);
+    const dark = homes.find(c => !c.lights && !c.bare && !c.decorating);
+    if (dark && homes.filter(c => c.lights).length < Math.ceil(homes.length / 3)) return { on: [dark], set: hue(dark) };
+    const posts = G.lanterns().filter(l => l.form === 'post' && !l.by && ends(l) < 2 && !S.some(s => s.ribbon && (s.a === l || s.b === l)));
     if (S.length < 14) for (const a of posts) for (const b of posts) {
       const d = Math.hypot(a.x - b.x, a.y - b.y);
-      if (a.x < b.x && d > 34 && d < 120 && Math.abs(a.y - b.y) < 40 && !S.some(s => (s.a === a && s.b === b) || (s.a === b && s.b === a))) return { on: [a, b], set: hue(a) };
+      if (a.x < b.x && d > 34 && d < 120 && Math.abs(a.y - b.y) < 40 && !G.unstrung(a, b) && !S.some(s => (s.a === a && s.b === b) || (s.a === b && s.b === a))) return { on: [a, b], set: hue(a) };
     }
     return null;
   }
@@ -560,7 +560,8 @@ export function makeKiosk(G) {
     hand = { type: 'lights', x: at.x, y: at.y, on: w.on, t: 0 };
     yield* pause(1.6);
     hand = null;
-    if (w.on.some(i => i.dead)) return false;
+    if (w.on.some(i => i.dead || i.bare || i.decorating || i.by || i.lights)) return false;
+    if (w.on.length > 1 && (G.unstrung(...w.on) || G.strings().some(s => s.ribbon && (w.on.includes(s.a) || w.on.includes(s.b))))) return false;
     if (!(w.on.length > 1 ? G.hang(w.on[0], w.on[1], w.set) : G.lightUp(w.on[0], w.set))) return false;
     did.lights = (did.lights || 0) + 1;
     return true;
